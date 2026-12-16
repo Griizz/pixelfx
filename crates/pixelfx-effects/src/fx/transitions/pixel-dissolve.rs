@@ -11,14 +11,15 @@ pub static EFFECT: Effect = Effect {
         tags: ["dissolve", "pixel", "blocks", "glint"],
         duration: 2.2,
         // palette: PAL.neon
-        options: r##"{ "color": "#0b0a10", "seed": 1, "palette": ["#1a0516", "#3d0a33", "#701560", "#b0228f", "#f53cd1", "#ff86e6", "#ffd2f6", "#ffffff"], "cell": 20, "wink": 0.17, "clump": 64, "glints": 1, "dust": 1, "glow": 1 }"##,
+        options: r##"{ "color": "#0b0a10", "seed": 1, "palette": ["#1a0516", "#3d0a33", "#701560", "#b0228f", "#f53cd1", "#ff86e6", "#ffd2f6", "#ffffff"], "cell": 20, "wink": 0.17, "clump": 64, "blocks_glow": 1, "glints": 1, "dust": 1, "sparkle_glow": 1 }"##,
         controls: &[
             Control { key: "cell", label: "Cell size", group: "Blocks", help: "Size of the biggest blocks in pixels; smaller ones are quarters of it.", kind: ControlKind::Num { min: 12.0, max: 40.0, step: 4.0 } },
             Control { key: "clump", label: "Clump size", group: "Blocks", help: "How big the patches are that blocks gather in.", kind: ControlKind::Num { min: 24.0, max: 160.0, step: 4.0 } },
+            Control::glow("blocks_glow", "Blocks"),
             Control { key: "wink", label: "Wink time", group: "Timing", help: "How long each block takes to wink in or out, in seconds.", kind: ControlKind::Num { min: 0.08, max: 0.4, step: 0.01 } },
             Control { key: "glints", label: "Glints", group: "Sparkle", help: "How many blocks throw a glint.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
             Control { key: "dust", label: "Pixel dust", group: "Sparkle", help: "How much pixel dust flickers round the blocks.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
-            Control { key: "glow", label: "Glow strength", group: "Sparkle", help: "Strength of the glow round each block.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control::glow("sparkle_glow", "Sparkle"),
             Control { key: "color", label: "Block colour", group: "Colour", help: "Colour the blocks fill with.", kind: ControlKind::Color },
             Control { key: "palette", label: "Neon palette", group: "Colour", help: "Rim and glint colours, dark to bright.", kind: ControlKind::Palette },
         ],
@@ -121,13 +122,13 @@ fn mote(p: &mut Painter, x: f64, y: f64, c: u32, cross: bool) {
     }
 }
 
-// a square block, filled, with a 1 px rim (0: none)
+// a square block, filled (dark, it gives no light), with a 1 px rim (0: none)
 fn square(p: &mut Painter, x: f64, y: f64, s: f64, fill: u32, rim: u32) {
     let xx = js::round(x);
     let yy = js::round(y);
     let ss = js::max(1.0, js::round(s));
     if fill != 0 {
-        rect(p, xx, yy, ss, ss, fill);
+        p.glowing(0.0, |p| rect(p, xx, yy, ss, ss, fill));
     }
     if rim != 0 && ss > 2.0 {
         rect(p, xx, yy, ss, 1.0, rim);
@@ -143,10 +144,12 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let ink = o.color("color");
     let clip = Clip::to(p0);
-    let (pp, gl, dust) = (o.num("wink"), o.num("glow"), o.num("dust"));
+    let (pp, bg, sg, dust) = (o.num("wink"), o.num("blocks_glow"), o.num("sparkle_glow"), o.num("dust"));
     let blocks = layout(o.num("seed"), o.num("cell"), o.num("clump"), o.num("glints"));
     let mut glints: Vec<(usize, f64, f64)> = Vec::new();
     let frame = (t * 15.0).floor();
+    // the blocks and their dust draw in one light scope; each part scales it by its own group's strength
+    p0.glowing(1.0, |p0| {
     for (n, b) in blocks.iter().enumerate() {
         let ki = (t - b.tin) / pp;
         let ko = (t - b.tout) / pp;
@@ -174,15 +177,14 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
                 } else {
                     c[3]
                 };
-                clip.run(p0, |p| {
+                clip.run(p0, |p| p.glowing(bg * (1.0 - ki), |p| {
                     square(p, cx - h / 2.0, cy - h / 2.0, h, if ki > 0.2 { ink } else { 0 }, rim);
                     if ki < 0.3 && s >= 10.0 {
                         for [dx, dy] in CROSS5 {
                             p.px(cx - 0.5 + dx, cy - 0.5 + dy, if dx != 0.0 || dy != 0.0 { c[6] } else { WHITE });
                         }
                     }
-                    p.glow(cx, cy, s * 0.8 + 4.0, c[5], 0.45 * gl * (1.0 - ki));
-                });
+                }));
             }
             if b.glint && ki > 0.15 && ki < 1.6 {
                 glints.push((n, (ki - 0.15) / 1.45, 1.0));
@@ -193,33 +195,28 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
                 let my = y + rand!(frame, n, 11) * (s + 6.0) - 3.0;
                 let col = if rand!(frame, n, 12) < 0.5 { WHITE } else { c[6] };
                 let cross = rand!(frame, n, 17) < 0.25;
-                clip.run(p0, |p| mote(p, mx, my, col, cross));
+                clip.run(p0, |p| p.glowing(sg, |p| mote(p, mx, my, col, cross)));
             }
         } else {
             if ko < 0.35 {
                 // winking out: its rim lights up...
                 let q = ko / 0.35;
-                square(p0, x, y, s, ink, if q < 0.4 { c[4] } else if q < 0.75 { c[5] } else { c[6] });
-                clip.run(p0, |p| p.glow(cx, cy, s * 0.8 + 3.0, c[4], 0.35 * gl * q));
+                p0.glowing(bg * q, |p0| square(p0, x, y, s, ink, if q < 0.4 { c[4] } else if q < 0.75 { c[5] } else { c[6] }));
             } else if ko < 0.75 {
                 // ...the black drops away and the white outline collapses into its heart
                 let q = (ko - 0.35) / 0.4;
                 let h = s * (1.0 - ease::in_quad(q) * 0.85);
-                clip.run(p0, |p| {
-                    square(p, cx - h / 2.0, cy - h / 2.0, h, 0, if q < 0.5 { WHITE } else { c[6] });
-                    p.glow(cx, cy, s * 0.8 + 4.0, c[5], 0.45 * gl * (1.0 - q * 0.5));
-                });
+                clip.run(p0, |p| p.glowing(bg * (1.0 - q * 0.5), |p| square(p, cx - h / 2.0, cy - h / 2.0, h, 0, if q < 0.5 { WHITE } else { c[6] })));
             } else if ko < 1.0 {
                 let q = (ko - 0.75) / 0.25;
-                clip.run(p0, |p| {
+                clip.run(p0, |p| p.glowing(bg * (1.0 - q), |p| {
                     for [dx, dy] in CROSS5 {
                         let off = dx != 0.0 || dy != 0.0;
                         if !off || q < 0.5 {
                             p.px(cx - 0.5 + dx, cy - 0.5 + dy, if off { c[6] } else { WHITE });
                         }
                     }
-                    p.glow(cx, cy, s * 0.5 + 3.0, c[5], 0.35 * gl * (1.0 - q));
-                });
+                }));
             }
             if b.glint && ko > 0.3 {
                 glints.push((n, (ko - 0.3) / 1.3, -1.0));
@@ -229,12 +226,13 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
                 let my = y + rand!(frame, n, 15) * (s + 6.0) - 3.0;
                 let col = if rand!(frame, n, 16) < 0.5 { WHITE } else { c[6] };
                 let cross = rand!(frame, n, 18) < 0.25;
-                clip.run(p0, |p| mote(p, mx, my, col, cross));
+                clip.run(p0, |p| p.glowing(sg, |p| mote(p, mx, my, col, cross)));
             }
         }
     }
+    });
     // glints on top: a spinning star on a corner of the block, swelling and fading
-    clip.run(p0, |p| {
+    clip.run(p0, |p| p.glowing(sg, |p| {
         for &(bi, u, dir) in &glints {
             if u <= 0.0 || u >= 1.0 {
                 continue;
@@ -242,9 +240,6 @@ pub fn draw(p0: &mut Painter, t: f64, o: &Opts) {
             let b = &blocks[bi];
             let l = b.l * js::pow(js::sin(PI * u), 0.7);
             glint(p, b.gx, b.gy, l, b.spin * u * dir + 0.4, c[5], c[4], 1.0);
-            if b.l > 8.0 {
-                p.glow(b.gx, b.gy, 18.0 + l, c[5], 0.25 * js::sin(PI * u));
-            }
         }
-    });
+    }));
 }

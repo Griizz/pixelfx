@@ -8,7 +8,7 @@ compatibility: Rust 1.80 or newer (cargo). ffmpeg is optional (GIF and MP4 previ
 # pixelfx
 
 Pixel art effects as code. Each effect is one Rust file, `crates/pixelfx-effects/src/fx/<category>/<name>.rs`, that draws into two buffers:
-**color** (pixels: opaque, dithered or truly translucent) and **light** (additive glow). No images, so an effect
+**color** (pixels: opaque, dithered or truly translucent) and **light** (raw additive lights; glow is emission on the colour pixels). No images, so an effect
 can be played live, recolored, mirrored, reseeded and rendered to a sprite sheet for any engine.
 
 The method is Hugo Duprez's ([How to make (good) pixel art effects with
@@ -47,17 +47,20 @@ into `records/ice/frost-nova/`:
 - `frost-nova.back.png`: scorch, stains, shadows, floor marks, far sides. Draw before characters.
 - `frost-nova.base.png`: the effect itself. Draw after characters.
 - `frost-nova.front.png`: smoke, dust, mist, sparks. Draw after every effect's base.
-- `frost-nova.light.png`: glow. Draw last, additive blending.
+- `frost-nova.light.png`: raw lights, only when the effect draws any. Draw last, additive blending.
+- `frost-nova.<layer>.emit.png`: for each colour layer that glows, a grey sheet on the same grid and crop: how strongly
+  each pixel emits light (255 = 2.0). Not drawn; the game's bloom reads it (Godot: `hdr_2d`, a `WorldEnvironment` with
+  glow on, and the plugin's shader). Layers that never glow have none; sheets contain no bloom.
 - `frost-nova.json`: Aseprite-style frames (Phaser's atlas loader, Godot and Unity Aseprite importers and most tools
-  read it); `meta.pixelfx` has fps, loop, frame size, columns, the pivot and `layers` (name, image, blend).
+  read it); `meta.pixelfx` has fps, loop, frame size, columns, the pivot and `layers` (name, image, blend, and `emit` where the layer has an emission sheet).
 
 Set the pivot to `meta.pixelfx.pivot` (the effect's origin, e.g. the feet), import with nearest-neighbour filtering
-and no compression, and play at `meta.pixelfx.fps`. `layers.png` (written by every `render`) shows the layers apart
-and put together.
+and no compression, and play at `meta.pixelfx.fps`. `layers.png` (written by every `render`) shows the layers apart, the emission of the
+layers that glow, and put together (with the preview bloom).
 
 If the game can't draw in layers, or the effect doesn't need it, add `--flat`: one sheet, `frost-nova.png` +
-`frost-nova.json`, with glow baked in as color with alpha (reads as additive over dark scenes; for bright scenes
-render a recolored version or keep the effect on a dark layer).
+`frost-nova.json`, with no emission sheet: glow shows only as the color it was drawn in (for bright scenes render a
+recolored version or keep the effect on a dark layer).
 
 For more at once: `pixelfx render <category> --sheet` does a whole category, `pixelfx sheets` the whole library
 into `sheets/` (both take `--flat`).

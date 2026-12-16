@@ -1,7 +1,7 @@
 // The streaks falling in (a dim body, a bright head) follow Sprite Fusion's open-source rain
 // (https://www.spritefusion.com/pixel-art-vfx/rain), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bead, bead_reach, ring, ring_reach, RingOpts};
-use pixelfx::core::bounds::{ellipse_reach, glow_reach, rect, sweep};
+use pixelfx::core::bounds::{ellipse_reach, rect, sweep};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -26,6 +26,8 @@ pub static EFFECT: Effect = Effect {
             "rings": 1,
             "drizzle": 16,
             "lamp": 34,
+            "drops_glow": 1,
+            "puddle_glow": 1,
             "lamp_glow": 1,
             "seed": 9
         }"##,
@@ -35,11 +37,13 @@ pub static EFFECT: Effect = Effect {
             Control { key: "crown", label: "Crown height", group: "Drops", help: "How high each drop's crown stands.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
             Control { key: "fingers", label: "Crown fingers", group: "Drops", help: "Fingers of water thrown up round each crown.", kind: ControlKind::Count { min: 4, max: 16 } },
             Control { key: "jet", label: "Rebound jet", group: "Drops", help: "How high the jet springs up after the crown falls.", kind: ControlKind::Num { min: 0.0, max: 1.8, step: 0.05 } },
+            Control::glow("drops_glow", "Drops"),
             Control { key: "rings", label: "Ring reach", group: "Puddle", help: "How far the rings spread across the puddle.", kind: ControlKind::Num { min: 0.4, max: 1.4, step: 0.05 } },
             Control { key: "drizzle", label: "Drizzle", group: "Puddle", help: "Fine rain dimpling the water.", kind: ControlKind::Count { min: 0, max: 40 } },
-            Control { key: "lamp", label: "Lamp position", group: "Lamp", help: "Where the lamp's reflection sits across the puddle.", kind: ControlKind::Num { min: -60.0, max: 60.0, step: 1.0 } },
-            Control { key: "lamp_glow", label: "Lamp glow", group: "Lamp", help: "Strength of the lamp's light on the water.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
             Control { key: "palette", label: "Water colours", group: "Puddle", help: "Ramp of the water, dark to bright.", kind: ControlKind::Palette },
+            Control::glow("puddle_glow", "Puddle"),
+            Control { key: "lamp", label: "Lamp position", group: "Lamp", help: "Where the lamp's reflection sits across the puddle.", kind: ControlKind::Num { min: -60.0, max: 60.0, step: 1.0 } },
+            Control::glow("lamp_glow", "Lamp"),
         ],
         ..Meta::DEFAULT
     },
@@ -71,12 +75,6 @@ const MAIN_WOB: f64 = 0.5;
 const DRIZZLE: [f64; 2] = [80.0, 26.0];
 const DIMPLE: [f64; 2] = [1.0, 9.0];
 const CULL_TOP: f64 = 48.0;
-/// lights (radius, strength): the crown's (base, per height, strength), the hit's flash, the jet's, the lamp's
-/// (height, radius, strength)
-const CROWN_GLOW: (f64, f64, f64) = (6.0, 0.6, 0.3);
-const FLASH: (f64, f64) = (12.0, 0.5);
-const JET_LIGHT: (f64, f64) = (6.0, 0.3);
-const LAMP_LIGHT: (f64, f64, f64) = (-6.0, 30.0, 0.16);
 
 #[derive(Clone, Copy)]
 struct Drop {
@@ -139,23 +137,23 @@ const COLS: f64 = 88.0;
 const BEADS: [f64; 2] = [0.16, 0.8];
 
 // the puddle (`COLS` columns by its rows), the drops (spread over `SPAN`) with a streak falling in to the old top at
-// `CULL_TOP`, a crown at its tallest and its glow, the beads it throws (in the air up to the highest throw; the rings
+// `CULL_TOP`, a crown at its tallest and its light, the beads it throws (in the air up to the highest throw; the rings
 // where they land, which move on at the bead's speed for the rest of `BEADS`), the jet and the bead that follows
-// it, the main rings (to the last radius `ring_r` gives), the drizzle's rings, and the lamp's glow
+// it, the main rings (to the last radius `ring_r` gives), the drizzle's rings, and the lamp's reflection with its light
 fn extent(o: &Opts) -> Extent {
-    let (ch, jj, rs, lamp, lg) = (o.num("crown"), o.num("jet"), o.num("rings"), o.num("lamp"), o.num("lamp_glow"));
+    let (ch, jj, rs, lamp) = (o.num("crown"), o.num("jet"), o.num("rings"), o.num("lamp"));
     let (hx, hz) = (SPAN[0] / 2.0, SPAN[1] / 2.0);
     let landed = |e: Extent| sweep(e, [-hx, hx], [-hz * SY, hz * SY]);
     let mut e = ellipse_reach(0.0, 0.0, COLS, RX * SY);
     e = e.union(rect([-DRIZZLE[0], DRIZZLE[0]], [-CULL_TOP, 0.0]));
-    e = e.union(sweep(ring_reach(0.0, 0.0, DIMPLE[0] + 0.4 * DIMPLE[1], SY, 0.0, 0.0), [-DRIZZLE[0], DRIZZLE[0]], [-DRIZZLE[1] * SY, DRIZZLE[1] * SY]));
-    e = e.union(landed(ring_reach(0.0, 0.0, ring_r(1.8, rs), SY, MAIN_WOB + 1.8, 0.0)));
-    // the crown at its tallest: fingers lean out of it (`crown_r` at its widest) and its glow stands on it
+    let dimples = sweep(ring_reach(0.0, 0.0, DIMPLE[0] + 0.4 * DIMPLE[1], SY, 0.0), [-DRIZZLE[0], DRIZZLE[0]], [-DRIZZLE[1] * SY, DRIZZLE[1] * SY]);
+    let main = landed(ring_reach(0.0, 0.0, ring_r(1.8, rs), SY, MAIN_WOB + 1.8));
+    e = e.union(dimples).union(main).union(dimples.union(main));
+    // the crown at its tallest: fingers lean out of it (`crown_r` at its widest) and its light stands on it
     let big = (CROWN_H[0] + CROWN_H[1]) * ch;
     let wide = crown_r(0.3) + LEAN * big;
-    e = e.union(landed(rect([-wide, wide], [-big - wide * SY - 1.0, crown_r(0.3) * SY]).grow(0.5)));
-    e = e.union(landed(glow_reach(0.0, -big * CROWN_GLOW.1, CROWN_GLOW.0 + big * CROWN_GLOW.1, CROWN_GLOW.2)));
-    e = e.union(landed(glow_reach(0.0, -2.0, FLASH.0, FLASH.1)));
+    let crown = landed(rect([-wide, wide], [-big - wide * SY - 1.0, crown_r(0.3) * SY]).grow(0.5));
+    e = e.union(crown);
     if o.num("fingers") > 0.0 && o.num("drops") > 0.0 {
         // beads: thrown from the tips of the crown as it stood at `BEADS.0`
         let tip = crown_h(BEADS[0], big);
@@ -168,14 +166,15 @@ fn extent(o: &Opts) -> Extent {
         let speed = js::hypot(v, down + v * SY);
         e = e.union(sweep(bead_reach(0.0, 0.0, speed), [-hx - air, hx + air], [-(hz + air) * SY - apex, (hz + air) * SY]));
         let late = r0 + v * (BEADS[1] - BEADS[0]);
-        e = e.union(sweep(ring_reach(0.0, 0.0, LAND_RING[0] + LAND_LIFE * LAND_RING[1], SY, 0.0, 0.0), [-hx - late, hx + late], [-(hz + late) * SY, (hz + late) * SY]));
+        e = e.union(sweep(ring_reach(0.0, 0.0, LAND_RING[0] + LAND_LIFE * LAND_RING[1], SY, 0.0), [-hx - late, hx + late], [-(hz + late) * SY, (hz + late) * SY]));
     }
     // the jet and the bead after it
     let jmax = (JET_H[0] + JET_H[1]) * jj;
     let top = jmax + REBOUND[0] + REBOUND[1] * REBOUND[1] / (2.0 * G) + 2.2;
-    e = e.union(landed(rect([-2.0, 2.0], [-top, 1.0]).grow(0.5)));
-    e = e.union(landed(glow_reach(0.0, -0.6 * jmax, JET_LIGHT.0, JET_LIGHT.1)));
-    e.union(glow_reach(lamp, LAMP_LIGHT.0, LAMP_LIGHT.1, LAMP_LIGHT.2 * lg))
+    let jet = landed(rect([-2.0, 2.0], [-top, 1.0]).grow(0.5));
+    e = e.union(jet);
+    let lamp_at = rect([lamp - 14.0, lamp + 14.0], [-RX * SY, RX * SY]).grow(0.5);
+    e.union(lamp_at)
 }
 
 struct Live {
@@ -207,6 +206,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let (lamp, lg, rs) = (o.num("lamp"), o.num("lamp_glow"), o.num("rings"));
     let ry = RX * SY;
+    // the lamp's reflection throws the light of the lamp onto the water
     let ph = t / D;
     let list: Vec<Live> = drops(o)
         .iter()
@@ -214,6 +214,8 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         .filter(|&(_, a)| a < 1.8)
         .map(|(q, a)| Live { x: q.x, z: q.z, a, r: ring_r(a, rs), k: ring_k(a) })
         .collect();
+    // the lamp's dashes are drawn last, together, so their light is shined once
+    let mut dashes: Vec<(f64, f64, u32, f64)> = Vec::new();
     let mut yy = (-ry).floor();
     while yy < ry {
         let y = yy + 0.5;
@@ -251,7 +253,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
             let lx = (x - lamp - hx * 9.0 - js::sin(y * 0.8 + ph * TAU * 2.0) * 1.4).abs();
             if lx < dash_w {
                 let k = (1.0 - lx / dash_w) * edge;
-                p.px(
+                dashes.push((
                     xx,
                     yy,
                     if k > 0.72 {
@@ -261,12 +263,17 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
                     } else {
                         c[5]
                     },
-                );
-                p.light(x, y, c[5], 0.2 * k * lg);
+                    k,
+                ));
             }
         }
         yy += 1.0;
     }
+    p.glowing(lg, |p| {
+        for (x, y, col, k) in dashes {
+            p.glowing(k, |p| p.px(x, y, col));
+        }
+    });
     // the far rim of the puddle catches the light
     for xi in -82..82 {
         let xx = xi as f64;
@@ -278,65 +285,68 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     // the back halves of the crowns, behind their own front walls
     let nf = o.num("fingers") as usize;
     for q in drops(o) {
-        crown(p, &c, &q, age_of(t, q.t0), true, nf);
+        crown(p, &c, &q, age_of(t, q.t0), true, nf, 0.0);
     }
 }
 
-// a crown: a ring of fingers thrown up round the drop's hole, a bead on each tip until they tear away
-fn crown(p: &mut Painter, c: &[u32], q: &Drop, a: f64, back: bool, nf: usize) {
+// a crown: a ring of fingers thrown up round the drop's hole, a bead on each tip until they tear away; its front
+// throws light (`dg`)
+#[allow(clippy::too_many_arguments)]
+fn crown(p: &mut Painter, c: &[u32], q: &Drop, a: f64, back: bool, nf: usize, dg: f64) {
     let h = crown_h(a, q.h);
     if h < 1.0 {
         return;
     }
     let r0 = crown_r(a);
     let cy = q.z * SY;
-    for f in 0..nf {
-        let ang = q.spin + (f as f64 / nf as f64) * TAU;
-        let s = js::sin(ang);
-        if (s < 0.0) != back {
-            continue;
-        }
-        let tip = h * (0.75 + 0.25 * rand!(q.i, f, 7));
-        let lean = LEAN * tip;
-        let x0 = q.x + js::cos(ang) * r0;
-        let y0 = cy + s * r0 * SY;
-        let x1 = q.x + js::cos(ang) * (r0 + lean);
-        let y1 = cy + s * (r0 + lean) * SY - tip;
-        let (c3, c5, c6) = (c[3], c[5], c[6]);
-        p.line(
-            x0,
-            y0,
-            x1,
-            y1,
-            move |u: f64| {
-                if back {
-                    if u > 0.7 {
-                        c5
+    p.glowing(dg * (h / q.h), |p| {
+        for f in 0..nf {
+            let ang = q.spin + (f as f64 / nf as f64) * TAU;
+            let s = js::sin(ang);
+            if (s < 0.0) != back {
+                continue;
+            }
+            let tip = h * (0.75 + 0.25 * rand!(q.i, f, 7));
+            let lean = LEAN * tip;
+            let x0 = q.x + js::cos(ang) * r0;
+            let y0 = cy + s * r0 * SY;
+            let x1 = q.x + js::cos(ang) * (r0 + lean);
+            let y1 = cy + s * (r0 + lean) * SY - tip;
+            let (c3, c5, c6) = (c[3], c[5], c[6]);
+            p.line(
+                x0,
+                y0,
+                x1,
+                y1,
+                move |u: f64| {
+                    if back {
+                        if u > 0.7 {
+                            c5
+                        } else {
+                            c3
+                        }
+                    } else if u > 0.75 {
+                        WHITE
+                    } else if u > 0.35 {
+                        c6
                     } else {
-                        c3
+                        c5
                     }
-                } else if u > 0.75 {
-                    WHITE
-                } else if u > 0.35 {
-                    c6
-                } else {
-                    c5
-                }
-            },
-            1.0,
-        );
-        if a > 0.08 && a < 0.17 {
-            p.px(x1, y1 - 1.0, if back { c[5] } else { WHITE });
+                },
+                1.0,
+            );
+            if a > 0.08 && a < 0.17 {
+                p.px(x1, y1 - 1.0, if back { c[5] } else { WHITE });
+            }
         }
-    }
-    if !back {
-        p.glow(q.x, cy - h * CROWN_GLOW.1, CROWN_GLOW.0 + h * CROWN_GLOW.1, c[5], CROWN_GLOW.2 * (h / q.h));
-    }
+    });
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
-    let (s, nf, rs, lamp, lg) = (o.num("seed"), o.num("fingers") as usize, o.num("rings"), o.num("lamp"), o.num("lamp_glow"));
+    let (s, nf, rs) = (o.num("seed"), o.num("fingers") as usize, o.num("rings"));
+    let (dg, pg) = (o.num("drops_glow"), o.num("puddle_glow"));
+    p.glowing(1.0, |p| {
     for q in drops(o) {
         let a = age_of(t, q.t0);
         let cy = q.z * SY;
@@ -344,15 +354,16 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let pre = D - a;
         if pre < 0.14 && cy - pre * 520.0 - 10.0 > -CULL_TOP {
             let y = cy - pre * 520.0;
-            p.line(q.x, y - 10.0, q.x, y - 4.0, c[4], 1.0);
-            p.line(q.x, y - 4.0, q.x, y, c[6], 1.0);
+            p.glowing(0.0, |p| {
+                p.line(q.x, y - 10.0, q.x, y - 4.0, c[4], 1.0);
+                p.line(q.x, y - 4.0, q.x, y, c[6], 1.0);
+            });
         }
         // the hit: a white fleck and a flash of light, then the crown
         if a < 0.05 {
-            p.px(q.x, cy, WHITE);
-            p.glow(q.x, cy - 2.0, FLASH.0, c[5], FLASH.1 * (1.0 - a / 0.05));
+            p.glowing(dg * (1.0 - a / 0.05), |p| p.px(q.x, cy, WHITE));
         }
-        crown(p, &c, &q, a, false, nf);
+        crown(p, &c, &q, a, false, nf, dg);
         // beads torn off the crown's tips arc out and fall back, each with a fleck and a little ring
         if a > BEADS[0] && a < BEADS[1] {
             let mut f = 0;
@@ -368,16 +379,18 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 let bz = q.z + js::sin(ang) * (r0 + v * tt);
                 let by = bz * SY;
                 if hh > 0.0 {
-                    bead(p, bx, by - hh, js::cos(ang) * v, -(vh - G * tt) + js::sin(ang) * v * SY, if rand!(q.i, f, 10) < 0.4 { 2.0 } else { 1.0 }, &c, 1.0);
+                    p.glowing(0.0, |p| bead(p, bx, by - hh, js::cos(ang) * v, -(vh - G * tt) + js::sin(ang) * v * SY, if rand!(q.i, f, 10) < 0.4 { 2.0 } else { 1.0 }, &c, 1.0));
                 } else {
                     let land = (vh + (vh * vh + 2.0 * G * tip).sqrt()) / G;
                     let since = tt - land;
-                    if since < 0.05 {
-                        p.px(bx, by, WHITE);
-                    }
-                    if since < LAND_LIFE {
-                        ring(p, bx, by, LAND_RING[0] + since * LAND_RING[1], SY, 1.0 - since / LAND_LIFE, &c, &RingOpts { n: 1.0, half: 1.0, seed: (q.i * 10 + f) as f64, ..RingOpts::DEFAULT });
-                    }
+                    p.glowing(pg, |p| {
+                        if since < 0.05 {
+                            p.px(bx, by, WHITE);
+                        }
+                        if since < LAND_LIFE {
+                            ring(p, bx, by, LAND_RING[0] + since * LAND_RING[1], SY, 1.0 - since / LAND_LIFE, &c, &RingOpts { n: 1.0, half: 1.0, seed: (q.i * 10 + f) as f64, ..RingOpts::DEFAULT });
+                        }
+                    });
                 }
                 f += 2;
             }
@@ -386,29 +399,34 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let jh = jet_h(a, q.j);
         if jh > 0.8 {
             let c6 = c[6];
-            p.line(q.x, cy - 1.0, q.x, cy - jh, move |u: f64| if u > 0.6 { WHITE } else { c6 }, 1.0);
-            p.px(q.x + 1.0, cy - 1.0, c[5]);
-            if a < 0.41 {
-                p.circle(q.x, cy - jh - 0.5, 1.2, c[6], 1.0);
-            }
-            p.glow(q.x, cy - jh * 0.6, JET_LIGHT.0, c[5], JET_LIGHT.1);
+            p.glowing(dg, |p| {
+                p.line(q.x, cy - 1.0, q.x, cy - jh, move |u: f64| if u > 0.6 { WHITE } else { c6 }, 1.0);
+                p.px(q.x + 1.0, cy - 1.0, c[5]);
+                if a < 0.41 {
+                    p.circle(q.x, cy - jh - 0.5, 1.2, c[6], 1.0);
+                }
+            });
         }
         let ba = a - 0.41;
         let bh = q.j + REBOUND[0] + REBOUND[1] * ba - 0.5 * G * ba * ba;
         if ba > 0.0 && bh > 0.0 {
-            p.circle(q.x, cy - bh, 1.1, c[6], 1.0);
-            p.px(q.x, cy - bh - 1.0, WHITE);
+            p.glowing(0.0, |p| {
+                p.circle(q.x, cy - bh, 1.1, c[6], 1.0);
+                p.px(q.x, cy - bh - 1.0, WHITE);
+            });
         }
     }
     // the near halves of the main rings, crisp, so each splash has its own edge in the swell
-    for q in drops(o) {
-        let a = age_of(t, q.t0);
-        if a < 1.8 {
-            ring(p, q.x, q.z * SY, ring_r(a, rs), SY, 0.75 * ring_k(a), &c, &RingOpts { n: 1.0, half: 1.0, hot: a < 0.1, seed: q.i as f64, wob: MAIN_WOB + a, ..RingOpts::DEFAULT });
+    p.glowing(pg, |p| {
+        for q in drops(o) {
+            let a = age_of(t, q.t0);
+            if a < 1.8 {
+                ring(p, q.x, q.z * SY, ring_r(a, rs), SY, 0.75 * ring_k(a), &c, &RingOpts { n: 1.0, half: 1.0, hot: a < 0.1, seed: q.i as f64, wob: MAIN_WOB + a, ..RingOpts::DEFAULT });
+            }
         }
-    }
+    });
     // finer rain dimpling the water, and a few streaks falling past
-    cycle(t, D, o.num("drizzle") as usize, s + 20.0, 0.5, |age, _, r, _| {
+    p.glowing(pg, |p| cycle(t, D, o.num("drizzle") as usize, s + 20.0, 0.5, |age, _, r, _| {
         let x = r.range(-DRIZZLE[0], DRIZZLE[0]);
         let z = r.range(-DRIZZLE[1], DRIZZLE[1]);
         let y = z * SY;
@@ -419,14 +437,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 return;
             }
             let (c3, c5) = (c[3], c[5]);
-            p.line(x, yy - 6.0, x, yy, move |u: f64| if u > 0.6 { c5 } else { c3 }, 1.0);
+            p.glowing(0.0, |p| p.line(x, yy - 6.0, x, yy, move |u: f64| if u > 0.6 { c5 } else { c3 }, 1.0));
         } else if sa < 0.4 && js::pow(x / RX, 2.0) + js::pow(y / (RX * SY), 2.0) < 0.9 {
             if sa < 0.04 {
                 p.px(x, y, c[6]);
             }
             ring(p, x, y, DIMPLE[0] + sa * DIMPLE[1], SY, 0.8 * (1.0 - sa / 0.4), &c, &RingOpts { n: 1.0, half: 1.0, seed: 40.0, ..RingOpts::DEFAULT });
         }
+    }));
     });
-    // the lamp's glow on the water
-    p.glow(lamp, LAMP_LIGHT.0, LAMP_LIGHT.1, c[4], LAMP_LIGHT.2 * lg);
 }

@@ -1,5 +1,4 @@
-use super::lib_::{halo, lit};
-use pixelfx::core::bounds::{box_reach, glow_reach, reach, rect};
+use pixelfx::core::bounds::{box_reach, glow_reach, rect};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -24,6 +23,8 @@ pub static EFFECT: Effect = Effect {
             "flame_h": 34,
             "flame_w": 10,
             "sparks": 18,
+            "skulls_glow": 1,
+            "flame_glow": 1,
             "seed": 6
         }"##,
         controls: &[
@@ -32,9 +33,11 @@ pub static EFFECT: Effect = Effect {
             Control { key: "tilt", label: "Orbit tilt", group: "Skulls", help: "How far the orbit leans (negative leans it the other way).", kind: ControlKind::Num { min: -0.4, max: 0.4, step: 0.02 } },
             Control { key: "turns", label: "Orbits per loop", group: "Skulls", help: "Laps the skulls make each loop.", kind: ControlKind::Count { min: 1, max: 3 } },
             Control { key: "trail", label: "Smoke trail", group: "Skulls", help: "Puffs of ghost smoke trailing each skull.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control::glow("skulls_glow", "Skulls"),
             Control { key: "flame_h", label: "Flame height", group: "Flame", help: "How tall the cold flame burns.", kind: ControlKind::Num { min: 20.0, max: 48.0, step: 1.0 } },
             Control { key: "flame_w", label: "Flame width", group: "Flame", help: "How wide the cold flame burns.", kind: ControlKind::Num { min: 5.0, max: 16.0, step: 0.5 } },
             Control { key: "sparks", label: "Rising motes", group: "Flame", help: "Motes and cold sparks rising off the flame.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control::glow("flame_glow", "Flame"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
             Control { key: "bone", label: "Bone colours", group: "Colour", help: "Colours of the skulls, dark to light.", kind: ControlKind::Palette },
         ],
@@ -68,41 +71,35 @@ const BOB: f64 = 2.0;
 fn ring_y(rx: f64) -> f64 {
     (rx * 11.0) / 42.0
 }
-// a skull's sprite sits this far (x, y) up and left of its place; its glows (radius, strength) at the eyes and body
+// a skull's sprite sits this far (x, y) up and left of its place
 const SPRITE_AT: (f64, f64) = (5.0, 6.0);
-const EYE_GLOW: (f64, f64) = (6.0, 0.45);
-const BODY_GLOW: (f64, f64) = (11.0, 0.18);
 // the smoke: the puffs' radius (start, growth), how far they rise over their life, and drop below the skull
 const TAIL: (f64, f64, f64, f64) = (2.0, 3.6, 7.0, 2.0);
-// the flame's margin round its shader box, its glows (height share / y, radius, strength), and the orbit's own
+// the flame's margin round its shader box, and the light pooled on the floor (y, radius, strength)
 const FLAME_PAD: f64 = 4.0;
 const FLAME_FOOT: f64 = 2.0;
-const FLAME_GLOW: (f64, f64, f64) = (0.35, 40.0, 0.45);
-const HEART_GLOW: (f64, f64, f64) = (5.0, 12.0, 0.25);
 const BASE_GLOW: (f64, f64, f64) = (-1.0, 40.0, 0.2);
-const HALO: (f64, f64) = (46.0, 0.12);
-// the rising motes: spread, sway, where they start above the flame's foot, how far they rise, their glow
+// the rising motes: spread, sway, where they start above the flame's foot, how far they rise
 const MOTE_X: f64 = 6.0;
 const MOTE_SWAY: f64 = 3.0;
 const MOTE_FROM: f64 = 6.0;
 const MOTE_RISE: (f64, f64) = (36.0, 56.0);
-const MOTE_GLOW: (f64, f64) = (3.0, 0.3);
 
-// the orbit's ellipse, tilted, and what rides on it (the skulls, their eyes' light and glow, their smoke), the flame,
-// the motes rising off it, and the glows round it
+// the orbit's ellipse, tilted, and what rides on it (the skulls and their smoke), the flame, the motes rising off it,
+// the light they throw and the pool on the floor
 fn extent(o: &Opts) -> Extent {
     let (ob, fh, w) = (Orbit::from(o), o.num("flame_h"), o.num("flame_w"));
     let (ax, ay) = (ob.rx, ring_y(ob.rx));
     let (hx, hy) = ((ax * js::cos(ob.tilt)).hypot(ay * js::sin(ob.tilt)), (ax * js::sin(ob.tilt)).hypot(ay * js::cos(ob.tilt)) + BOB);
     let place = rect([-hx, hx], [CY - hy, CY + hy]);
     let sprite = place.plus(rect([-SPRITE_AT.0 - 0.5, SKULL[0].len() as f64 - SPRITE_AT.0 + 0.5], [-SPRITE_AT.1 - 0.5, SKULL.len() as f64 - SPRITE_AT.1 + 0.5]));
-    let skulls = sprite.union(lit(sprite, EYE_GLOW.0, EYE_GLOW.1)).union(lit(place, BODY_GLOW.0, BODY_GLOW.1));
+    let skulls = sprite;
     let smoke = place.plus(rect([0.0; 2], [-TAIL.2 + TAIL.3, TAIL.3])).grow(TAIL.0 + TAIL.1 + 0.5);
-    let flame = box_reach(-w - FLAME_PAD, FB - fh - FLAME_PAD, w + FLAME_PAD, FB + FLAME_FOOT).union(glow_reach(0.0, FB - fh * FLAME_GLOW.0, FLAME_GLOW.1, FLAME_GLOW.2)).union(glow_reach(0.0, FB - HEART_GLOW.0, HEART_GLOW.1, HEART_GLOW.2));
+    let flame = box_reach(-w - FLAME_PAD, FB - fh - FLAME_PAD, w + FLAME_PAD, FB + FLAME_FOOT);
     let motes = rect([-MOTE_X - MOTE_SWAY, MOTE_X + MOTE_SWAY], [FB - MOTE_FROM - MOTE_RISE.1, FB - MOTE_FROM]);
-    let motes = motes.grow(1.0).union(lit(motes, MOTE_GLOW.0, MOTE_GLOW.1));
-    let ring = glow_reach(0.0, BASE_GLOW.0, BASE_GLOW.1, BASE_GLOW.2).union(reach(0.0, CY, HALO.0));
-    skulls.union(smoke).union(flame).union(motes).union(ring)
+    let flame = flame.union(motes.grow(1.0));
+    let floor = glow_reach(0.0, BASE_GLOW.0, BASE_GLOW.1, BASE_GLOW.2 * o.num("flame_glow"));
+    skulls.union(smoke).union(flame).union(motes.grow(1.0)).union(floor)
 }
 const SKULL: &[&str] = &[
     "...kkkkk...",
@@ -149,7 +146,7 @@ fn tail(p: &mut Painter, c: &[u32], i: usize, t: f64, ob: Orbit, trail: usize) {
     }
 }
 
-fn draw_skull(p: &mut Painter, c: &[u32], kk: &[u32], s: SkullAt, t: f64, i: usize) {
+fn draw_skull(p: &mut Painter, c: &[u32], kk: &[u32], s: SkullAt, t: f64, i: usize, glow: f64) {
     let front = s.z >= 0.0;
     let depth = 0.55 + 0.45 * (s.z + 1.0) / 2.0;
     let pal: [(char, u32); 9] = if front {
@@ -159,23 +156,28 @@ fn draw_skull(p: &mut Painter, c: &[u32], kk: &[u32], s: SkullAt, t: f64, i: usi
     };
     let x0 = js::round(s.x) - SPRITE_AT.0;
     let y0 = js::round(s.y) - SPRITE_AT.1;
-    p.sprite(SKULL, &pal, x0, y0, &SpriteOpts::default());
+    // the bone throws light, the black of its outline and sockets none
+    let dark = |col: u32| col == c[0] || col == kk[0];
+    let lit_pal = pal.map(|(ch, col)| (ch, if dark(col) { 0 } else { col }));
+    let dark_pal = pal.map(|(ch, col)| (ch, if dark(col) { col } else { 0 }));
+    p.glowing(glow * depth, |p| p.sprite(SKULL, &lit_pal, x0, y0, &SpriteOpts::default()));
+    p.sprite(SKULL, &dark_pal, x0, y0, &SpriteOpts::default());
     // eyes: cold points of light in the dark, flaring as the skull swings toward us
     let k = (0.5 + 0.5 * js::sin((TAU * 3.0 * t) / D + i as f64 * 2.1)) * 0.5 + 0.5;
-    for ex in [3.0, 7.0] {
-        p.px(x0 + ex + 0.5, y0 + 5.5, if front { if k > 0.75 { WHITE } else { c[7] } } else { c[6] });
-        if front {
-            p.px(x0 + ex + 0.5, y0 + 4.5, c[5]);
+    p.glowing(glow * depth * k, |p| {
+        for ex in [3.0, 7.0] {
+            p.px(x0 + ex + 0.5, y0 + 5.5, if front { if k > 0.75 { WHITE } else { c[7] } } else { c[6] });
+            if front {
+                p.px(x0 + ex + 0.5, y0 + 4.5, c[5]);
+            }
         }
-        p.glow(x0 + ex + 1.0, y0 + 6.0, EYE_GLOW.0, c[5], EYE_GLOW.1 * depth * k);
-    }
-    p.glow(s.x, s.y, BODY_GLOW.0, c[4], BODY_GLOW.1 * depth);
+    });
 }
 
 // the cold flame
 fn flame(p: &mut Painter, c: &[u32], t: f64, fh: f64, w: f64) {
     let scroll = t / D;
-    p.shade(-w - FLAME_PAD, FB - fh - FLAME_PAD, w + FLAME_PAD, FB + FLAME_FOOT, |x, y, out| {
+    p.shade(-w - FLAME_PAD, FB - fh - FLAME_PAD, w + FLAME_PAD, FB + FLAME_FOOT, |x, y, _out| {
         let u = (FB - y) / fh;
         if u < -0.04 || u >= 1.0 {
             return 0;
@@ -190,9 +192,6 @@ fn flame(p: &mut Painter, c: &[u32], t: f64, fh: f64, w: f64) {
             return 0;
         }
         let heat = js::pow(1.0 - d, 0.7) * js::pow(js::max(0.0, 1.0 - u), 0.55) + n2 * 0.12;
-        if ((js::i32(x.floor()) + js::i32(y.floor())) & 1) == 0 {
-            out.k = 0.16 * heat;
-        }
         if heat > 0.82 {
             WHITE
         } else if heat > 0.66 {
@@ -207,8 +206,6 @@ fn flame(p: &mut Painter, c: &[u32], t: f64, fh: f64, w: f64) {
             c[3]
         }
     });
-    p.glow(0.0, FB - fh * FLAME_GLOW.0, FLAME_GLOW.1, c[5], FLAME_GLOW.2);
-    p.glow(0.0, FB - HEART_GLOW.0, HEART_GLOW.1, c[7], HEART_GLOW.2);
 }
 
 fn order(t: f64, front: bool, ob: Orbit) -> Vec<(usize, SkullAt)> {
@@ -221,14 +218,15 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let k = fit(&o.ramp("bone"), 5);
     let (ob, trail) = (Orbit::from(o), o.num("trail") as usize);
-    p.glow(0.0, BASE_GLOW.0, BASE_GLOW.1, c[4], BASE_GLOW.2);
+    // the light the flame pools on the floor has no drawn source of its own
+    p.glow(0.0, BASE_GLOW.0, BASE_GLOW.1, c[4], BASE_GLOW.2 * o.num("flame_glow"));
     // the far half of the orbit: tails and skulls behind the flame, back to front
     let ord = order(t, false, ob);
     for &(i, _) in &ord {
         tail(p, &c, i, t, ob, trail);
     }
     for &(i, s) in &ord {
-        draw_skull(p, &c, &k, s, t, i);
+        draw_skull(p, &c, &k, s, t, i, o.num("skulls_glow"));
     }
 }
 
@@ -237,23 +235,23 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let k = fit(&o.ramp("bone"), 5);
     let s = o.num("seed");
     let (ob, trail) = (Orbit::from(o), o.num("trail") as usize);
-    // motes and cold sparks rising off the flame
-    cycle(t, D, o.num("sparks") as usize, s, |r: &Rng| r.range(0.8, 1.4), |age, l, r, _| {
-        let x0 = r.range(-MOTE_X, MOTE_X);
-        let u = age / l;
-        let x = x0 + js::sin(u * 5.0 + r.range(0.0, 6.0)) * MOTE_SWAY * u;
-        let y = FB - MOTE_FROM - u * r.range(MOTE_RISE.0, MOTE_RISE.1);
-        p.dot(x, y, if u < 0.5 { c[7] } else { c[6] }, if u < 0.7 { 1.0 } else { (1.0 - u) * 3.3 });
-        p.glow(x, y, MOTE_GLOW.0, c[6], MOTE_GLOW.1 * (1.0 - u));
+    // motes and cold sparks rising off the flame, and the flame itself
+    p.glowing(o.num("flame_glow"), |p| {
+        cycle(t, D, o.num("sparks") as usize, s, |r: &Rng| r.range(0.8, 1.4), |age, l, r, _| {
+            let x0 = r.range(-MOTE_X, MOTE_X);
+            let u = age / l;
+            let x = x0 + js::sin(u * 5.0 + r.range(0.0, 6.0)) * MOTE_SWAY * u;
+            let y = FB - MOTE_FROM - u * r.range(MOTE_RISE.0, MOTE_RISE.1);
+            p.dot(x, y, if u < 0.5 { c[7] } else { c[6] }, if u < 0.7 { 1.0 } else { (1.0 - u) * 3.3 });
+        });
+        flame(p, &c, t, o.num("flame_h"), o.num("flame_w"));
     });
-    flame(p, &c, t, o.num("flame_h"), o.num("flame_w"));
     // the near half of the orbit, back to front
     let ord = order(t, true, ob);
     for &(i, _) in &ord {
         tail(p, &c, i, t, ob, trail);
     }
     for &(i, s) in &ord {
-        draw_skull(p, &c, &k, s, t, i);
+        draw_skull(p, &c, &k, s, t, i, o.num("skulls_glow"));
     }
-    halo(p, 0.0, CY, 0.0, HALO.0, c[4], HALO.1);
 }

@@ -16,15 +16,17 @@ pub static EFFECT: Effect = Effect {
         loop_: true,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#061412", "#0b2f2b", "#12594a", "#1f8f4f", "#47c752", "#a6f06a", "#f0ffd2"], "hop": 24, "width": 30, "height": 22, "droplets": 12, "spores": 7, "bubbles": 4, "shine": 1, "seed": 1 }"##,
+        options: r##"{ "palette": ["#061412", "#0b2f2b", "#12594a", "#1f8f4f", "#47c752", "#a6f06a", "#f0ffd2"], "hop": 24, "width": 30, "height": 22, "droplets": 12, "spores": 7, "bubbles": 4, "body_glow": 1, "splat_glow": 1, "spores_glow": 1, "seed": 1 }"##,
         controls: &[
             Control { key: "width", label: "Body width", group: "Body", help: "Width of the slime at rest.", kind: ControlKind::Num { min: 22.0, max: 38.0, step: 1.0 } },
             Control { key: "height", label: "Body height", group: "Body", help: "Height of the slime at rest.", kind: ControlKind::Num { min: 16.0, max: 28.0, step: 1.0 } },
             Control { key: "hop", label: "Hop height", group: "Body", help: "How high it jumps.", kind: ControlKind::Num { min: 8.0, max: 36.0, step: 1.0 } },
+            Control::glow("body_glow", "Body"),
             Control { key: "droplets", label: "Droplets", group: "Splat", help: "Droplets flung off the landing that creep back.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "bubbles", label: "Puddle bubbles", group: "Splat", help: "Bubbles that swell and pop in the puddle.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control::glow("splat_glow", "Splat"),
             Control { key: "spores", label: "Spores", group: "Air", help: "Glowing spores drifting up out of the puddle.", kind: ControlKind::Count { min: 1, max: 20 } },
-            Control { key: "shine", label: "Glow strength", group: "Air", help: "Strength of the light it throws.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control::glow("spores_glow", "Air"),
             Control { key: "palette", label: "Slime palette", group: "Colour", help: "Slime colours, dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -59,8 +61,8 @@ const DROP_V: [f64; 2] = [60.0, 118.0];
 const DROP_FWD: f64 = 0.75;
 const DROP_R: [f64; 2] = [21.0, 12.5];
 const DROP_FLOOR: f64 = -1.0;
-// spores: x spread and sway, rise a second and fall (a second squared), life; puddle bubbles' largest radius; the
-// light: the pool [radius, y], the glow over the body [radius, of its width], the flash on the splat
+// spores: x spread and sway, rise a second and fall (a second squared), life; puddle bubbles' largest radius; the light:
+// the pool [radius, y], the flash on the splat
 const SPORE_X: f64 = 24.0;
 const SPORE_SWAY: f64 = 3.0;
 const SPORE_RISE: [f64; 2] = [9.0, 17.0];
@@ -68,35 +70,36 @@ const SPORE_FALL: f64 = 5.0;
 const SPORE_LIFE: [f64; 2] = [1.2, 1.8];
 const PUDDLE_BUBBLE: f64 = 2.6;
 const POOL: [f64; 3] = [64.0, -14.0, 0.3];
-const BODY_GLOW: [f64; 3] = [30.0, 0.3, 0.2];
+const JELLY: f64 = 1.0;
 const FLASH: [f64; 2] = [40.0, 0.42];
 
-// the body in its grid, the pop on its top, the light round it, the puddle and what it sheds: droplets, spores, drips,
-// bubbles and the string of goo
+// the body in its grid, the pop on its top, the light it and what it sheds throw, the puddle and what it sheds: droplets,
+// spores, drips, bubbles and the string of goo
 fn extent(o: &Opts) -> Extent {
-    let (hop, dim, gl) = (o.num("hop"), [o.num("width"), o.num("height")], o.num("shine"));
+    let (hop, dim, gl) = (o.num("hop"), [o.num("width"), o.num("height")], o.num("splat_glow"));
     // the most it is ever stretched or flattened: tallest and widest
     let s = STRETCH.max(SPLAT + WOBBLE);
     let (tall, wide) = (dim[1] * (1.0 + s), dim[0] / (1.0 - (SPLAT + WOBBLE)).sqrt());
     let rr = wide / 2.0 + PUDDLE_PAD + SPLASH;
     let cx = LEAN * tall * 0.4;
-    let top = -(hop + 1.0) - tall * 0.45;
-    // the pop sits on the body's top at rest: a ring and flecks round it, in a glow of 6
+    // the pop sits on the body's top at rest: a ring and flecks round it
     let pop = rect([-LEAN * tall - 6.0, LEAN * tall + 6.0], [-1.0 - tall - 0.5; 2]).grow(6.5);
-    let mut e = CELLS.extent().union(pop);
+    let body = CELLS.extent().union(pop);
+    let mut e = body;
     e = e.union(rect([-cx * 0.5, cx * 0.5], [POOL[1]; 2]).grow(glow_radius(POOL[0], POOL[2] * gl) + 0.5));
-    e = e.union(rect([-cx, cx], [top, 0.0]).grow(glow_radius(BODY_GLOW[0] + BODY_GLOW[1] * wide, BODY_GLOW[2] * gl) + 0.5));
-    // the glow over the puddle adds up to 0.12 + 0.08
+    // the glow over the puddle adds up to 0.12 + 0.08, with no pixels of its own
     e = e.union(reach(0.0, -2.0, glow_radius(rr * 1.3 + 6.0, 0.2 * gl))).union(reach(0.0, -3.0, glow_radius(FLASH[0], FLASH[1] * gl)));
-    // the puddle, its bubbles (and their glow of `2 r + 3`), the string of goo
+    // the puddle, its bubbles, the string of goo
     let puddle = rect([-rr - 1.0, rr + 1.0], [-1.0 - PUDDLE_HP - 1.0, 1.0]);
-    let bubbles = rect([-0.85 * rr, 0.85 * rr], [-1.0 - PUDDLE_HP - PUDDLE_BUBBLE; 2]).grow(PUDDLE_BUBBLE * 2.0 + 4.0);
-    e = e.union(puddle).union(bubbles).union(rect([-1.0, 1.0], [-(hop + 1.0), 1.0]).grow(1.0));
+    let bubbles = rect([-0.85 * rr, 0.85 * rr], [-1.0 - PUDDLE_HP - PUDDLE_BUBBLE; 2]).grow(PUDDLE_BUBBLE + 2.5);
+    e = e.union(puddle).union(rect([-1.0, 1.0], [-(hop + 1.0), 1.0]).grow(1.0));
+    let mut splat = bubbles;
     let life = SPORE_LIFE[1];
-    e = e.union(rect([-SPORE_X - SPORE_SWAY, SPORE_X + SPORE_SWAY], [-2.0 - (SPORE_RISE[1] + SPORE_FALL * life) * life, -2.0]).grow(10.5));
+    let spores = rect([-SPORE_X - SPORE_SWAY, SPORE_X + SPORE_SWAY], [-2.0 - (SPORE_RISE[1] + SPORE_FALL * life) * life, -2.0]).grow(1.5);
+    e = e.union(spores);
     // drips fall from the underside at DRIPS x, and splash 4 either side
     let dx = DRIPS.iter().fold(0.0f64, |m, d| m.max(d[1].abs())) + 4.0;
-    e = e.union(rect([-dx, dx], [-hop - 1.5, 0.0]).grow(4.5));
+    splat = splat.union(rect([-dx, dx], [-hop - 1.5, 0.0]).grow(1.5));
     if o.num("droplets") >= 1.0 {
         let (sn, cs) = (js::sin(DROP_SPREAD), js::cos(DROP_SPREAD));
         let (up, y0) = (DROP_V[1], -1.0 - cs * DROP_R[1]);
@@ -112,13 +115,13 @@ fn extent(o: &Opts) -> Extent {
             let tl = (vy + (vy * vy + 2.0 * G * (DROP_FLOOR - y1)).sqrt()) / G;
             xr = xr.max(js::sin(d) * (DROP_R[0] + DROP_V[1] * DROP_FWD * tl));
         }
-        // a droplet is a few pixels in a glow of `5 + size`, and it stops at the floor
-        e = e.union(Extent { l: xr, r: xr, b: fly.b.min(DROP_FLOOR), ..fly }.grow(8.5));
+        // a droplet is a few pixels, and it stops at the floor
+        splat = splat.union(Extent { l: xr, r: xr, b: fly.b.min(DROP_FLOOR), ..fly }.grow(3.5));
         // landed, it creeps home to the body's edge
         let home = xr.max(dim[0] / 2.0);
-        e = e.union(rect([-home, home], [-2.0, 1.0]).grow(5.5));
+        splat = splat.union(rect([-home, home], [-2.0, 1.0]).grow(1.5));
     }
-    e
+    e.union(splat)
 }
 struct Pose {
     s: f64,
@@ -375,7 +378,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let t = shift(time, D, seed);
     let c = fit(&o.ramp("palette"), 7);
     let dim = [o.num("width"), o.num("height")];
-    let (nd, gl) = (o.num("droplets") as usize, o.num("shine"));
+    let (nd, gl, sg, pg) = (o.num("droplets") as usize, o.num("body_glow"), o.num("splat_glow"), o.num("spores_glow"));
     let pz = pose(t, hop, dim);
     let yb = pz.by - 1.0;
     let age = pz.age;
@@ -385,22 +388,23 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     bubble_in(&mut g, &c, &pz, t);
     let lim = yb - pz.h * 0.5;
     g.outline(|_: f64, y: f64, nx: f64, ny: f64| if ny < 0.0 && nx <= 0.0 && y < lim { c[1] } else { c[0] }, 1.0);
-    g.draw(p, 1.0, 0.0, 0.0);
+    g.draw_lit(p, 1.0, 0.0, 0.0, gl, |tag| tag == JELLY as u8);
 
     // the bubble pops out of the top: a ring and two flecks
     if (POP..POP + 0.16).contains(&t) {
         let k = (t - POP) / 0.16;
         let x = pz.lean * pz.h - half_w(0.86, &pz) * 0.05;
         let y = yb - pz.h - 0.5;
-        let mut a = 0.0;
-        while a < TAU {
-            p.dot(x + js::cos(a) * (1.0 + k * 3.0), y + js::sin(a) * (1.0 + k * 3.0) * 0.7, c[6], 1.2 - k);
-            a += 0.6;
-        }
-        for s in [-1.0, 1.0] {
-            p.dot(x + s * (1.0 + k * 4.0), y - 1.0 - k * 6.0 + k * k * 4.0, c[5], 1.3 - k);
-        }
-        p.glow(x, y, 6.0, c[5], 0.4 * (1.0 - k));
+        p.glowing(gl * (1.0 - k), |p| {
+            let mut a = 0.0;
+            while a < TAU {
+                p.dot(x + js::cos(a) * (1.0 + k * 3.0), y + js::sin(a) * (1.0 + k * 3.0) * 0.7, c[6], 1.2 - k);
+                a += 0.6;
+            }
+            for s in [-1.0, 1.0] {
+                p.dot(x + s * (1.0 + k * 4.0), y - 1.0 - k * 6.0 + k * k * 4.0, c[5], 1.3 - k);
+            }
+        });
     }
     // droplets in flight
     for i in 0..nd {
@@ -413,19 +417,20 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         let ux = f.vx / sv;
         let uy = f.vy / sv;
         let l = js::min(2.5, sv / 50.0);
-        p.line(f.x - ux * l, f.y - uy * l, f.x, f.y, c[3], 1.0);
-        if f.size >= 2.0 {
-            p.px(f.x - 1.0, f.y, c[4]);
-            p.px(f.x - 1.0, f.y + 1.0, c[3]);
-            p.px(f.x, f.y + 1.0, c[2]);
-        }
-        if f.size >= 3.0 {
-            p.px(f.x + 1.0, f.y, c[3]);
-            p.px(f.x - 1.0, f.y - 1.0, c[4]);
-            p.px(f.x, f.y - 1.0, c[5]);
-        }
-        p.px(f.x, f.y, if f.size >= 2.0 { c[6] } else { c[5] });
-        p.glow(f.x, f.y, 5.0 + f.size, c[4], 0.32);
+        p.glowing(sg, |p| {
+            p.line(f.x - ux * l, f.y - uy * l, f.x, f.y, c[3], 1.0);
+            if f.size >= 2.0 {
+                p.px(f.x - 1.0, f.y, c[4]);
+                p.px(f.x - 1.0, f.y + 1.0, c[3]);
+                p.px(f.x, f.y + 1.0, c[2]);
+            }
+            if f.size >= 3.0 {
+                p.px(f.x + 1.0, f.y, c[3]);
+                p.px(f.x - 1.0, f.y - 1.0, c[4]);
+                p.px(f.x, f.y - 1.0, c[5]);
+            }
+            p.px(f.x, f.y, if f.size >= 2.0 { c[6] } else { c[5] });
+        });
     }
     p.on(Layer::Front);
     // spores drifting up out of the puddle, glowing
@@ -437,13 +442,14 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         let a = js::min(1.0, k * 4.0) * js::min(1.0, (1.0 - k) * 2.5);
         let tw = 0.6 + 0.4 * js::sin(ag * 7.0 + fi * 2.3);
         let big = r.chance(0.35);
-        p.dot(x, y, if tw > 0.8 { c[6] } else { c[5] }, a);
-        if big {
-            p.dot(x + 1.0, y, c[5], a);
-            p.dot(x, y + 1.0, c[4], a);
-            p.dot(x + 1.0, y + 1.0, c[4], a * 0.6);
-        }
-        p.glow(x, y, if big { 9.0 } else { 6.0 }, c[5], (if big { 0.45 } else { 0.32 }) * a * tw);
+        p.glowing(pg * tw, |p| {
+            p.dot(x, y, if tw > 0.8 { c[6] } else { c[5] }, a);
+            if big {
+                p.dot(x + 1.0, y, c[5], a);
+                p.dot(x, y + 1.0, c[4], a);
+                p.dot(x + 1.0, y + 1.0, c[4], a * 0.6);
+            }
+        });
     });
     p.on(Layer::Base);
     // drips let go of its underside while it's in the air and plop into the puddle
@@ -455,9 +461,10 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         let p0 = pose(t0, hop, dim);
         let f = toss(dx, p0.by - 0.5, 0.0, 12.0, a2, G, -1.0);
         if !f.landed {
-            p.px(dx, f.y, c[5]);
-            p.px(dx, f.y - 1.0, c[4]);
-            p.glow(dx, f.y, 4.0, c[4], 0.3);
+            p.glowing(sg, |p| {
+                p.px(dx, f.y, c[5]);
+                p.px(dx, f.y - 1.0, c[4]);
+            });
         } else if a2 - f.at < 0.14 {
             let k = (a2 - f.at) / 0.14;
             for s2 in [-1.0, 1.0] {
@@ -468,20 +475,17 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     // a glint on the dome at the top of the hop
     if pz.q > 0.4 && pz.q < 0.64 {
         let k = js::sin(PI * seg(pz.q, 0.4, 0.64));
-        sparkle(p, pz.lean * 0.8 * pz.h - pz.w * 0.21, yb - pz.h * 0.8, 1.0 + 2.5 * k, c[6], c[5], 0.5 * k);
+        p.glowing(gl * k, |p| sparkle(p, pz.lean * 0.8 * pz.h - pz.w * 0.21, yb - pz.h * 0.8, 1.0 + 2.5 * k, c[6], c[5], 0.0));
     }
-    // light: the slime glows through and tints the air round it, the puddle lights the floor, a flash on the splat
+    // light the puddle throws on the floor and the air, a flash on the splat: none has pixels of its own
     let cx = pz.lean * pz.h * 0.4;
-    let cy = yb - pz.h * 0.45;
     let near = clamp01(1.0 + pz.by / (hop * 1.1));
     let rr = puddle_r(t, &pz, dim[0]);
     let br = 0.9 + 0.1 * js::sin((t / D) * TAU * 2.0);
-    p.glow(cx * 0.5, POOL[1], POOL[0], c[3], POOL[2] * gl * br);
-    p.glow(cx, cy, BODY_GLOW[0] + pz.w * BODY_GLOW[1], c[4], BODY_GLOW[2] * gl);
-    p.glow(cx, cy + 3.0, 14.0, c[5], 0.16 * gl);
-    p.glow(0.0, -2.0, rr * 1.3 + 6.0, c[4], (0.12 + 0.08 * near) * gl);
+    p.glow(cx * 0.5, POOL[1], POOL[0], c[3], POOL[2] * sg * br);
+    p.glow(0.0, -2.0, rr * 1.3 + 6.0, c[4], (0.12 + 0.08 * near) * sg);
     if t >= T_LAND || t < T_SQ {
-        p.glow(0.0, -3.0, FLASH[0], c[5], FLASH[1] * gl * js::exp(-age * 9.0));
+        p.glow(0.0, -3.0, FLASH[0], c[5], FLASH[1] * sg * js::exp(-age * 9.0));
     }
 }
 
@@ -494,6 +498,7 @@ pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
     let nd = o.num("droplets") as usize;
     let pz = pose(t, hop, dim);
     let age = pz.age;
+    let sg = o.num("splat_glow");
     // the puddle: a low dome of goo, lit along its top with glints sliding over it
     let rr = puddle_r(t, &pz, dim[0]);
     let hp = js::min(PUDDLE_HP, 0.9 + rr * 0.06);
@@ -551,7 +556,7 @@ pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
                     let dd = js::hypot(dx, dy);
                     if dd <= rb + 0.5 {
                         if dd > rb - 0.7 {
-                            p.px(xx, y, if dx < 0.0 && dy < -rb * 0.3 { c[6] } else { c[4] });
+                            p.glowing(sg, |p| p.px(xx, y, if dx < 0.0 && dy < -rb * 0.3 { c[6] } else { c[4] }));
                         } else {
                             p.blend(xx, y, c[5], 0.3);
                         }
@@ -560,7 +565,6 @@ pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
                 }
                 y += 1.0;
             }
-            p.glow(x, sy - rb * 0.5, rb * 2.0 + 3.0, c[5], 0.2);
         } else {
             let q = (k - 0.85) / 0.15;
             for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.6, -0.7], [-0.6, -0.7], [0.0, -1.0]] {
@@ -577,23 +581,24 @@ pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
         let x = js::round(f.x);
         let w = f.size + (if f.splat > 0.0 { 1.0 } else { 0.0 });
         let hw = (w as i32 >> 1) as f64;
-        let mut j = 0.0;
-        while j < w {
-            p.px(x - hw + j, -1.0, if j == 0.0 { c[5] } else { c[4] });
-            j += 1.0;
-        }
-        if f.size >= 2.0 && f.splat <= 0.0 {
-            p.px(x, -2.0, c[5]);
-            p.px(x - 1.0, -2.0, c[4]);
-        }
-        p.px(x, 0.0, c[3]);
-        let dir = js::sign(f.lx - f.x);
-        let mut j = 1.0;
-        while j < js::min(8.0, (f.lx - f.x).abs()) {
-            p.dot(x + dir * j, 0.0, c[2], 0.7 - j * 0.08);
-            j += 1.0;
-        }
-        p.glow(x, -1.0, 5.0, c[4], 0.25 * f.k + 0.1);
+        p.glowing(sg * (0.4 + f.k), |p| {
+            let mut j = 0.0;
+            while j < w {
+                p.px(x - hw + j, -1.0, if j == 0.0 { c[5] } else { c[4] });
+                j += 1.0;
+            }
+            if f.size >= 2.0 && f.splat <= 0.0 {
+                p.px(x, -2.0, c[5]);
+                p.px(x - 1.0, -2.0, c[4]);
+            }
+            p.px(x, 0.0, c[3]);
+            let dir = js::sign(f.lx - f.x);
+            let mut j = 1.0;
+            while j < js::min(8.0, (f.lx - f.x).abs()) {
+                p.dot(x + dir * j, 0.0, c[2], 0.7 - j * 0.08);
+                j += 1.0;
+            }
+        });
     }
     p.on(Layer::Base);
     // the goo string it pulls off the floor as it leaves; when it snaps, a drip falls back and the rest pulls up

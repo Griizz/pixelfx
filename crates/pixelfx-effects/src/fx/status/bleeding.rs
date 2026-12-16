@@ -2,7 +2,7 @@
 // adapted from Sprite Fusion's open-source blood (https://www.spritefusion.com/pixel-art-vfx/blood),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{actor_box, shape, travel, travel_span};
-use pixelfx::core::bounds::{glow_reach, rect, sweep};
+use pixelfx::core::bounds::{rect};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -27,15 +27,19 @@ pub static EFFECT: Effect = Effect {
             "spurt": 7,
             "flash": 0.26,
             "pool": 6.5,
+            "wounds_glow": 1,
+            "pool_glow": 1,
             "seed": 5
         }"##,
         controls: &[
             Control { key: "drips_left", label: "Left wound drips", group: "Wounds", help: "Drops falling from the wound on the left arm per cycle.", kind: ControlKind::Count { min: 1, max: 6 } },
             Control { key: "drips_chest", label: "Chest wound drips", group: "Wounds", help: "Drops falling from the chest wound per cycle.", kind: ControlKind::Count { min: 1, max: 6 } },
             Control { key: "drips_right", label: "Right wound drips", group: "Wounds", help: "Drops falling from the wound on the right arm per cycle.", kind: ControlKind::Count { min: 1, max: 6 } },
+            Control::glow("wounds_glow", "Wounds"),
             Control { key: "spurt", label: "Heartbeat spurt", group: "Heartbeat", help: "Droplets squeezed out of the first wound on each beat.", kind: ControlKind::Count { min: 0, max: 14 } },
             Control { key: "flash", label: "Heartbeat flash", group: "Heartbeat", help: "How red the body flashes on each beat.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
             Control { key: "pool", label: "Pool width", group: "Pool", help: "Half-width of the blood pool, in pixels.", kind: ControlKind::Num { min: 3.0, max: 9.0, step: 0.5 } },
+            Control::glow("pool_glow", "Pool"),
             Control { key: "palette", label: "Blood colours", group: "Colour", help: "Blood ramp, dark to light.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -79,11 +83,8 @@ const SPURT_VY: (f64, f64) = (15.0, 50.0);
 const SPURT_G: f64 = G * 0.8;
 const SPURT_DRAG: (f64, f64) = (1.2, 0.6);
 const SPURT_TAIL: f64 = 0.02;
-// the pool's glow (strength `.0 + .1 * beat`) and the glow at the first wound
-const POOL_GLOW: f64 = 8.0;
-const POOL_K: (f64, f64) = (0.06, 0.04);
-const WOUND_GLOW: f64 = 6.0;
-const WOUND_K: f64 = 0.25;
+// the pool's light swells from `POOL_K.0` to 1 with the beat
+const POOL_K: (f64, f64) = (0.6, 0.4);
 // the arm wounds sit on these rows (parts of the body's height)
 const WOUND_ROWS: [f64; 2] = [0.57, 0.6];
 
@@ -109,13 +110,15 @@ fn extent(o: &Opts) -> Extent {
     // the pool is centred between the first and last wound
     let px = [a.x + a.w / 4.0, a.x + a.w * 3.0 / 4.0];
     let pool = (rx + 2.0).max(4.0);
+    let wounds = rect([wx[0] - 1.0, wx[1] + 2.0], [wy[0] - 1.0, 3.0]);
+    let pool_box = rect([px[0] - 1.0 - pool, px[1] - 1.0 + pool], [-1.0, 2.0]);
     actor_box(a)
-        .union(rect([wx[0] - 1.0, wx[1] + 2.0], [wy[0] - 1.0, 3.0]))
+        .union(wounds)
         .union(rect([wx[0] - hang, wx[1] + hang], [-1.0 - apex, 1.0]))
         .union(rect([wx[0] + sx[0] - 1.0, a.x + a.w / 2.0 + 1.0], [top + sy[0] - 1.0, 0.0]))
-        .union(rect([px[0] - 1.0 - pool, px[1] - 1.0 + pool], [-1.0, 2.0]))
-        .union(sweep(glow_reach(0.0, -1.0, POOL_GLOW, POOL_K.0 + POOL_K.1), [px[0] - 1.0, px[1] - 1.0], [0.0, 0.0]))
-        .union(sweep(glow_reach(0.0, 0.0, WOUND_GLOW, WOUND_K), wx, wy))
+        .union(pool_box)
+        .union(pool_box)
+        .union(wounds)
 }
 
 struct Wound {
@@ -221,24 +224,25 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let px = (w[0].x + w[2].x) / 2.0 - 1.0;
     let rx = o.num("pool");
     let beat = js::exp(-((((t % BEAT) + BEAT) % BEAT) / 0.25));
-    let mut x = (px - rx - 1.0).floor();
-    while x <= px + rx + 1.0 {
-        let q = (x + 0.5 - px).abs() / rx;
-        if q <= 1.1 {
-            p.px(x, -1.0, if q > 0.85 { c[2] } else { c[1] });
-            if q < 0.8 {
-                p.px(x, 0.0, if q < 0.5 { c[1] } else { c[0] });
+    p.glowing(o.num("pool_glow") * (POOL_K.0 + POOL_K.1 * beat), |p| {
+        let mut x = (px - rx - 1.0).floor();
+        while x <= px + rx + 1.0 {
+            let q = (x + 0.5 - px).abs() / rx;
+            if q <= 1.1 {
+                p.px(x, -1.0, if q > 0.85 { c[2] } else { c[1] });
+                if q < 0.8 {
+                    p.px(x, 0.0, if q < 0.5 { c[1] } else { c[0] });
+                }
+                if q < 0.45 {
+                    p.px(x, 1.0, c[0]);
+                }
             }
-            if q < 0.45 {
-                p.px(x, 1.0, c[0]);
-            }
+            x += 1.0;
         }
-        x += 1.0;
-    }
-    p.px(px - 2.0, -1.0, c[4]);
-    p.px(px - 1.0, -1.0, c[3]);
-    p.px(px + 3.0, -1.0, c[3]);
-    p.glow(px, -1.0, POOL_GLOW, c[3], POOL_K.0 + POOL_K.1 * beat);
+        p.px(px - 2.0, -1.0, c[4]);
+        p.px(px - 1.0, -1.0, c[3]);
+        p.px(px + 3.0, -1.0, c[3]);
+    });
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -256,15 +260,17 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     for w in &ws {
         p.on(Layer::Base);
-        // the wound, a dark gash with a wet lip, and the blood running down from it
-        p.px(w.x, w.y0 - 1.0, c[1]);
-        p.px(w.x - w.side, w.y0 - 1.0, c[0]);
-        p.px(w.x - w.side, w.y0, c[2]);
-        let mut y = w.y0;
-        while y < w.yb {
-            p.px(w.x, y, if y == w.y0 { c[4] } else if y >= w.yb - 1.0 { c[3] } else { c[2] });
-            y += 1.0;
-        }
+        // the wound, a dark gash with a wet lip, and the blood running down from it: it throws light on the beat
+        p.glowing(o.num("wounds_glow") * hurt, |p| {
+            p.px(w.x, w.y0 - 1.0, c[1]);
+            p.px(w.x - w.side, w.y0 - 1.0, c[0]);
+            p.px(w.x - w.side, w.y0, c[2]);
+            let mut y = w.y0;
+            while y < w.yb {
+                p.px(w.x, y, if y == w.y0 { c[4] } else if y >= w.yb - 1.0 { c[3] } else { c[2] });
+                y += 1.0;
+            }
+        });
         // drops: a bead swells, sags, lets go, falls, splats
         let period = D / w.drops;
         let mut k = 0.0;
@@ -330,5 +336,4 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.px(x, y, if j % 2 != 0 { c[5] } else { c[4] });
         }
     }
-    p.glow(w.x, w.y0, WOUND_GLOW, c[4], WOUND_K * hurt);
 }

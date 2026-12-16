@@ -24,6 +24,7 @@ pub static EFFECT: Effect = Effect {
             "bubbles": 9,
             "caustics": 1,
             "rays": 1,
+            "water_glow": 1,
             "seed": 1
         }"##,
         controls: &[
@@ -33,6 +34,7 @@ pub static EFFECT: Effect = Effect {
             Control { key: "bubbles", label: "Bubbles", group: "Water", help: "Bubbles let go from their mouths.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "caustics", label: "Caustic light", group: "Water", help: "Strength of the rippling light lines.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
             Control { key: "rays", label: "Light shafts", group: "Water", help: "Strength of the shafts slanting through the water.", kind: ControlKind::Num { min: 0.0, max: 4.0, step: 0.1 } },
+            Control::glow("water_glow", "Water"),
             Control { key: "palette", label: "Fish palette", group: "Colour", help: "Body and water colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "stripe", label: "Stripe colours", group: "Colour", help: "Colours of the stripe down each side.", kind: ControlKind::Palette },
         ],
@@ -61,7 +63,7 @@ const BUBBLE_WOBBLE: [f64; 2] = [0.5, 0.7];
 const BUBBLE_TOP: f64 = -38.0;
 
 // the caustics, shafts and glows over the water; the school with its sway and the lunge, and the bubbles that rise
-// from it
+// from it with the light they throw
 fn extent(o: &Opts) -> Extent {
     let (sway, lunge) = (o.num("sway"), o.num("dart"));
     let mut e = rect([-CAUSTIC[0] as f64, CAUSTIC[0] as f64], [-CAUSTIC[1] as f64, CAUSTIC[1] as f64]);
@@ -76,10 +78,11 @@ fn extent(o: &Opts) -> Extent {
         size = size.max(f.s);
     }
     e = e.union(sweep(CELLS.extent(), [x[0], x[1]], [y[0], y[1]]).grow(0.5));
-    // a bubble's glow is `2.4 r + 2` wide; it sways `BUBBLE_WOBBLE` of its radius round the mouth
+    // a bubble sways `BUBBLE_WOBBLE` of its radius round the mouth
     let r = BUBBLE_R[1] * size;
     let sway = BUBBLE_WOBBLE[0] + r * BUBBLE_WOBBLE[1];
-    e = e.union(rect([x[0] + 1.0 - sway, x[1] + 1.0 + sway], [BUBBLE_TOP, y[1] - 1.0]).grow(r * 2.4 + 2.5));
+    let bubbles = rect([x[0] + 1.0 - sway, x[1] + 1.0 + sway], [BUBBLE_TOP, y[1] - 1.0]).grow(r + 1.5);
+    e = e.union(bubbles);
     for [x0, w, _] in SHAFTS {
         let sw = x0 + SHAFT_SWAY;
         e = e.union(rect([x0 - SHAFT_SWAY + SHAFT_LEAN[0], sw + SHAFT_LEAN[1]], [-SHAFT_Y, SHAFT_Y]).grow(w + 0.5));
@@ -267,7 +270,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         if y < BUBBLE_TOP {
             return;
         }
-        bubble(p, x, y, rad, [c[6], c[5], c[4], c[3]], js::min_n(&[1.0, age * 4.0, (l - age) * 3.0, (y - BUBBLE_TOP) / 4.0]), 0.0);
+        p.glowing(o.num("water_glow"), |p| bubble(p, x, y, rad, [c[6], c[5], c[4], c[3]], js::min_n(&[1.0, age * 4.0, (l - age) * 3.0, (y - BUBBLE_TOP) / 4.0]), 0.0));
     });
     caustics(p, &c, t, o.num("caustics"));
     p.glow(GLOWS[0][0], GLOWS[0][1], GLOWS[0][2], c[2], GLOWS[0][3]);

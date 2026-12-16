@@ -3,7 +3,7 @@
 
 #![allow(dead_code)]
 
-use pixelfx::core::bounds::{drift, glow_radius, smoke, Fly};
+use pixelfx::core::bounds::{drift, smoke, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -111,17 +111,16 @@ pub fn back_dip(s: f64) -> f64 {
     (s + 1.0) * t * t * t - s * t * t
 }
 
-// a flame puff: its glow, and the smoke it cools into (an engine `P::FIRE`)
-const PUFF_GLOW: (f64, f64, f64) = (2.4, 2.0, 0.18);
+// a flame puff: the smoke it cools into (an engine `P::FIRE`)
 const FIRE_PULL: [f64; 3] = [-95.0, 5.0, 3.2];
 const FIRE_SWAY: f64 = 30.0;
 const FIRE_SMOKE: (f64, f64, f64, f64) = (0.6, 6.0, 0.7, 1.4);
 
-/// Where flames launched as `f` (of `size`) reach: their sway, rise and drag, their disc and glow, and the smoke they
+/// Where flames launched as `f` (of `size`) reach: their sway, rise and drag, their disc, and the smoke they
 /// may cool into where they end.
 pub fn flames(f: Fly, size: f64) -> Extent {
     let at = drift(&f, [-FIRE_SWAY, FIRE_SWAY], [FIRE_PULL[0]; 2], FIRE_PULL[1], FIRE_PULL[2]);
-    let fire = at.grow(js::max(size * 1.8, glow_radius(size * PUFF_GLOW.0 + PUFF_GLOW.1, PUFF_GLOW.2)) + 0.5);
+    let fire = at.grow(size * 1.8 + 0.5);
     let vx = js::max(js::max(f.vx[0].abs(), f.vx[1].abs()), FIRE_SWAY / FIRE_PULL[1]) * FIRE_SMOKE.0;
     let slow = -FIRE_PULL[0] / FIRE_PULL[2];
     let vy = [js::min(f.vy[0], -slow) * FIRE_SMOKE.0 - FIRE_SMOKE.1, js::max(f.vy[1], -slow) * FIRE_SMOKE.0 - FIRE_SMOKE.1];

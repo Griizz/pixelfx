@@ -1,7 +1,7 @@
 // The flame-puff, smoke and spark recipe is adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{between, blade_box, drift, ember, ember_r, fire_puff, flame_blade, hot_first, looped, plus, pnoise, puff_r, smoke_puff, smoke_r, spark, times, xs, ys, NoiseFor, Span, LAYERS, SPARK_R};
-use pixelfx::core::bounds::{self, box_reach, glow_radius, reach, Fly};
+use pixelfx::core::bounds::{self, box_reach, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -23,17 +23,21 @@ pub static EFFECT: Effect = Effect {
             "puffs": 130,
             "motes": 26,
             "embers": 30,
-            "glow": 1,
+            "head_glow": 1,
+            "tail_glow": 1,
+            "sparks_glow": 1,
             "seed": 5
         }"##,
         controls: &[
             Control { key: "radius", label: "Head size", group: "Head", help: "Radius of the fireball's head.", kind: ControlKind::Num { min: 2.0, max: 8.0, step: 0.5 } },
+            Control::glow("head_glow", "Head"),
             Control { key: "speed", label: "Flight speed", group: "Tail", help: "How fast it flies, and so how far the tail trails.", kind: ControlKind::Num { min: 60.0, max: 220.0, step: 5.0 } },
             Control { key: "tail", label: "Tail length", group: "Tail", help: "Length of the flame streaming off the head.", kind: ControlKind::Num { min: 0.4, max: 1.6, step: 0.05 } },
             Control { key: "puffs", label: "Tail puffs", group: "Tail", help: "Flame puffs thrown off the back.", kind: ControlKind::Count { min: 20, max: 300 } },
+            Control::glow("tail_glow", "Tail"),
             Control { key: "motes", label: "Skin motes", group: "Sparks", help: "Hot streaks flicked off the head.", kind: ControlKind::Count { min: 0, max: 80 } },
             Control { key: "embers", label: "Embers", group: "Sparks", help: "Embers and sparks left behind.", kind: ControlKind::Count { min: 0, max: 80 } },
-            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the halo round the head.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -146,7 +150,7 @@ const CURL: (f64, f64) = (0.6, -6.0);
 const WIND: f64 = 2.0;
 const CURL_PULL: (f64, f64, f64) = (-30.0, 2.0, 1.2);
 // the motes: angle, speed, life, start (share of the radius), how far the head's draught drags them back, streak length
-// (base, by life left), its slip back, glow (radius, strength)
+// (base, by life left), its slip back
 const MOTE_A: f64 = 2.4;
 const MOTE_V: Span = [30.0, 70.0];
 const MOTE_LIFE: Span = [0.08, 0.18];
@@ -154,7 +158,6 @@ const MOTE_D: f64 = 0.9;
 const MOTE_DRAG: f64 = 0.4;
 const MOTE_LEN: (f64, f64) = (1.0, 2.0);
 const MOTE_SHIFT: f64 = 0.02;
-const MOTE_GLOW: (f64, f64) = (3.0, 0.4);
 // the embers: how far behind they start, how far across, speed share, sideways speed, life, drift (fall, drag x, drag y)
 const EMBER_X: Span = [2.0, 16.0];
 const EMBER_Y: f64 = 3.0;
@@ -162,30 +165,29 @@ const EMBER_V: Span = [0.3, 0.8];
 const EMBER_VY: f64 = 20.0;
 const EMBER_LIFE: Span = [0.25, 0.55];
 const EMBER_PULL: (f64, f64, f64) = (50.0, 3.0, 2.0);
-// the light: along the tail (start behind the head, end x, end y, radius, strength), the halo (behind the head, radius,
-// strength), the heart (radius, strength)
-const LINE: (f64, f64, f64, f64, f64) = (-6.0, -50.0, -2.0, 12.0, 0.2);
-const HALO: (f64, f64, f64) = (-2.0, 42.0, 0.42);
-const HEART: (f64, f64) = (13.0, 0.3);
 
-// the head, its body and corona, the puffs and embers it leaves behind and its light; everything trails to the left
+// the head, its body and corona, and the puffs and embers it leaves behind; everything trails to the left
 fn extent(o: &Opts) -> Extent {
-    let (r0, v, tail, gl) = (o.num("radius"), o.num("speed"), o.num("tail"), o.num("glow"));
+    let (r0, v, tail) = (o.num("radius"), o.num("speed"), o.num("tail"));
     let on = |key: &str| o.num(key) > 0.0;
     // the head bobs, so everything is drawn off it by up to `BOB`
     let bob = BOB.0.max(BOB.1);
     let mut e = box_reach(-HEAD_BOX.0 * r0, -HEAD_BOX.2 * r0, HEAD_BOX.1 * r0, HEAD_BOX.2 * r0).grow(bob);
+    // what throws light: the head with its body and corona, the tail, the motes and embers
+    let (mut head, mut tail_e, mut sparks) = (e, Extent::ZERO, Extent::ZERO);
     for &[len, w, dy] in &BODY {
         let l = len * tail * (BODY_STRETCH.0 + BODY_STRETCH.1) * (1.0 + BODY_STRETCH.2);
         let a = js::atan2(dy * BODY_ROOT.2, -1.0);
         let b = blade_box(BODY_ROOT.0, dy * BODY_ROOT.1, [a; 2], l * js::hypot(1.0, dy * BODY_ROOT.2), w * r0 / 5.0, BODY_BEND + dy.abs(), 0.5, BODY_WOB.0 + l * BODY_WOB.1);
         e = e.union(b.grow(bob));
+        head = head.union(b.grow(bob));
     }
     for &[a, len, w] in &CORONA {
         let l = len * (CORONA_L.0 + CORONA_L.1);
         let (dx, dy) = (js::cos(a) * CORONA_DIR - 1.0, js::sin(a) * CORONA_DIR);
         let b = blade_box(js::cos(a) * r0 * CORONA_RING, js::sin(a) * r0 * CORONA_RING, [js::atan2(dy, dx); 2], l, w, CORONA_BEND, 0.5, 1.1);
         e = e.union(b.grow(bob));
+        head = head.union(b.grow(bob));
     }
     if on("puffs") {
         // the flight carries everything back by the speed times the time it has lived
@@ -193,7 +195,8 @@ fn extent(o: &Opts) -> Extent {
         let swell = PUFF_SIZE[1] * (1.0 + PUFF_SWELL);
         let reach_y = r0.max((r0 - PUFF_TAPER * PUFF_X[0]).abs()).max((r0 - PUFF_TAPER * PUFF_X[1]).abs());
         let fire = behind(bounds::drift(&Fly::over([-PUFF_X[1], -PUFF_X[0]], [-reach_y, reach_y], times(PUFF_V, v), PUFF_VY, PUFF_FL[1]), [0.0; 2], [PUFF_PULL.0; 2], PUFF_PULL.1, PUFF_PULL.2), PUFF_FL[1]);
-        e = e.union(fire.grow(puff_r(swell, 0.07)));
+        e = e.union(fire.grow(puff_r(swell)));
+        tail_e = fire.grow(puff_r(swell));
         // the smoke leaves from where the fire ended, blown back by the flight and pushed on by `WIND`
         let lift = PUFF_PULL.0.abs() / PUFF_PULL.2 * (1.0 - js::exp(-PUFF_PULL.2 * PUFF_FL[1]));
         let vy = times([PUFF_VY[0] - lift, PUFF_VY[1] + lift], CURL.0);
@@ -202,17 +205,18 @@ fn extent(o: &Opts) -> Extent {
     }
     if on("motes") {
         let r = r0 * MOTE_D + MOTE_V[1] * MOTE_LIFE[1] + MOTE_LEN.0 + MOTE_LEN.1 + 1.0;
-        let b = reach(0.0, 0.0, r.max(MOTE_GLOW.0));
-        e = e.union(Extent { l: b.l + v * (MOTE_DRAG * MOTE_LIFE[1] + MOTE_SHIFT), ..b }.grow(bob));
+        let b = reach(0.0, 0.0, r);
+        let motes = Extent { l: b.l + v * (MOTE_DRAG * MOTE_LIFE[1] + MOTE_SHIFT), ..b }.grow(bob);
+        e = e.union(motes);
+        sparks = sparks.union(motes);
     }
     if on("embers") {
         let b = bounds::drift(&Fly::over([-EMBER_X[1], -EMBER_X[0]], [-EMBER_Y, EMBER_Y], times(EMBER_V, v), [-EMBER_VY, EMBER_VY], EMBER_LIFE[1]), [0.0; 2], [EMBER_PULL.0; 2], EMBER_PULL.1, EMBER_PULL.2);
-        e = e.union(Extent { l: b.l + v * EMBER_LIFE[1], ..b }.grow(SPARK_R.max(ember_r() + 1.0)));
+        let embers = Extent { l: b.l + v * EMBER_LIFE[1], ..b }.grow(SPARK_R.max(ember_r() + 1.0));
+        e = e.union(embers);
+        sparks = sparks.union(embers);
     }
-    let lit = |r: f64, k: f64| glow_radius(r, k * gl);
-    e = e.union(reach(LINE.0, 0.0, lit(LINE.3, LINE.4))).union(reach(LINE.1, LINE.2, lit(LINE.3, LINE.4)));
-    e = e.union(reach(HALO.0, 0.0, lit(HALO.1, HALO.2))).union(reach(0.0, 0.0, lit(HEART.0, HEART.1)));
-    e
+    e.union(head).union(tail_e).union(sparks)
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -222,7 +226,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let r0 = o.num("radius");
     let v_ = o.num("speed");
     let nf = |rate: f64, seed: f64, off: f64| NL.at(t, rate, seed, off);
-    let glow = mix(mix(h[3], h[4], 0.5), WHITE, 0.25);
+    let (hg, tg, sg) = (o.num("head_glow"), o.num("tail_glow"), o.num("sparks_glow"));
     let smoke_c = mix(hex("#5b5566"), h[6], 0.3);
     let sparks = [h[1], h[2], h[4], h[5]];
     let emb = [h[1], h[2], h[4], h[6]];
@@ -271,32 +275,36 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         smoke_puff(p, x, y, 1.0 - sa / q.sl, q.s * SMOKE_SHRINK, smoke_c, false, 1.0);
     }
     fire.sort_by(|a, b| (b.0 - a.0).partial_cmp(&0.0).unwrap());
-    for &(age, x, y, q) in &fire {
-        let u = age / q.fl;
-        fire_puff(p, x, y, 1.0 - u, q.s * (1.0 + PUFF_SWELL * u), q.f, &h, 0.07, -0.86, -0.5);
-    }
+    p.glowing(tg, |p| {
+        for &(age, x, y, q) in &fire {
+            let u = age / q.fl;
+            fire_puff(p, x, y, 1.0 - u, q.s * (1.0 + PUFF_SWELL * u), q.f, &h, -0.86, -0.5);
+        }
+    });
 
     // the body: tongues of flame rooted in the head streaming back, and a corona licking round it
-    for (i, &[len, w, dy]) in BODY.iter().enumerate() {
-        let n = (s * 5.0 + i as f64) * 17.0;
-        let l = len * o.num("tail") * (BODY_STRETCH.0 + BODY_STRETCH.1 * nf(4.0, n, 0.0)) * (1.0 + BODY_STRETCH.2 * js::max(0.0, nf(2.4, n + 3.0, 0.0)));
-        flame_blade(p, hx + BODY_ROOT.0, hy + dy * BODY_ROOT.1, -1.0, dy * BODY_ROOT.2, l, w * r0 / 5.0, nf(3.0, n + 5.0, 0.0) * BODY_BEND + dy, &nf, n, &h, LAYERS, 0.5, BODY_WOB.0 + l * BODY_WOB.1);
-    }
-    for (i, &[a, len, w]) in CORONA.iter().enumerate() {
-        let n = (s * 5.0 + i as f64 + 20.0) * 17.0;
-        let l = len * (CORONA_L.0 + CORONA_L.1 * (0.5 + 0.5 * nf(6.0, n, 0.0)));
-        let ox = js::cos(a) * r0 * CORONA_RING;
-        let oy = js::sin(a) * r0 * CORONA_RING;
-        let dx = js::cos(a) * CORONA_DIR - 1.0;
-        let dy = js::sin(a) * CORONA_DIR;
-        let ll = js::hypot(dx, dy);
-        flame_blade(p, hx + ox, hy + oy, dx / ll, dy / ll, l, w, -js::sign(a) * CORONA_BEND, &nf, n, &h, LAYERS, 0.5, 1.1);
-    }
-    head(p, &h, t, r0, s, hx, hy);
+    p.glowing(hg, |p| {
+        for (i, &[len, w, dy]) in BODY.iter().enumerate() {
+            let n = (s * 5.0 + i as f64) * 17.0;
+            let l = len * o.num("tail") * (BODY_STRETCH.0 + BODY_STRETCH.1 * nf(4.0, n, 0.0)) * (1.0 + BODY_STRETCH.2 * js::max(0.0, nf(2.4, n + 3.0, 0.0)));
+            flame_blade(p, hx + BODY_ROOT.0, hy + dy * BODY_ROOT.1, -1.0, dy * BODY_ROOT.2, l, w * r0 / 5.0, nf(3.0, n + 5.0, 0.0) * BODY_BEND + dy, &nf, n, &h, LAYERS, 0.5, BODY_WOB.0 + l * BODY_WOB.1);
+        }
+        for (i, &[a, len, w]) in CORONA.iter().enumerate() {
+            let n = (s * 5.0 + i as f64 + 20.0) * 17.0;
+            let l = len * (CORONA_L.0 + CORONA_L.1 * (0.5 + 0.5 * nf(6.0, n, 0.0)));
+            let ox = js::cos(a) * r0 * CORONA_RING;
+            let oy = js::sin(a) * r0 * CORONA_RING;
+            let dx = js::cos(a) * CORONA_DIR - 1.0;
+            let dy = js::sin(a) * CORONA_DIR;
+            let ll = js::hypot(dx, dy);
+            flame_blade(p, hx + ox, hy + oy, dx / ll, dy / ll, l, w, -js::sign(a) * CORONA_BEND, &nf, n, &h, LAYERS, 0.5, 1.1);
+        }
+        head(p, &h, t, r0, s, hx, hy);
+    });
 
     // motes flicked off the head's skin: short hot streaks that die at once
     p.on(Layer::Front);
-    looped(
+    p.glowing(sg, |p| looped(
         t,
         D,
         o.num("motes") as usize,
@@ -317,12 +325,11 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             let k = 1.0 - age / q.life;
             let l = MOTE_LEN.0 + MOTE_LEN.1 * k;
             p.line(x - ca * l + v_ * MOTE_SHIFT, y - sa * l, x, y, if k > 0.5 { h[1] } else { h[3] }, 1.0);
-            p.glow(x, y, MOTE_GLOW.0, h[2], MOTE_GLOW.1 * k);
         },
-    );
+    ));
     // embers left behind: streaks that the head outruns, falling as they cool
     p.on(Layer::Base);
-    looped(
+    p.glowing(sg, |p| looped(
         t,
         D,
         o.num("embers") as usize,
@@ -348,12 +355,5 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 spark(p, x, y, wvx - v_, vy, k, &sparks);
             }
         },
-    );
-
-    // light: a hot heart, a warm halo, light running down the tail
-    let fl = 0.85 + 0.15 * nf(9.0, s + 7.0, 0.0);
-    let gl = o.num("glow");
-    p.glow_line(hx + LINE.0, hy, LINE.1, LINE.2, LINE.3, glow, LINE.4 * gl * fl);
-    p.glow(hx + HALO.0, hy, HALO.1, glow, HALO.2 * gl * fl);
-    p.glow(hx, hy, HEART.0, h[1], HEART.1 * gl * fl);
+    ));
 }

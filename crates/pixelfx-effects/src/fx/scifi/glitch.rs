@@ -1,4 +1,4 @@
-use pixelfx::core::bounds::{glow_radius, glow_reach, rect};
+use pixelfx::core::bounds::{glow_reach, rect};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -28,18 +28,24 @@ pub static EFFECT: Effect = Effect {
             "scan": 2,
             "junk": 5,
             "dead": 10,
+            "bursts_glow": 1,
+            "split_glow": 1,
+            "signal_glow": 1,
             "seed": 7
         }"##,
         steps: &[("intensity", Step::Num(0.05)), ("slips", Step::Num(0.01)), ("interlace", Step::Num(0.05)), ("roll", Step::Num(0.05))],
         controls: &[
             Control { key: "intensity", label: "Burst strength", group: "Bursts", help: "Scales how hard every burst corrupts the signal.", kind: ControlKind::Num { min: 0.2, max: 2.0, step: 0.05 } },
+            Control::glow("bursts_glow", "Bursts"),
             Control { key: "split", label: "Colour split", group: "Split", help: "How far the red and cyan ghosts pull apart.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control::glow("split_glow", "Split"),
             Control { key: "tears", label: "Torn slices", group: "Tears", help: "How many slices tear sideways in a burst.", kind: ControlKind::Count { min: 0, max: 10 } },
             Control { key: "shift", label: "Tear distance", group: "Tears", help: "How far torn slices slide sideways.", kind: ControlKind::Count { min: 2, max: 40 } },
             Control { key: "slips", label: "Calm slips", group: "Tears", help: "Chance that a lone row slips while the signal is calm.", kind: ControlKind::Num { min: 0.0, max: 0.3, step: 0.01 } },
             Control { key: "interlace", label: "Interlace", group: "Signal", help: "Chance that a burst drops every other row.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
             Control { key: "roll", label: "Vertical roll", group: "Signal", help: "Chance that a burst rolls the picture upward.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
             Control { key: "scan", label: "Scan bars", group: "Signal", help: "Faint bars rolling down the body each loop.", kind: ControlKind::Count { min: 1, max: 6 } },
+            Control::glow("signal_glow", "Signal"),
             Control { key: "junk", label: "Junk blocks", group: "Debris", help: "Blocks of junk pixels round the body in a burst.", kind: ControlKind::Count { min: 0, max: 14 } },
             Control { key: "dead", label: "Dead pixels", group: "Debris", help: "Dead pixels thrown off by each burst.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "palette", label: "Colours", group: "Colour", help: "Ramp with the red and cyan ghosts and the cold light.", kind: ControlKind::Palette },
@@ -88,8 +94,8 @@ pub fn actor_alpha(_t: f64, _o: &Opts) -> f64 {
 
 // how far a torn row smears (least, and what chance adds), the rolled picture (least, and what chance adds), the junk
 // blocks (pad round the body, width, height, each: least and what chance adds), the dead pixels (life, speed, rise),
-// the lights (first frame: radius, strength; the split's: radius, strength, reach per split pixel) and the scan bar
-// (how far off the body it starts, how near the body it shows, its glow's width and strength)
+// the burst's first-frame light, which has no drawn source (radius, strength), and the scan bar (how far off the body it
+// starts, how near the body it shows)
 const SMEAR: [f64; 2] = [4.0, 10.0];
 const ROLL: [f64; 2] = [2.0, 2.0];
 const JUNK_PAD: f64 = 6.0;
@@ -99,19 +105,19 @@ const DEAD_LIFE: [f64; 2] = [4.0, 6.0];
 const DEAD_V: [f64; 2] = [1.0, 2.0];
 const DEAD_RISE: f64 = 0.5;
 const BURST_GLOW: [f64; 2] = [26.0, 0.4];
-const SPLIT_GLOW: [f64; 3] = [18.0, 0.18, 4.0];
 const SCAN_PAD: f64 = 6.0;
 const SCAN_NEAR: f64 = 3.0;
-const SCAN_GLOW: [f64; 2] = [4.0, 0.12];
 
 // the body, torn sideways and split into ghosts (rounded up), a torn row's smear, the rolled picture (up), the junk
-// blocks round it, the dead pixels it throws and the lights, at the hardest burst
+// blocks round it, the dead pixels it throws, the burst's light and what the ghosts and the scan bar light, at the
+// hardest burst
 fn extent(o: &Opts) -> Extent {
     let a = o.actor().expect("glitch needs an actor");
     let k = BURSTS.iter().fold(0.0, |m, b| js::max(m, b[2])) * o.num("intensity");
     let split = js::round(1.0 + o.num("split") * k);
     let dx = js::round(0.5 * o.num("shift") * k) + 1.0;
     let (cx, cy) = (a.x + a.w / 2.0, a.y + a.h / 2.0);
+    let bg = o.num("bursts_glow");
     let body = rect([a.x, a.x + a.w], [a.y, a.y + a.h]);
     let mut e = body.plus(rect([-(dx + split), dx + split], [-(ROLL[0] + ROLL[1]), 0.0]));
     if o.num("tears") > 0.0 || o.num("slips") > 0.0 {
@@ -122,10 +128,9 @@ fn extent(o: &Opts) -> Extent {
         let life = DEAD_LIFE[0] + DEAD_LIFE[1];
         e = e.union(body.plus(rect([-life * (DEAD_V[0] + DEAD_V[1]), life * (DEAD_V[0] + DEAD_V[1])], [-life * DEAD_RISE, 0.0])).grow(1.0));
     }
-    e.union(glow_reach(cx, cy, BURST_GLOW[0], BURST_GLOW[1]))
-        .union(glow_reach(cx - split * SPLIT_GLOW[2], cy, SPLIT_GLOW[0], SPLIT_GLOW[1] * k))
-        .union(glow_reach(cx + split * SPLIT_GLOW[2], cy, SPLIT_GLOW[0], SPLIT_GLOW[1] * k))
-        .union(rect([a.x - 2.0, a.x + a.w + 2.0], [a.y - SCAN_NEAR, a.y + a.h + SCAN_NEAR]).grow(glow_radius(SCAN_GLOW[0], SCAN_GLOW[1]) + 1.0))
+    let ghosts = body.plus(rect([-(dx + split), dx + split], [-(ROLL[0] + ROLL[1]), 0.0]));
+    let scan = rect([a.x, a.x + a.w], [a.y - SCAN_NEAR, a.y + a.h + SCAN_NEAR]);
+    e.union(glow_reach(cx, cy, BURST_GLOW[0], BURST_GLOW[1] * bg)).union(ghosts).union(scan)
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -172,7 +177,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
 
     // the split: the red and cyan ghosts first, offset either side
     if split != 0.0 {
-        for my in 0..ah {
+        p.glowing(o.num("split_glow"), |p| for my in 0..ah {
             for mx in 0..aw {
                 if data[my * aw + mx] == 0 {
                     continue;
@@ -183,7 +188,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 p.px(a.x + mxf + dx - split, y, red);
                 p.px(a.x + mxf + dx + split, y, cyan);
             }
-        }
+        });
     }
     // the body itself, row by row: torn, interlaced, rolled, posterised, tinted where the bar passes
     for my in 0..ah {
@@ -216,7 +221,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             } else {
                 cc
             };
-            p.px(a.x + mx as f64 + dx, y, col);
+            // the scan bar lights the row it is on
+            p.glowing(if near < 1.0 { o.num("signal_glow") } else { 0.0 }, |p| p.px(a.x + mx as f64 + dx, y, col));
         }
         // a torn row smears its edge pixel out sideways, fading
         if tr.is_some() && dx.abs() > 2.0 && rand!(s, f, ry) < 0.6 {
@@ -292,15 +298,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             i += 1.0;
         }
     }
-    // light: a cold flicker in the bursts, the split's colors glowing at its edges
+    // a cold flicker as a burst starts: it has no drawn source, so it follows the bursts' glow
     if let Some(b) = burst {
         if f == b[0] {
-            p.glow(a.x + a.w / 2.0, a.y + a.h / 2.0, BURST_GLOW[0], c[5], BURST_GLOW[1]);
+            p.glow(a.x + a.w / 2.0, a.y + a.h / 2.0, BURST_GLOW[0], c[5], BURST_GLOW[1] * o.num("bursts_glow"));
         }
-        p.glow(a.x + a.w / 2.0 - split * SPLIT_GLOW[2], a.y + a.h / 2.0, SPLIT_GLOW[0], red, SPLIT_GLOW[1] * k);
-        p.glow(a.x + a.w / 2.0 + split * SPLIT_GLOW[2], a.y + a.h / 2.0, SPLIT_GLOW[0], cyan, SPLIT_GLOW[1] * k);
-    }
-    if (bar - (a.y + a.h / 2.0)).abs() < a.h / 2.0 + SCAN_NEAR {
-        p.glow_line(a.x - 2.0, bar, a.x + a.w + 2.0, bar, SCAN_GLOW[0], c[4], SCAN_GLOW[1]);
     }
 }

@@ -1,7 +1,7 @@
 // The flare, the twinkling crosses and the glitter are adapted from Sprite Fusion's open-source sparkle
 // (https://www.spritefusion.com/pixel-art-vfx/sparkle), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{slices, Roll};
-use pixelfx::core::bounds::{self, drift, glow_radius, glow_reach, reach, Fly};
+use pixelfx::core::bounds::{self, drift, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -25,6 +25,8 @@ pub static EFFECT: Effect = Effect {
             "trail": 0.34,
             "glitter": 1,
             "pops": 2,
+            "burst_glow": 1,
+            "trails_glow": 1,
             "seed": 9
         }"##,
         controls: &[
@@ -34,7 +36,9 @@ pub static EFFECT: Effect = Effect {
             Control { key: "droop", label: "Droop", group: "Trails", help: "How hard gravity pulls the stars down.", kind: ControlKind::Num { min: 0.0, max: 130.0, step: 2.0 } },
             Control { key: "trail", label: "Trail length", group: "Trails", help: "How long each star's streak lingers.", kind: ControlKind::Num { min: 0.1, max: 0.6, step: 0.02 } },
             Control { key: "glitter", label: "Glitter", group: "Trails", help: "How much glitter the stars shed.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control::glow("trails_glow", "Trails"),
             Control { key: "pops", label: "Crackle pops", group: "Burst", help: "White pops as each star burns out.", kind: ControlKind::Count { min: 0, max: 6 } },
+            Control::glow("burst_glow", "Burst"),
             Control { key: "palette", label: "Star palette", group: "Colour", help: "Colours of the main shell, dark to bright.", kind: ControlKind::Palette },
             Control { key: "core", label: "Core palette", group: "Colour", help: "Colours of the core stars, dark to bright.", kind: ControlKind::Palette },
         ],
@@ -55,7 +59,6 @@ const CORE_V: f64 = 120.0;
 const JITTER: [f64; 2] = [0.93, 1.05];
 const LIFE: [f64; 2] = [1.35, 1.9];
 const CORE_LIFE: [f64; 2] = [1.0, 1.4];
-const HEAD_GLOW: [f64; 4] = [7.0, 5.0, 0.7, 0.5];
 const POP_AT: [f64; 2] = [-3.0, 3.0];
 const POP_ARM: f64 = 2.6;
 const GLITTER_V: f64 = 0.15;
@@ -81,24 +84,20 @@ const CHARGE_SIZE: [f64; 2] = [6.0, 11.0];
 const CRACK_SP: [f64; 2] = [40.0, 140.0];
 const CRACK_LIFE: [f64; 2] = [0.15, 0.35];
 const SHELL_LINE: [f64; 2] = [3.0, 6.0];
-const SHELL_GLOW: [f64; 2] = [7.0, 0.5];
 const FLARE_L: f64 = 32.0;
 const HEART_R: f64 = 2.6;
-const LIGHTS: [[f64; 2]; 2] = [[110.0, 0.6], [30.0, 0.5]];
 
 fn extent(o: &Opts) -> Extent {
     // the shell climbs to the origin from Y0 below it
-    let mut e = reach(0.0, Y0 + SHELL_LINE[0] + SHELL_LINE[1], 1.0).union(reach(0.0, 0.0, 1.0));
-    e = e.union(glow_reach(0.0, Y0, SHELL_GLOW[0], SHELL_GLOW[1]));
+    let shell = reach(0.0, Y0 + SHELL_LINE[0] + SHELL_LINE[1], 1.0);
+    let mut e = shell.union(reach(0.0, 0.0, 1.0)).union(shell);
     let fizz = Fly::over(FIZZ_X, [FIZZ_Y, Y0 + FIZZ_Y], FIZZ_VX, FIZZ_VY, FIZZ_LIFE[1]);
     e = e.union(bounds::spark(&fizz, 1.0e6));
     let trail = Fly::over(TRAIL_X, [TRAIL_Y, Y0 + TRAIL_Y], TRAIL_VX, TRAIL_VY, TRAIL_LIFE[1]);
     e = e.union(bounds::dust(&trail, TRAIL_SIZE[1]));
     // the burst: a flare of rays and its glows, the white heart, the lights, the smoke and sparks it leaves
-    e = e.union(reach(0.0, 0.0, FLARE_L + 1.0).union(glow_reach(0.0, 0.0, 4.0 + FLARE_L * 1.2, 0.3)).union(reach(0.0, 0.0, HEART_R)));
-    for [r, k] in LIGHTS {
-        e = e.union(glow_reach(0.0, 0.0, r, k));
-    }
+    let flare = reach(0.0, 0.0, FLARE_L + 1.0).union(reach(0.0, 0.0, HEART_R));
+    e = e.union(flare);
     let (c, s) = bounds::trig_range([0.0, TAU]);
     let (dx, dy) = (bounds::times(c, CHARGE_D), bounds::times(s, CHARGE_D));
     let (vx, vy) = (bounds::times(c, CHARGE_V), bounds::times(s, CHARGE_V));
@@ -111,11 +110,10 @@ fn extent(o: &Opts) -> Extent {
     if o.num("coreStars") > 0.0 {
         stars.push((CORE_V, CORE_LIFE[1]));
     }
-    let head = js::max(glow_radius(HEAD_GLOW[0], HEAD_GLOW[2]), glow_radius(HEAD_GLOW[1], HEAD_GLOW[3])) + 0.5;
     for (v, life) in stars {
         let v = v * JITTER[1];
         let path = drift(&Fly::at(0.0, 0.0, life).polar([0.0, TAU], [0.0, v]), [0.0; 2], [droop; 2], DRAG, DRAG);
-        e = e.union(path.grow(js::max(head, 2.5)));
+        e = e.union(path.grow(2.5));
         e = e.union(path.grow(POP_AT[1] + 4.0 + 1.5));
         if o.num("glitter") > 0.0 {
             // shed along the star's flight, by what the star has reached and how fast it still goes by then
@@ -161,7 +159,8 @@ struct Burst {
     k: Vec<u32>,
     r: Rng,
     ps: Particles,
-    lights: Lights,
+    burst_glow: f64,
+    trails_glow: f64,
     stars: Vec<Star>,
     pops: Vec<Pop>,
     t: f64,
@@ -172,8 +171,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 7);
     let k = fit(&o.ramp("core"), 7);
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![k[6], k[5], k[4], k[3]]), ..Default::default() });
-    Box::new(Burst { c, k, r, ps, lights: Lights::new(), stars: Vec::new(), pops: Vec::new(), t: 0.0, burst: false })
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![k[6], k[5], k[4], k[3]]), ..Default::default() });
+    let (burst_glow, trails_glow) = (o.num("burst_glow"), o.num("trails_glow"));
+    ps.glow[P::SPARK as usize] = burst_glow;
+    ps.glow[P::STAR as usize] = trails_glow;
+    Box::new(Burst { c, k, r, ps, burst_glow, trails_glow, stars: Vec::new(), pops: Vec::new(), t: 0.0, burst: false })
 }
 
 impl Burst {
@@ -222,8 +224,6 @@ impl Sim for Burst {
         }
         if !self.burst && t >= RISE {
             self.burst = true;
-            self.lights.add(0.0, 0.0, LIGHTS[0][0], self.c[4], LIGHTS[0][1], 1.5);
-            self.lights.add(0.0, 0.0, LIGHTS[1][0], WHITE, LIGHTS[1][1], 0.07);
             self.shell(o.num("stars") as usize, SHELL_V * o.num("speed"), false, LIFE);
             self.shell(o.num("coreStars") as usize, CORE_V, true, CORE_LIFE);
             let r = &self.r;
@@ -294,7 +294,6 @@ impl Sim for Burst {
             }
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
@@ -305,33 +304,38 @@ impl Sim for Burst {
     fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let trail = o.num("trail");
         let (c, kk, t) = (&self.c, &self.k, self.t);
+        let (bg, tg) = (self.burst_glow, self.trails_glow);
+        p.glowing(1.0, |p| {
         if t < RISE {
             // the shell: a hot dot with a short tail
             let u = t / RISE;
             let y = Y0 * (1.0 - ease::out_cubic(u));
-            p.line(0.0, y, 0.0, y + SHELL_LINE[0] + SHELL_LINE[1] * (1.0 - u), |q: f64| if q < 0.3 { kk[5] } else { kk[3] }, 1.0);
-            p.px(0.0, y, WHITE);
-            p.glow(0.0, y, SHELL_GLOW[0], kk[4], SHELL_GLOW[1]);
+            p.glowing(bg, |p| {
+                p.line(0.0, y, 0.0, y + SHELL_LINE[0] + SHELL_LINE[1] * (1.0 - u), |q: f64| if q < 0.3 { kk[5] } else { kk[3] }, 1.0);
+                p.px(0.0, y, WHITE);
+            });
         }
         for s in &self.stars {
             let k = s.age / s.life;
             let n = s.pts.len();
             let (sramp, first) = (if s.core { kk } else { c }, kk);
             // the trail: a 1 px line from the head back along where it has been, cooling and dithering out
-            let mut j = n as isize - 1;
-            while j > 0 {
-                let ju = j as usize;
-                let [x1, y1, t1] = s.pts[ju];
-                let [x0, y0, _] = s.pts[ju - 1];
-                let u = (t - t1) / trail;
-                if u >= 1.0 {
-                    break;
+            p.glowing(tg, |p| {
+                let mut j = n as isize - 1;
+                while j > 0 {
+                    let ju = j as usize;
+                    let [x1, y1, t1] = s.pts[ju];
+                    let [x0, y0, _] = s.pts[ju - 1];
+                    let u = (t - t1) / trail;
+                    if u >= 1.0 {
+                        break;
+                    }
+                    let ramp = if s.age - (t - t1) < TURN { first } else { sramp };
+                    let col = if u < 0.3 { ramp[5] } else if u < 0.6 { ramp[4] } else { ramp[3] };
+                    p.line(x1, y1, x0, y0, col, js::pow(1.0 - u, 0.8) * (1.3 - k * 0.6));
+                    j -= 1;
                 }
-                let ramp = if s.age - (t - t1) < TURN { first } else { sramp };
-                let col = if u < 0.3 { ramp[5] } else if u < 0.6 { ramp[4] } else { ramp[3] };
-                p.line(x1, y1, x0, y0, col, js::pow(1.0 - u, 0.8) * (1.3 - k * 0.6));
-                j -= 1;
-            }
+            });
             // the head: white-hot, then its color; late on it flickers before it crackles out
             if k > 0.72 && js::sin(t * 60.0 + s.seed) < -0.2 {
                 continue;
@@ -344,33 +348,36 @@ impl Sim for Burst {
             } else {
                 ramp[5]
             };
-            p.px(s.x, s.y, head);
-            if s.big && k < 0.6 && s.age > 0.06 {
-                for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
-                    p.px(s.x + dx, s.y + dy, ramp[5]);
+            p.glowing(bg * js::min(1.0, s.age / 0.2) * (1.0 - k * 0.6), |p| {
+                p.px(s.x, s.y, head);
+                if s.big && k < 0.6 && s.age > 0.06 {
+                    for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+                        p.px(s.x + dx, s.y + dy, ramp[5]);
+                    }
+                }
+            });
+        }
+        p.glowing(bg, |p| {
+            for q in &self.pops {
+                let u = (t - q.t0) / q.life;
+                if !(0.0..=1.0).contains(&u) {
+                    continue;
+                }
+                sparkle(p, q.x, q.y, POP_ARM * js::sin(PI * u), q.c, mix(q.c, c[3], 0.5), 0.0);
+            }
+            // the burst: a flare and a white heart
+            let b = t - RISE;
+            if (0.0..0.28).contains(&b) {
+                let u = b / 0.28;
+                let l = FLARE_L * js::pow(1.0 - u, 1.3);
+                flare_rays(p, 0.0, 0.0, l, u * 0.6, c, kk);
+                if b < 0.07 {
+                    p.circle(0.0, 0.0, HEART_R - b * 20.0, WHITE, 1.0);
                 }
             }
-            p.glow(s.x, s.y, if s.big { HEAD_GLOW[0] } else { HEAD_GLOW[1] }, ramp[4], (if s.big { HEAD_GLOW[2] } else { HEAD_GLOW[3] }) * (1.0 - k * 0.6) * js::min(1.0, s.age / 0.2));
-        }
-        for q in &self.pops {
-            let u = (t - q.t0) / q.life;
-            if !(0.0..=1.0).contains(&u) {
-                continue;
-            }
-            sparkle(p, q.x, q.y, POP_ARM * js::sin(PI * u), q.c, mix(q.c, c[3], 0.5), 0.5);
-        }
-        // the burst: a flare and a white heart, the sky lit up behind it
-        let b = t - RISE;
-        if (0.0..0.28).contains(&b) {
-            let u = b / 0.28;
-            let l = FLARE_L * js::pow(1.0 - u, 1.3);
-            flare_rays(p, 0.0, 0.0, l, u * 0.6, c, kk);
-            if b < 0.07 {
-                p.circle(0.0, 0.0, HEART_R - b * 20.0, WHITE, 1.0);
-            }
-        }
+        });
+        });
         self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
     }
 }
 
@@ -402,6 +409,4 @@ fn flare_rays(p: &mut Painter, x: f64, y: f64, l: f64, ang: f64, c: &[u32], k: &
             d += 0.5;
         }
     }
-    p.glow(x, y, 4.0 + l * 1.2, c[4], 0.3);
-    p.glow(x, y, 2.0 + l * 0.3, WHITE, 0.25);
 }

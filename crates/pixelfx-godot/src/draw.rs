@@ -17,10 +17,12 @@ use godot::builtin::{Color, PackedColorArray, PackedInt32Array, PackedVector2Arr
 use godot::classes::rendering_server::CanvasItemTextureFilter;
 use godot::classes::{RenderingServer, Shader, ShaderMaterial};
 use godot::obj::{Gd, NewGd, Singleton};
+use godot::prelude::ToGodot;
 use pixelfx::core::Layer;
+use pixelfx::core::emission::{EMIT_MAX, HUE_FLOOR};
 use pixelfx::core::fx::Placements;
 use pixelfx::core::math::Rect;
-use pixelfx_baker::TextureRef;
+use pixelfx_baker::Region;
 
 /// A game's registered target set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -56,12 +58,16 @@ pub struct Placement {
     pub mirror: bool,
     pub modulate: Color,
     pub mode: Mode,
+    /// How much light the play's emitting pixels add to their colour (the layer shader's `emit_scale`); `None` takes
+    /// [`FxConfig::emit_scale`](crate::FxConfig::emit_scale). Clamped to `0.0..=`[`EMIT_SCALE_MAX`], in steps of about
+    /// 0.03. 0 draws the effect without its glow. Plays without emitting pixels ignore it.
+    pub emit_scale: Option<f32>,
 }
 
 impl Placement {
-    /// One frame at `pos`: no rotation, no mirror, white.
+    /// One frame at `pos`: no rotation, no mirror, white, the server's emit scale.
     pub fn frame(pos: Vector2) -> Placement {
-        Placement { pos, rotation: Rotation::Quarter(0), mirror: false, modulate: Color::WHITE, mode: Mode::Frame }
+        Placement { pos, rotation: Rotation::Quarter(0), mirror: false, modulate: Color::WHITE, mode: Mode::Frame, emit_scale: None }
     }
 
     /// A strip from `from` to `to`.
@@ -80,6 +86,28 @@ impl Placement {
     pub fn modulated(self, modulate: Color) -> Placement {
         Placement { modulate, ..self }
     }
+
+    /// Sets the play's emit scale: the light its emitting pixels add, relative to the server default of
+    /// [`FxConfig::emit_scale`](crate::FxConfig::emit_scale) (1.5). Per play, so plays of one look can glow differently
+    /// at no cost to batching, but a play with its own scale is always drawn as part of a triangle array.
+    pub fn emit_scaled(self, scale: f32) -> Placement {
+        Placement { emit_scale: Some(scale), ..self }
+    }
+}
+
+/// The largest per-play emit scale; larger values are clamped to it.
+pub const EMIT_SCALE_MAX: f32 = 8.0;
+
+/// A play's emit scale as the 8 bits a triangle array carries in the fraction of its texel UVs: 0 is "the material's
+/// default", `1 + round(scale / EMIT_SCALE_MAX * 254)` the scale (so 0 stays exactly 0).
+pub(crate) fn emit_code(scale: Option<f32>) -> u8 {
+    scale.map_or(0, |s| 1 + (s.clamp(0.0, EMIT_SCALE_MAX) / EMIT_SCALE_MAX * 254.0).round() as u8)
+}
+
+/// What the layer shader decodes `code` to; `None` for the default.
+#[cfg(test)]
+pub(crate) fn emit_decode(code: u8) -> Option<f32> {
+    (code != 0).then(|| f32::from(code - 1) * (EMIT_SCALE_MAX / 254.0))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -279,6 +307,8 @@ struct Quad {
     src: Rect2,
     modulate: Color,
     transform: Transform2D,
+    /// The play's [`emit_code`].
+    emit: u8,
 }
 
 /// The regions being gathered for one child: one texture, in order.
@@ -287,6 +317,8 @@ struct Batch {
     quads: Vec<Quad>,
     /// Whether every quad has the first one's colour.
     uniform: bool,
+    /// Whether any quad has an emit scale of its own, which only a triangle array can carry.
+    scaled: bool,
     /// How many quads have another transform than the one before (the first: than identity), each a
     /// `canvas_item_add_set_transform` when recorded as rects.
     turns: usize,
@@ -295,27 +327,28 @@ struct Batch {
 impl Quad {
     /// The quad drawing `dst` (local art px) under `t`, sampling `src`: a rect under identity when `rect_command`
     /// folds `t` into one, else `dst` under `t`.
-    fn new(t: Transform2D, dst: Rect2, src: Rect2, modulate: Color) -> Quad {
+    fn new(t: Transform2D, dst: Rect2, src: Rect2, modulate: Color, emit: u8) -> Quad {
         match rect_command(t, dst) {
-            Some((rect, transpose)) => Quad { rect, transpose, src, modulate, transform: Transform2D::IDENTITY },
-            None => Quad { rect: dst, transpose: false, src, modulate, transform: t },
+            Some((rect, transpose)) => Quad { rect, transpose, src, modulate, transform: Transform2D::IDENTITY, emit },
+            None => Quad { rect: dst, transpose: false, src, modulate, transform: t, emit },
         }
     }
 }
 
 impl Batch {
     fn new() -> Batch {
-        Batch { texture: Rid::Invalid, quads: Vec::new(), uniform: true, turns: 0 }
+        Batch { texture: Rid::Invalid, quads: Vec::new(), uniform: true, scaled: false, turns: 0 }
     }
 
-    /// Whether the run is recorded as one triangle array: at least [`MIN_ARRAY`] turns, or at least `min_calls` rect
-    /// calls (regions and turns).
+    /// Whether the run is recorded as one triangle array: it has a quad with an emit scale of its own (a rect carries
+    /// none), at least [`MIN_ARRAY`] turns, or at least `min_calls` rect calls (regions and turns).
     fn arrays(&self, min_calls: usize) -> bool {
-        self.turns >= MIN_ARRAY || self.quads.len() + self.turns >= min_calls
+        self.scaled || self.turns >= MIN_ARRAY || self.quads.len() + self.turns >= min_calls
     }
 
     fn push(&mut self, q: Quad) {
         self.uniform &= self.quads.first().is_none_or(|f| f.modulate == q.modulate);
+        self.scaled |= q.emit != 0;
         self.turns += usize::from(self.quads.last().map_or(Transform2D::IDENTITY, |p| p.transform) != q.transform);
         self.quads.push(q);
     }
@@ -338,14 +371,16 @@ fn xform(t: Transform2D, p: Vector2) -> Vector2 {
 impl Batch {
     /// The triangle array's points and UVs, six per region: two triangles in the corner order Godot's rects use
     /// (0-1-2, 0-2-3), each corner under the quad's transform (`xform`). UVs are texels `u` encoded as `-1 - u`, which
-    /// the children's shader turns into Godot's UVs.
+    /// the children's shader turns into Godot's UVs; the quad's emit code is added to `u.x` as a fraction of 1/256,
+    /// exact in f32 up to the largest texture (texels are whole numbers).
     fn vertices(&self, points: &mut [Vector2], uvs: &mut [Vector2]) {
         let (points, uvs) = (points.as_chunks_mut::<6>().0, uvs.as_chunks_mut::<6>().0);
         for ((q, points), uvs) in self.quads.iter().zip(points).zip(uvs) {
             let corners = quad(q.rect, q.transpose, q.src).map(|(at, uv)| (xform(q.transform, at), uv));
+            let code = f32::from(q.emit) / 256.0;
             for (j, i) in [0, 1, 2, 0, 2, 3].into_iter().enumerate() {
                 points[j] = corners[i].0;
-                uvs[j] = Vector2::new(-1.0, -1.0) - corners[i].1;
+                uvs[j] = Vector2::new(-1.0 - (corners[i].1.x + code), -1.0 - corners[i].1.y);
             }
         }
     }
@@ -353,16 +388,59 @@ impl Batch {
     fn clear(&mut self) {
         self.quads.clear();
         self.uniform = true;
+        self.scaled = false;
         self.turns = 0;
     }
 }
 
-/// The children's canvas shader: Godot's default, but a UV below 0 is a triangle array's texel UV `u` encoded as
-/// `-1 - u` (rect UVs are never negative), scaled by the texture's pixel size as Godot scales a rect's source.
-const SHADER: &str = "shader_type canvas_item;\n\nvoid vertex() {\n\tif (UV.x < 0.0) {\n\t\tUV = (-1.0 - UV) * TEXTURE_PIXEL_SIZE;\n\t}\n}\n";
-/// The Light child's: the same, blending additively.
-const LIGHT_SHADER: &str =
-    "shader_type canvas_item;\nrender_mode blend_add;\n\nvoid vertex() {\n\tif (UV.x < 0.0) {\n\t\tUV = (-1.0 - UV) * TEXTURE_PIXEL_SIZE;\n\t}\n}\n";
+/// The UV decode of every child's vertex shader: a UV below 0 is a triangle array's texel UV `u` encoded as `-1 - u`
+/// (rect UVs are never negative), scaled by the texture's pixel size as Godot scales a rect's source. The fraction of
+/// `u.x` is the play's [`emit_code`], set into `scale` by the glow shader (`emit`); the other children ignore it.
+fn decode(emit: bool) -> String {
+    let code = if emit {
+        "\t\tfloat code = floor((u - texel) * 256.0 + 0.5);\n\t\tif (code > 0.0) {\n\t\t\tscale = (code - 1.0) * (EMIT_SCALE_MAX / 254.0);\n\t\t}\n"
+    } else {
+        ""
+    };
+    format!("\tif (UV.x < 0.0) {{\n\t\tfloat u = -1.0 - UV.x;\n\t\tfloat texel = floor(u);\n{code}\t\tUV = vec2(texel, -1.0 - UV.y) * TEXTURE_PIXEL_SIZE;\n\t}}\n")
+}
+
+/// The colour layers' canvas shader: Godot's default plus the UV decode. It is shaded, so Godot's 2D lights,
+/// `CanvasModulate` and shadows act on it as on any sprite; the emission texture bound as the specular channel of the
+/// `CanvasTexture` is not a specular map to Godot's lighting, which reads it only with a normal map (and none is bound).
+fn colour_shader() -> String {
+    format!(
+        "shader_type canvas_item;\n\nvoid vertex() {{\n{}}}\n",
+        decode(false),
+    )
+}
+
+/// The glow children's shader, `unshaded` and additive so lighting and `CanvasModulate` leave the boost alone (a shaded
+/// item multiplies its colour by the canvas modulate, which would dim it): where the colour texture has an `R8`
+/// emission texture bound as the specular channel of its `CanvasTexture`, a pixel adds its own hue times its strength
+/// and the play's emit scale, so it can pass the glow threshold of an HDR 2D viewport. Such a `CanvasTexture` has
+/// shininess 0 (`SPECULAR_SHININESS.a`); a plain texture's is Godot's default 1, so it adds nothing. (The texture's own
+/// colour cannot say: a plain texture's default specular is white, and an `R8` reads as grey on the RenderingDevice
+/// route.) The emission is read raw (`SPECULAR_SHININESS_TEXTURE`). `blend_add` adds the colour times its alpha, so
+/// the output carries the pixel's alpha.
+fn glow_shader() -> String {
+    format!(
+        "shader_type canvas_item;\nrender_mode unshaded, blend_add;\n\nuniform float emit_scale = {scale:?};\nconst float EMIT_SCALE_MAX = {max:?};\nvarying flat float scale;\n\nvoid vertex() {{\n\tscale = emit_scale;\n{decode}}}\n\nvoid fragment() {{\n\tvec4 sp = texture(SPECULAR_SHININESS_TEXTURE, UV);\n\tfloat s = SPECULAR_SHININESS.a < 0.5 ? sp.r * {strength:?} : 0.0;\n\tvec3 hue = COLOR.rgb / max(max(COLOR.r, max(COLOR.g, COLOR.b)), {floor:?});\n\tCOLOR = vec4(hue * s * scale, COLOR.a);\n}}\n",
+        scale = pixelfx::core::emission::EMIT_SCALE,
+        max = EMIT_SCALE_MAX,
+        strength = EMIT_MAX,
+        floor = HUE_FLOOR,
+        decode = decode(true),
+    )
+}
+
+/// The Light child's: the texel decode only, blending additively.
+fn light_shader() -> String {
+    format!(
+        "shader_type canvas_item;\nrender_mode blend_add;\n\nvoid vertex() {{\n{}}}\n",
+        decode(false),
+    )
+}
 
 fn material(code: &str) -> Gd<ShaderMaterial> {
     let mut shader = Shader::new_gd();
@@ -373,31 +451,79 @@ fn material(code: &str) -> Gd<ShaderMaterial> {
 }
 
 /// One texture region to record: `dst` (local art px) under `t`, sampling `src` of `texture`.
+#[derive(Clone, Copy)]
 struct Cmd {
     texture: Rid,
     t: Transform2D,
     dst: Rect2,
     src: Rect2,
     modulate: Color,
+    emit: u8,
 }
 
-/// The game's four parent canvas items and the library's child under each, in `Layer::ALL` order.
+/// The children of a [`TargetSet`]: the colour child of each of the four layers in `Layer::ALL` order, then the glow
+/// child of Back, Base and Front (the Light layer has none).
+const CHILDREN: usize = 7;
+
+/// This tick's regions per child, with the rank of their group.
+type Pending = [Vec<(u32, Cmd)>; CHILDREN];
+
+/// Queues one region on `layer`'s colour child (which has no emit code: its shader reads none) and, where its page
+/// has `glows` and the play's effective emit scale (`scale`, already resolved against the server default) is not 0, on
+/// the layer's glow child with `emit`, the play's [`emit_code`] that the glow shader reads.
+fn enqueue(pending: &mut Pending, layer: Layer, glows: bool, rank: u32, cmd: Cmd, emit: u8, scale: f32) {
+    let l = layer as usize;
+    if glows && layer != Layer::Light && scale > 0.0 {
+        pending[4 + l].push((rank, Cmd { emit, ..cmd }));
+    }
+    pending[l].push((rank, cmd));
+}
+
+/// Builds one play's frame on `layer` into `pending`; see [`TargetSet::draw`].
+#[allow(clippy::too_many_arguments)]
+fn build(
+    pending: &mut Pending,
+    ranks: &mut HashMap<u64, u32>,
+    art_px: f32,
+    default_scale: f32,
+    layer: Layer,
+    region: Region,
+    source: Source,
+    p: &Placement,
+    group: u64,
+) {
+    let Some((t, regions)) = commands(region.rect, source, p, art_px) else { return };
+    let texture = Rid::new(region.texture.0);
+    let next = ranks.len() as u32;
+    let rank = *ranks.entry(group).or_insert(next);
+    let scale = p.emit_scale.unwrap_or(default_scale);
+    let emit = emit_code(p.emit_scale);
+    for (dst, src) in regions {
+        let cmd = Cmd { texture, t, dst, src, modulate: p.modulate, emit: 0 };
+        enqueue(pending, layer, region.emits, rank, cmd, emit, scale);
+    }
+}
+
+/// The game's four parent canvas items and the library's children under them: a colour child under each, in
+/// `Layer::ALL` order, and a glow child after the colour child of Back, Base and Front.
 pub struct TargetSet {
     pub parents: [Rid; 4],
-    pub items: [Rid; 4],
-    /// The children's materials (Back, Base and Front share the first; Light has the additive one), alive as long as
-    /// the set.
-    materials: [Gd<ShaderMaterial>; 2],
+    pub items: [Rid; CHILDREN],
+    /// The children's materials: shaded colour (Back, Base and Front), additive Light, unshaded additive glow. Alive as
+    /// long as the set.
+    materials: [Gd<ShaderMaterial>; 3],
     /// Which children hold commands from the last tick.
-    drawn: [bool; 4],
+    drawn: [bool; CHILDREN],
     /// Each child's transform as of its last command (identity after a clear).
-    transforms: [Transform2D; 4],
-    /// This tick's regions per child, with the rank of their group, recorded at `end`.
-    pending: [Vec<(u32, Cmd)>; 4],
+    transforms: [Transform2D; CHILDREN],
+    /// Recorded at `end`.
+    pending: Pending,
     /// Each group's rank this tick: the order of its first region.
     ranks: HashMap<u64, u32>,
     /// Canvas units per art px.
     art_px: f32,
+    /// The server's emit scale, for plays that set none.
+    emit_scale: f32,
     /// The run `end` is gathering.
     batch: Batch,
     /// The fewest rect calls a run takes to be recorded as one triangle array: [`MIN_ARRAY`] under a separate render
@@ -407,34 +533,47 @@ pub struct TargetSet {
 
 impl TargetSet {
     /// One child canvas item under each parent; the game's parents are not modified. The children have no z of their
-    /// own and filter nearest-neighbour; the Light child blends additively.
+    /// own and filter nearest-neighbour; the Light child blends additively. Each colour child of Back, Base and Front
+    /// has a glow child created right after it, so it draws directly above it under the same parent.
     ///
     /// Under a separate render thread each RenderingServer call is copied into that thread's command queue, so a run
     /// of regions is one triangle array. When the main thread renders (Godot's `safe` model) calls run at once, and a
     /// rect per region costs it less than building the array, so a run stays rects unless its free angles would add
     /// a transform call per region.
-    pub fn new(parents: [Rid; 4], art_px: f32) -> TargetSet {
+    pub fn new(parents: [Rid; 4], art_px: f32, emit_scale: f32) -> TargetSet {
         let mut rs = RenderingServer::singleton();
-        let items = parents.map(|parent| {
-            let item = rs.canvas_item_create();
-            rs.canvas_item_set_parent(item, parent);
-            rs.canvas_item_set_default_texture_filter(item, CanvasItemTextureFilter::NEAREST);
-            item
-        });
-        let materials = [material(SHADER), material(LIGHT_SHADER)];
-        for (l, item) in items.iter().enumerate() {
-            let m = &materials[usize::from(l == Layer::Light as usize)];
+        let mut items = [Rid::Invalid; CHILDREN];
+        for item in &mut items {
+            *item = rs.canvas_item_create();
+            rs.canvas_item_set_default_texture_filter(*item, CanvasItemTextureFilter::NEAREST);
+        }
+        // A colour child is parented before the glow child over it, which is what puts the glow above it.
+        for (l, parent) in parents.into_iter().enumerate() {
+            rs.canvas_item_set_parent(items[l], parent);
+            if l < 3 {
+                rs.canvas_item_set_parent(items[4 + l], parent);
+            }
+        }
+        let mut materials = [material(&colour_shader()), material(&light_shader()), material(&glow_shader())];
+        materials[2].set_shader_parameter("emit_scale", &emit_scale.to_variant());
+        for (c, item) in items.iter().enumerate() {
+            let m = match c {
+                3 => &materials[1],
+                0..=2 => &materials[0],
+                _ => &materials[2],
+            };
             rs.canvas_item_set_material(*item, m.get_rid());
         }
         TargetSet {
             parents,
             items,
             materials,
-            drawn: [false; 4],
-            transforms: [Transform2D::IDENTITY; 4],
+            drawn: [false; CHILDREN],
+            transforms: [Transform2D::IDENTITY; CHILDREN],
             pending: Default::default(),
             ranks: HashMap::new(),
             art_px,
+            emit_scale,
             batch: Batch::new(),
             min_calls: if rs.is_on_render_thread() { usize::MAX } else { MIN_ARRAY },
         }
@@ -448,28 +587,22 @@ impl TargetSet {
                 rs.canvas_item_clear(*item);
             }
         }
-        self.transforms = [Transform2D::IDENTITY; 4];
+        self.transforms = [Transform2D::IDENTITY; CHILDREN];
         self.ranks.clear();
     }
 
-    /// Queues one play's frame on `layer`: `src` is its rect inside `tex` (from the uploader's `region`), placed in
-    /// the effect's frame by `source`. Positions round to whole art px. `group` names the sheet set it comes from (one
+    /// Queues one play's frame on `layer`: `region` (from the uploader) is its rect in its texture and whether that
+    /// holds emission, placed in the effect's frame by `source`. Positions round to whole art px. `group` names the sheet set it comes from (one
     /// look and variant).
-    pub fn draw(&mut self, layer: Layer, tex: TextureRef, src: Rect, source: Source, p: &Placement, group: u64) {
-        let Some((t, regions)) = commands(src, source, p, self.art_px) else { return };
-        let texture = Rid::new(tex.0);
-        let next = self.ranks.len() as u32;
-        let rank = *self.ranks.entry(group).or_insert(next);
-        for (dst, src) in regions {
-            self.pending[layer as usize].push((rank, Cmd { texture, t, dst, src, modulate: p.modulate }));
-        }
+    pub fn draw(&mut self, layer: Layer, region: Region, source: Source, p: &Placement, group: u64) {
+        build(&mut self.pending, &mut self.ranks, self.art_px, self.emit_scale, layer, region, source, p, group);
     }
 
     /// Ends a tick: records each child's queued regions grouped by set, so a set's regions that share a page form one
     /// run. Groups go in the order of their first region; within a group, regions keep the order they came in (spawn
     /// order). Plays of different sets are restacked, but never two plays of one set.
     pub fn end(&mut self) {
-        for l in 0..4 {
+        for l in 0..CHILDREN {
             let mut pending = std::mem::take(&mut self.pending[l]);
             pending.sort_by_key(|&(rank, _)| rank);
             for (_, c) in pending.drain(..) {
@@ -487,7 +620,7 @@ impl TargetSet {
             self.flush(l);
             self.batch.texture = c.texture;
         }
-        self.batch.push(Quad::new(c.t, c.dst, c.src, c.modulate));
+        self.batch.push(Quad::new(c.t, c.dst, c.src, c.modulate, c.emit));
     }
 
     /// Records the run on child `l`: one triangle array with free angles folded into the corners, or one rect per
@@ -574,6 +707,47 @@ mod tests {
 
     fn close(a: Vector2, b: Vector2) -> bool {
         (a - b).length() < 1e-4
+    }
+
+    fn queued(region_emits: bool, layer: Layer, scale: Option<f32>, default: f32) -> Pending {
+        let mut pending = Pending::default();
+        let region = Region { texture: pixelfx_baker::TextureRef(7), rect: Rect { x: 0, y: 0, w: 4, h: 4 }, at: [0, 0], emits: region_emits };
+        let p = Placement { emit_scale: scale, ..Placement::frame(v(0.0, 0.0)) };
+        build(&mut pending, &mut HashMap::new(), 1.0, default, layer, region, Source { frame_w: 4, offset: [0, 0], origin: [0, 0] }, &p, 1);
+        pending
+    }
+
+    #[test]
+    fn an_emitting_region_gets_a_glow_command_with_its_plays_scale_after_its_colour_which_carries_none() {
+        let pending = queued(true, Layer::Base, Some(2.0), 1.5);
+        let lens = pending.iter().map(Vec::len).collect::<Vec<_>>();
+        assert_eq!(lens, [0, 1, 0, 0, 0, 1, 0]);
+        assert_eq!(pending[Layer::Base as usize][0].1.emit, 0, "the colour shader reads no emit code");
+        let glow = pending[5][0].1;
+        assert!((emit_decode(glow.emit).unwrap() - 2.0).abs() < 0.02);
+    }
+
+    #[test]
+    fn a_cell_without_emission_queues_only_its_colour_command() {
+        let pending = queued(false, Layer::Front, Some(2.0), 1.5);
+        assert_eq!(pending.iter().map(Vec::len).collect::<Vec<_>>(), [0, 0, 1, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_zero_effective_scale_queues_no_glow_command_whether_set_by_the_play_or_the_server() {
+        for (scale, default) in [(Some(0.0), 1.5), (None, 0.0), (Some(-1.0), 1.5)] {
+            let pending = queued(true, Layer::Base, scale, default);
+            assert_eq!(pending.iter().map(Vec::len).collect::<Vec<_>>(), [0, 1, 0, 0, 0, 0, 0], "{scale:?} {default}");
+        }
+        let server = queued(true, Layer::Base, None, 1.5);
+        assert_eq!(server[5].len(), 1, "no scale of its own takes the server's");
+        assert_eq!(server[5][0].1.emit, 0, "and the glow shader's own uniform");
+    }
+
+    #[test]
+    fn the_light_layer_never_queues_a_glow_command() {
+        let pending = queued(true, Layer::Light, Some(2.0), 1.5);
+        assert_eq!(pending.iter().map(Vec::len).collect::<Vec<_>>(), [0, 0, 0, 1, 0, 0, 0]);
     }
 
     const SRC: Rect = Rect { x: 40, y: 8, w: 16, h: 10 };
@@ -788,6 +962,7 @@ mod tests {
             src,
             modulate: Color::WHITE,
             transform: Transform2D::IDENTITY,
+            emit: 0,
         };
         let mut b = Batch::new();
         b.push(q);
@@ -829,7 +1004,7 @@ mod tests {
     fn batch_of(regions: &[(Transform2D, Rect2, Rect2)]) -> Batch {
         let mut b = Batch::new();
         for &(t, dst, src) in regions {
-            b.push(Quad::new(t, dst, src, Color::WHITE));
+            b.push(Quad::new(t, dst, src, Color::WHITE, 0));
         }
         b
     }
@@ -876,14 +1051,72 @@ mod tests {
         let (t, regions) = commands(SRC, whole(0, 5), &strip, 1.0).unwrap();
         let mut b = Batch::new();
         for (dst, src) in regions {
-            b.push(Quad::new(t, dst, src, Color::WHITE));
+            b.push(Quad::new(t, dst, src, Color::WHITE, 0));
         }
         assert_eq!((b.quads.len(), b.turns), (19, 1));
         let (dst, src) = (Rect2::from_components(0.0, 0.0, 16.0, 10.0), Rect2::from_components(40.0, 8.0, 16.0, 10.0));
-        b.push(Quad::new(transform(v(5.0, 5.0), Rotation::Quarter(1), false, false, 1.0), dst, src, Color::WHITE));
-        b.push(Quad::new(transform(v(9.0, 5.0), Rotation::Quarter(0), true, false, 1.0), dst, src, Color::WHITE));
+        b.push(Quad::new(transform(v(5.0, 5.0), Rotation::Quarter(1), false, false, 1.0), dst, src, Color::WHITE, 0));
+        b.push(Quad::new(transform(v(9.0, 5.0), Rotation::Quarter(0), true, false, 1.0), dst, src, Color::WHITE, 0));
         assert_eq!(b.turns, 2);
         assert!(!b.arrays(usize::MAX));
+    }
+
+    /// What the layer shader's vertex stage decodes from a triangle array's UV: the texel and the emit code.
+    fn shader_decode(uv: Vector2) -> (Vector2, u8) {
+        let u = -1.0 - uv.x;
+        let texel = u.floor();
+        (v(texel, -1.0 - uv.y), ((u - texel) * 256.0 + 0.5).floor() as u8)
+    }
+
+    #[test]
+    fn a_plays_emit_scale_reaches_the_shader_in_the_uv_fraction_and_leaves_its_texels_alone() {
+        let (dst, src) = (Rect2::from_components(0.0, 0.0, 16.0, 10.0), Rect2::from_components(16300.0, 8.0, 16.0, 10.0));
+        let mut b = Batch::new();
+        for scale in [None, Some(0.0), Some(3.0), Some(100.0)] {
+            b.push(Quad::new(Transform2D::IDENTITY, dst, src, Color::WHITE, emit_code(scale)));
+        }
+        let (mut points, mut uvs) = (vec![Vector2::ZERO; 24], vec![Vector2::ZERO; 24]);
+        b.vertices(&mut points, &mut uvs);
+        let decoded: Vec<Option<f32>> = (0..4).map(|k| emit_decode(shader_decode(uvs[6 * k]).1)).collect();
+        assert_eq!(decoded[0], None, "no scale of its own: the material's");
+        assert_eq!(decoded[1], Some(0.0), "0 is a scale, not the default");
+        assert!((decoded[2].unwrap() - 3.0).abs() <= EMIT_SCALE_MAX / 254.0 / 2.0 + 1e-6);
+        assert_eq!(decoded[3], Some(EMIT_SCALE_MAX), "clamped to the largest scale");
+        for (k, q) in b.quads.iter().enumerate() {
+            let corners = quad(q.rect, q.transpose, q.src);
+            for (j, i) in [0, 1, 2, 0, 2, 3].into_iter().enumerate() {
+                assert_eq!(shader_decode(uvs[6 * k + j]).0, corners[i].1, "region {k}, vertex {j}: the texel survives the code");
+            }
+        }
+    }
+
+    #[test]
+    fn a_run_with_a_play_that_has_its_own_emit_scale_is_an_array_whatever_the_thread_model() {
+        let (dst, src) = (Rect2::from_components(0.0, 0.0, 16.0, 10.0), Rect2::from_components(40.0, 8.0, 16.0, 10.0));
+        let rects = |codes: &[u8]| {
+            let mut b = Batch::new();
+            codes.iter().for_each(|&c| b.push(Quad::new(Transform2D::IDENTITY, dst, src, Color::WHITE, c)));
+            b
+        };
+        assert!(!rects(&[0, 0, 0]).arrays(usize::MAX), "plays on the default stay rects when the main thread renders");
+        assert!(rects(&[0, 5, 0]).arrays(usize::MAX), "a rect carries no emit scale");
+        let mut b = rects(&[7]);
+        assert!(b.scaled);
+        b.clear();
+        assert!(!b.scaled, "a cleared run starts over");
+    }
+
+    #[test]
+    fn emit_codes_keep_zero_as_a_scale_and_round_to_the_nearest_step() {
+        assert_eq!(emit_code(None), 0);
+        assert_eq!(emit_decode(emit_code(Some(0.0))), Some(0.0));
+        assert_eq!(emit_decode(emit_code(Some(-2.0))), Some(0.0));
+        assert_eq!(emit_decode(emit_code(Some(1.5))).map(|s| (s * 100.0).round()), Some(151.0));
+        assert_eq!(emit_code(Some(f32::MAX)), 255);
+        for step in 0..=254u8 {
+            let scale = f32::from(step) * EMIT_SCALE_MAX / 254.0;
+            assert_eq!(emit_code(Some(scale)), step + 1);
+        }
     }
 
     #[test]

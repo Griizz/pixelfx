@@ -5,7 +5,7 @@ use super::lib_::{
     Layers, NoiseFor, Span, TongueSet, BACK_LAYERS, EMBER_BIG, EMBER_PULL, EMBER_SIZE, EMBER_SWAY, EMBER_VX, EMBER_VY, H_SWING, LAYERS, LEAP, LICK_ENV, LICK_LIFE, LICK_LIFT, LICK_SIZE, LICK_VX, LICK_VY, PLUME_PULL, SHED_ENV, SHED_FIRE, SHED_OX, SHED_OY, SHED_PULL, SHED_SIZE,
     SHED_SL, SHED_SMOKE, SHED_SMOKES, SHED_SMOKE_PULL, SHED_VX, SHED_VY, SPARK_R, SWEEP, TIP, TONGUE_JIT, WOB,
 };
-use pixelfx::core::bounds::{self, box_reach, glow_radius, reach, Fly};
+use pixelfx::core::bounds::{self, box_reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -30,7 +30,8 @@ pub static EFFECT: Effect = Effect {
             "wind": 4,
             "embers": 36,
             "pops": 4,
-            "glow": 1,
+            "flames_glow": 1,
+            "sparks_glow": 1,
             "seed": 3
         }"##,
         controls: &[
@@ -38,11 +39,12 @@ pub static EFFECT: Effect = Effect {
             Control { key: "puffs", label: "Flame puffs", group: "Flames", help: "Burning puffs shed from each flame tip.", kind: ControlKind::Count { min: 0, max: 50 } },
             Control { key: "licks", label: "Flame licks", group: "Flames", help: "Little tongues torn off each tip.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "wood_flames", label: "Log flames", group: "Flames", help: "Flames licking up off the burning wood.", kind: ControlKind::Count { min: 0, max: 200 } },
+            Control::glow("flames_glow", "Flames"),
             Control { key: "smoke", label: "Smoke puffs", group: "Smoke", help: "Smoke curling off the top.", kind: ControlKind::Count { min: 0, max: 100 } },
             Control { key: "wind", label: "Wind", group: "Smoke", help: "Sideways drift of the smoke.", kind: ControlKind::Num { min: -12.0, max: 12.0, step: 0.5 } },
             Control { key: "embers", label: "Embers", group: "Sparks", help: "Embers carried up by the heat.", kind: ControlKind::Count { min: 0, max: 100 } },
             Control { key: "pops", label: "Spark pops", group: "Sparks", help: "Cracks that throw a fistful of sparks.", kind: ControlKind::Count { min: 0, max: 12 } },
-            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the warm light round the fire.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "wood", label: "Wood palette", group: "Colour", help: "Colours of the logs, dark to bright.", kind: ControlKind::Palette },
         ],
@@ -98,13 +100,13 @@ const WOOD_VX: Span = [-5.0, 5.0];
 const WOOD_VY: Span = [20.0, 40.0];
 const WOOD_LIFE: Span = [0.16, 0.3];
 const WOOD_SIZE: Span = [1.0, 1.8];
-// a pop: where it cracks, how many sparks (n from..to), its flash (length, light radius, strength), the sparks'
+// a pop: where it cracks, how many sparks (n from..to), its flash (length), the sparks'
 // aim off straight up, speed, life, and their fall (accel, drag)
 const POP_X: Span = [-9.0, 9.0];
 const POP_Y: Span = [4.0, 9.0];
 const POP_N: Span = [3.0, 5.0];
 const POP_LIFE: f64 = 0.7;
-const POP_FLASH: (f64, f64, f64) = (0.08, 12.0, 0.7);
+const POP_FLASH: f64 = 0.08;
 const POP_AIM: f64 = 0.8;
 const POP_SPEED: Span = [110.0, 220.0];
 const POP_SPARK_LIFE: Span = [0.25, 0.6];
@@ -112,14 +114,7 @@ const POP_FALL: (f64, f64) = (427.0, 2.2);
 const EMBER_X: Span = [-7.0, 7.0];
 const EMBER_Y: Span = [8.0, 18.0];
 const EMBER_LIFE: Span = [1.1, 2.5];
-// the light: the wash [y, radius, strength] leaning by `LEAN_LIGHT` x lean, three lamps [x, y, share], each lamp's
-// radius and strength, its low light [down, radius, strength], the heart [y, radius, strength], the floor pool
-const LEAN_LIGHT: f64 = 12.0;
-const WASH: (f64, f64, f64) = (-8.0, 74.0, 0.3);
-const LAMPS: [[f64; 3]; 3] = [[-6.0, -17.0, 0.85], [0.0, -21.0, 1.0], [6.0, -17.0, 0.85]];
-const LAMP: (f64, f64) = (46.0, 0.3);
-const LAMP_LOW: (f64, f64, f64) = (13.0, 15.0, 0.16);
-const HEART: (f64, f64, f64) = (-3.0, 9.0, 0.16);
+// the pool of light on the floor, which has no drawn source
 const FLOOR: (f64, f64, f64, f64, f64) = (0.0, 0.5, 48.0, 8.0, 0.3);
 const COALS: [f64; 4] = [-15.0, -3.0, 15.0, 2.0];
 
@@ -129,9 +124,10 @@ fn log_rect(l: &[f64; 5]) -> [f64; 4] {
     [js::min(x0, x1) - r - 1.0, js::min(y0, y1) - r - 1.0, js::max(x0, x1) + r + 1.0, js::max(y0, y1) + r + 1.0]
 }
 
-// a log from its near end (x0, y0) to its far end, radius r, drawn between u0 and u1 along it
+// a log from its near end (x0, y0) to its far end, radius r, drawn between u0 and u1 along it; `lit` draws only the
+// embers breathing in its cracks, which light what is round them
 #[allow(clippy::too_many_arguments)]
-fn log(p: &mut Painter, l: &[f64; 5], w: &[u32], h: &[u32], u0: f64, u1: f64, t: f64, s: f64) {
+fn log(p: &mut Painter, l: &[f64; 5], w: &[u32], h: &[u32], u0: f64, u1: f64, t: f64, s: f64, lit: bool) {
     let [x0, y0, x1, y1, r] = *l;
     let dx = x1 - x0;
     let dy = y1 - y0;
@@ -146,7 +142,7 @@ fn log(p: &mut Painter, l: &[f64; 5], w: &[u32], h: &[u32], u0: f64, u1: f64, t:
     }
     let rim = 1.0 - 1.05 / r;
     let [sx0, sy0, sx1, sy1] = log_rect(l);
-    p.shade(sx0, sy0, sx1, sy1, |x, y, out| {
+    p.shade(sx0, sy0, sx1, sy1, |x, y, _| {
         let along = (x - x0) * ax + (y - y0) * ay;
         let u = along / len;
         let sd = ((x - x0) * nx + (y - y0) * ny) / r;
@@ -156,6 +152,9 @@ fn log(p: &mut Painter, l: &[f64; 5], w: &[u32], h: &[u32], u0: f64, u1: f64, t:
         let burn = clamp01(1.2 - x.abs() / 8.0);
         let lane = js::round(sd * r * 0.85);
         let run = rand!((along / 3.0).floor(), lane, s);
+        if lit && (sd.abs() > rim || along > len - 1.0 || !(burn > 0.35 && lane < 2.0 && run < 0.55 && lane > -2.0)) {
+            return 0;
+        }
         if sd.abs() > rim || along > len - 1.0 {
             return if sd < 0.0 && burn > 0.4 { h[7] } else { w[0] };
         }
@@ -163,7 +162,6 @@ fn log(p: &mut Painter, l: &[f64; 5], w: &[u32], h: &[u32], u0: f64, u1: f64, t:
             // charred: black, with embers breathing in the cracks along the grain
             if run < 0.55 && lane > -2.0 {
                 let g = 0.5 + 0.5 * js::sin((t / D) * PI * 6.0 + rand!((along / 2.0).floor(), lane, s + 1.0) * 6.3);
-                out.k = 0.3 * burn * g;
                 return if g > 0.72 {
                     h[3]
                 } else if g > 0.4 {
@@ -190,7 +188,7 @@ fn log(p: &mut Painter, l: &[f64; 5], w: &[u32], h: &[u32], u0: f64, u1: f64, t:
         }
     });
     // the near end's cut face: a dark rim, pale sapwood, growth rings round a dark heart
-    if u0 <= 0.0 {
+    if u0 <= 0.0 && !lit {
         p.ellipse(
             x0,
             y0,
@@ -213,8 +211,9 @@ fn log(p: &mut Painter, l: &[f64; 5], w: &[u32], h: &[u32], u0: f64, u1: f64, t:
 }
 
 // the bed of coals under the logs: coals that breathe in the heat, grey ash round the rim
-fn coals(p: &mut Painter, w: &[u32], h: &[u32], ash: &[u32; 3], t: f64, s: f64) {
-    p.shade(COALS[0], COALS[1], COALS[2], COALS[3], |x, y, out| {
+// `lit` draws only the coals that glow, which light what is round them
+fn coals(p: &mut Painter, w: &[u32], h: &[u32], ash: &[u32; 3], t: f64, s: f64, lit: bool) {
+    p.shade(COALS[0], COALS[1], COALS[2], COALS[3], |x, y, _| {
         let dx = x / 14.0;
         let dy = (y + 0.3) / 2.2;
         let d = dx * dx + dy * dy;
@@ -222,6 +221,9 @@ fn coals(p: &mut Painter, w: &[u32], h: &[u32], ash: &[u32; 3], t: f64, s: f64) 
             return 0;
         }
         let hh = rand!((x / 2.0).floor(), y.floor(), s + 20.0);
+        if lit && ((d > 0.55 && hh < 0.55) || hh <= 0.5) {
+            return 0;
+        }
         if d > 0.55 && hh < 0.55 {
             return ash[if hh < 0.15 {
                 2
@@ -233,7 +235,6 @@ fn coals(p: &mut Painter, w: &[u32], h: &[u32], ash: &[u32; 3], t: f64, s: f64) 
         }
         if hh > 0.5 {
             let g = (0.5 + 0.5 * js::sin((t / D) * PI * 4.0 + hh * 40.0)) * (1.1 - d);
-            out.k = 0.35 * g;
             return if g > 0.7 {
                 h[2]
             } else if g > 0.5 {
@@ -350,14 +351,17 @@ struct Emb {
 
 // the logs, the coals, the fire and everything it sheds, and the light round it
 fn extent(o: &Opts) -> Extent {
-    let (hc, gl) = (o.num("height"), o.num("glow"));
+    let (hc, fg) = (o.num("height"), o.num("flames_glow"));
     let set = TongueSet { hc, base: TONGUE_BASE, dx_jit: TONGUE_DX, h_hi: TONGUE_H[1], w_hi: TONGUE_W[1], lean: LEAN };
     let on = |key: &str| o.num(key) > 0.0;
     let mut e = LOGS.iter().map(log_rect).map(|r| box_reach(r[0], r[1], r[2], r[3])).fold(box_reach(COALS[0], COALS[1], COALS[2], COALS[3]), Extent::union);
     let (mut tip_x, mut tip_y, mut env) = ([f64::MAX, f64::MIN], [f64::MAX, f64::MIN], 0.0f64);
+    // what throws light: the flames (and the glowing logs and coals under them), the sparks and embers
+    let (mut flames, mut sparks) = (box_reach(COALS[0], COALS[1], COALS[2], COALS[3]), Extent::ZERO);
     for def in &TONGUES {
         let t = tongue_reach(0.0, 0.0, def, &set);
         e = e.union(t.drawn);
+        flames = flames.union(t.drawn);
         (tip_x, tip_y, env) = (hull(tip_x, t.tip_x), hull(tip_y, t.tip_y), env.max(t.env));
     }
     let up = |s: Span| neg(s);
@@ -370,41 +374,34 @@ fn extent(o: &Opts) -> Extent {
     if on("puffs") {
         let size = SHED_SIZE[1] * (SHED_ENV.0 + SHED_ENV.1 * env);
         let fire = bounds::drift(&Fly::over(plus(tip.0, SHED_OX), plus(tip.1, SHED_OY), SHED_VX, up(SHED_VY), SHED_FIRE[1]), [0.0; 2], [SHED_PULL.0; 2], SHED_PULL.1, SHED_PULL.2);
-        e = e.union(fire.grow(puff_r(size, 0.18)));
+        e = e.union(fire.grow(puff_r(size)));
+        flames = flames.union(fire.grow(puff_r(size)));
         let vy = [up(SHED_VY)[0] * SHED_SMOKE.0 + SHED_SMOKE.1, SHED_SMOKE.1];
         let smoke = bounds::drift(&Fly::over(xs(&fire), ys(&fire), times(SHED_VX, SHED_SMOKE.0), vy, SHED_SL[1]), [SHED_WIND; 2], [SHED_SMOKE_PULL.0; 2], SHED_SMOKE_PULL.1, SHED_SMOKE_PULL.2);
         e = e.union(smoke.grow(smoke_r(size * SHED_SMOKE.2, false)));
     }
     if on("wood_flames") {
         let b = flight(WOOD_X, up(WOOD_Y), WOOD_VX, up(WOOD_VY), WOOD_LIFE[1], SHED_PULL);
-        e = e.union(b.grow(puff_r(WOOD_SIZE[1], 0.18)));
+        e = e.union(b.grow(puff_r(WOOD_SIZE[1])));
+        flames = flames.union(b.grow(puff_r(WOOD_SIZE[1])));
     }
     if on("licks") {
         let b = bounds::drift(&Fly::over(tip.0, plus(tip.1, [-LICK_LIFT; 2]), LICK_VX, up(LICK_VY), LICK_LIFE), [0.0; 2], [0.0; 2], 0.0, 0.0);
         e = e.union(b.grow(lick_r(LICK_SIZE[1] * (LICK_ENV.0 + LICK_ENV.1 * env))));
+        flames = flames.union(b.grow(lick_r(LICK_SIZE[1] * (LICK_ENV.0 + LICK_ENV.1 * env))));
     }
     if on("pops") {
         let (aim, sp) = (POP_AIM, POP_SPEED[1]);
         let b = bounds::drift(&Fly::over(POP_X, up(POP_Y), [-sp * js::sin(aim), sp * js::sin(aim)], [-sp, -POP_SPEED[0] * js::cos(aim)], POP_SPARK_LIFE[1]), [0.0; 2], [POP_FALL.0; 2], POP_FALL.1, POP_FALL.1);
         // they bounce off the floor
-        e = e.union(Extent { b: b.b.min(0.0), ..b }.grow(SPARK_R));
-        let at = Extent::new(-POP_X[0], POP_Y[1], POP_X[1], -POP_Y[0]);
-        e = e.union(at.grow(glow_radius(POP_FLASH.1, POP_FLASH.2) + 0.5));
+        sparks = sparks.union(Extent { b: b.b.min(0.0), ..b }.grow(SPARK_R));
     }
     if on("embers") {
         let b = bounds::drift(&Fly::over(EMBER_X, up(EMBER_Y), EMBER_VX, up(EMBER_VY), EMBER_LIFE[1]), [0.0; 2], [EMBER_PULL.0; 2], EMBER_PULL.1, EMBER_PULL.2);
-        e = e.union(widen(b, 2.0 * EMBER_SWAY.0, 2.0 * EMBER_SWAY.1).grow(ember_r()));
+        sparks = sparks.union(widen(b, 2.0 * EMBER_SWAY.0, 2.0 * EMBER_SWAY.1).grow(ember_r()));
     }
-    // the light; the lamps and the wash lean with the flames
-    let lean = LEAN * LEAN_LIGHT;
-    e = e.union(widen(reach(0.0, WASH.0, glow_radius(WASH.1, WASH.2 * gl)), lean, 0.0));
-    for [x, y, k] in LAMPS {
-        e = e.union(widen(reach(x, y, glow_radius(LAMP.0, LAMP.1 * gl * k)), lean, 0.0));
-        e = e.union(reach(x * 0.6, y + LAMP_LOW.0, glow_radius(LAMP_LOW.1, LAMP_LOW.2 * gl * k)));
-    }
-    e = e.union(reach(0.0, HEART.0, glow_radius(HEART.1, HEART.2 * gl)));
-    e = e.union(floor_light_reach(FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, FLOOR.4 * gl));
-    e
+    e = e.union(sparks).union(flames).union(sparks);
+    e.union(floor_light_reach(FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, FLOOR.4 * fg))
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -417,6 +414,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let smoke1 = hex("#5b5566");
     let ash = [hex("#2a2530"), hex("#4a4350"), hex("#6b6270")];
     let glow = mix(mix(hh[3], hh[4], 0.5), WHITE, 0.25);
+    let (fg, sg) = (o.num("flames_glow"), o.num("sparks_glow"));
     let smoke = mix(smoke1, hh[6], 0.25);
     let sparks = [hh[1], hh[2], hh[4], hh[5]];
     let emb = [hh[1], hh[2], hh[4], hh[6]];
@@ -492,17 +490,26 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         },
     );
 
-    coals(p, &w, &hh, &ash, t, s);
-    for l in &LOGS {
-        log(p, l, &w, &hh, CROSS, 1.0, t, s + 11.0);
-    }
-    for i in 0..n_t {
-        if fire.tt[i].back {
-            fire.tongue_at(p, i, t, &hh);
+    // the coals and logs are dark but for the embers in them, which light what is round them like the flames
+    p.glowing(0.0, |p| {
+        coals(p, &w, &hh, &ash, t, s, false);
+        for l in &LOGS {
+            log(p, l, &w, &hh, CROSS, 1.0, t, s + 11.0, false);
         }
-    }
+    });
+    p.glowing(fg, |p| {
+        coals(p, &w, &hh, &ash, t, s, true);
+        for l in &LOGS {
+            log(p, l, &w, &hh, CROSS, 1.0, t, s + 11.0, true);
+        }
+        for i in 0..n_t {
+            if fire.tt[i].back {
+                fire.tongue_at(p, i, t, &hh);
+            }
+        }
+    });
     // flames licking up off the burning wood
-    looped(
+    p.glowing(fg, |p| looped(
         t,
         D,
         o.num("wood_flames") as usize,
@@ -520,16 +527,18 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         |q| q.life,
         |q, age, _| {
             let [x, y, _, _] = drift(q.x, q.y, q.vx, q.vy, age, 0.0, SHED_PULL.0, SHED_PULL.1, SHED_PULL.2);
-            fire_puff(p, x, y, 1.0 - age / q.life, q.s, q.f, &hh, 0.18, 0.0, -1.0);
+            fire_puff(p, x, y, 1.0 - age / q.life, q.s, q.f, &hh, 0.0, -1.0);
         },
-    );
-    for i in 0..n_t {
-        if !fire.tt[i].back {
-            fire.tongue_at(p, i, t, &hh);
+    ));
+    p.glowing(fg, |p| {
+        for i in 0..n_t {
+            if !fire.tt[i].back {
+                fire.tongue_at(p, i, t, &hh);
+            }
         }
-    }
+    });
     // licks torn off the tips, rising and shrinking
-    looped(
+    p.glowing(fg, |p| looped(
         t,
         D,
         n_t * o.num("licks") as usize,
@@ -545,16 +554,25 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             let [tx, ty, _] = fire.tip(q.i, t - age);
             lick(p, tx + q.vx * age, ty - LICK_LIFT + q.vy * age, 1.0 - age / q.life, q.s, &hh);
         },
-    );
-    for &[x, y, k, sz, ff] in &puffs {
-        fire_puff(p, x, y, k, sz, ff, &hh, 0.18, 0.0, -1.0);
-    }
-    for l in &LOGS {
-        log(p, l, &w, &hh, 0.0, CROSS, t, s + 11.0);
-    }
+    ));
+    p.glowing(fg, |p| {
+        for &[x, y, k, sz, ff] in &puffs {
+            fire_puff(p, x, y, k, sz, ff, &hh, 0.0, -1.0);
+        }
+    });
+    p.glowing(0.0, |p| {
+        for l in &LOGS {
+            log(p, l, &w, &hh, 0.0, CROSS, t, s + 11.0, false);
+        }
+    });
+    p.glowing(fg, |p| {
+        for l in &LOGS {
+            log(p, l, &w, &hh, 0.0, CROSS, t, s + 11.0, true);
+        }
+    });
 
     // pops: a crack, a flash, and a fistful of sparks thrown up out of the wood that bounce on the floor
-    looped(
+    p.glowing(sg, |p| looped(
         t,
         D,
         o.num("pops") as usize,
@@ -568,9 +586,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         },
         |q| q.life,
         |q, age, _| {
-            if age < POP_FLASH.0 {
+            if age < POP_FLASH {
                 p.px(q.x, q.y, WHITE);
-                p.glow(q.x, q.y, POP_FLASH.1, hh[1], POP_FLASH.2 * (1.0 - age / POP_FLASH.0));
             }
             let r = Rng::new(q.seed);
             let mut j = 0.0;
@@ -586,9 +603,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 spark(p, x, y, vx, vy, 1.0 - age / life, &sparks);
             }
         },
-    );
+    ));
     // embers carried up by the heat, wandering and cooling
-    looped(
+    p.glowing(sg, |p| looped(
         t,
         D,
         o.num("embers") as usize,
@@ -609,17 +626,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             let [x, y, _, _] = drift(q.x, q.y, q.vx, q.vy, age, 0.0, EMBER_PULL.0, EMBER_PULL.1, EMBER_PULL.2);
             ember(p, x + EMBER_SWAY.0 * (js::sin(age * 2.3 + q.a) - js::sin(q.a)), y + EMBER_SWAY.1 * (js::sin(age * 3.0 + q.b) - js::sin(q.b)), 1.0 - age / q.life, q.s, &emb, age * 40.0 + q.a);
         },
-    );
+    ));
 
-    // light: a big warm room light, a hot heart, a pool on the floor, all breathing with the flames
-    let gl = o.num("glow");
-    let br = 0.92 + 0.08 * NL.at(t, 0.67, s + 3.0, 0.0);
-    let lx = fire.lean(t) * LEAN_LIGHT;
-    p.glow(lx, WASH.0, WASH.1 * br * (0.9 + 0.1 * fl), glow, WASH.2 * gl * fl);
-    for [x, y, k] in LAMPS {
-        p.glow(x + lx, y, LAMP.0 * br, glow, LAMP.1 * gl * k * fl);
-        p.glow(x * 0.6, y + LAMP_LOW.0, LAMP_LOW.1, hh[2], LAMP_LOW.2 * gl * k * fl);
-    }
-    p.glow(0.0, HEART.0, HEART.1, hh[0], HEART.2 * gl * fl);
-    floor_light(p, FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, glow, FLOOR.4 * gl * fl);
+    // a pool of light on the floor, which has no drawn source: the fire lights the rest itself
+    floor_light(p, FLOOR.0, FLOOR.1, FLOOR.2, FLOOR.3, glow, FLOOR.4 * fg * fl);
 }

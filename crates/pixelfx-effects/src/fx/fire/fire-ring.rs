@@ -27,17 +27,21 @@ pub static EFFECT: Effect = Effect {
             "burn": 1,
             "puffs": 1,
             "sparks": 40,
-            "glow": 1,
+            "ring_glow": 1,
+            "flames_glow": 1,
+            "sparks_glow": 1,
             "seed": 6
         }"##,
         controls: &[
             Control { key: "reach", label: "Ring radius", group: "Ring", help: "How far the flames race out.", kind: ControlKind::Num { min: 40.0, max: 104.0, step: 2.0 } },
             Control { key: "spacing", label: "Flame spacing", group: "Ring", help: "Gap between neighbouring flames; smaller is denser.", kind: ControlKind::Num { min: 5.0, max: 14.0, step: 0.5 } },
+            Control::glow("ring_glow", "Ring"),
             Control { key: "flame", label: "Flame height", group: "Flames", help: "How tall each flame stands.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
             Control { key: "burn", label: "Burn time", group: "Flames", help: "How long the flames keep burning behind the front.", kind: ControlKind::Num { min: 0.4, max: 1.5, step: 0.05 } },
             Control { key: "puffs", label: "Flame puffs", group: "Flames", help: "Puffs of fire shed off the burning ring.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control::glow("flames_glow", "Flames"),
             Control { key: "sparks", label: "Flash sparks", group: "Sparks", help: "Sparks thrown up by the flash at the feet.", kind: ControlKind::Count { min: 0, max: 100 } },
-            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the firelight on the floor.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -118,8 +122,6 @@ const SPARK_FLAT: f64 = 0.4;
 const SPARK_LIFE: Span = [0.2, 0.5];
 const SPARK_X: f64 = 3.0;
 const SPARK_Y: f64 = -2.0;
-// the flash lights (x, y, radius, strength, life, warm or white)
-const BURST_LIGHTS: [(f64, f64, f64, f64, f64, bool); 2] = [(0.0, -18.0, 64.0, 0.85, 0.5, true), (0.0, -6.0, 30.0, 0.8, 0.08, false)];
 // fire shed off the ring: how long it may have burned, puffs (sideways speed, rise speed, life, size, where on a flame), embers
 const PUFF_VX: Span = [-5.0, 5.0];
 const PUFF_VY: Span = [20.0, 40.0];
@@ -131,16 +133,15 @@ const EMBER_VX: Span = [-15.0, 15.0];
 const EMBER_VY: Span = [30.0, 70.0];
 const EMBER_LIFE: Span = [0.6, 1.3];
 const EMBER_RISE: f64 = 0.5;
-// the light: along the front (radius, strength, height), the charge (height, radius, growth, strength), the flash's two
-// ellipses (width, height, width, height), the big glow (height, radius, strength)
-const FLOOR_GLOW: (f64, f64, f64) = (16.0, 0.2, -3.0);
+// the light with no drawn source: the heat building at the feet (height, radius, growth, strength), the flash's two
+// ellipses (width, height, width, height), the room light of the flash (height, radius, strength)
 const CHARGE_GLOW: (f64, f64, f64, f64) = (-3.0, 8.0, 22.0, 0.6);
 const FLASH: (f64, f64, f64, f64) = (14.0, 4.0, 9.0, 2.6);
 const BIG_GLOW: (f64, f64, f64) = (-6.0, 92.0, 0.3);
 
 // everything the ring does, over the floor ellipse it sweeps (`reach` wide, `SY` as tall) and a flame's height above it
 fn extent(o: &Opts) -> Extent {
-    let (reach, flame, gl) = (o.num("reach"), o.num("flame"), o.num("glow"));
+    let (reach, flame, rg) = (o.num("reach"), o.num("flame"), o.num("ring_glow"));
     let on = |key: &str| o.num(key) > 0.0;
     let rr = reach + SITE_JIT;
     let floor = ellipse_reach(0.0, 0.0, rr, rr * SY);
@@ -148,22 +149,25 @@ fn extent(o: &Opts) -> Extent {
     let tall = site_h * RISE_MAX * (FLICKER.0 + FLICKER.1) * (1.0 + TALL.0 * (1.0 - TALL.1));
     let tongue = tongue_box(0.0, 0.0, tall, SITE_W[1] * (SITE_WQ.0 + SITE_WQ.1), LEAN.0 + LEAN.1 * rr, TONGUE.0, TONGUE.1);
     let mut e = floor.plus(tongue);
-    // the scorch, the band at the front and the light running with it
-    e = e.union(ellipse_reach(0.0, 0.0, reach + BAND.0 + 1.0, (reach + BAND.0) * SY + 1.0));
-    e = e.union(ellipse_reach(0.0, FLOOR_GLOW.2, reach, reach * SY).grow(glow_radius(FLOOR_GLOW.0, FLOOR_GLOW.1 * gl)));
+    // what throws light: the ring (scorch, band at the front, the flash and the charge), the flames, the sparks
+    let (mut ring, mut sparks) = (Extent::ZERO, Extent::ZERO);
+    let flames = floor.plus(tongue);
+    // the scorch and the band at the front
+    ring = ring.union(ellipse_reach(0.0, 0.0, reach + BAND.0 + 1.0, (reach + BAND.0) * SY + 1.0));
+    e = e.union(ring);
     // the charge: streaks spiralling in, fire at the feet, the glow and the flash
     let sy = [STREAK_Y.1 - STREAK_Y.2 * STREAK_D[1], STREAK_Y.0];
-    e = e.union(Extent::new(STREAK_D[1], -sy[0], STREAK_D[1], -sy[1]).grow(8.0));
-    e = e.union(fire_chain(LIFT_X, [LIFT_Y; 2], LIFT_VX, neg(LIFT_VY), LIFT_LIFE[1], LIFT_SIZE[1], None));
-    e = e.union(reach_at(0.0, CHARGE_GLOW.0, glow_radius(CHARGE_GLOW.1 + CHARGE_GLOW.2, CHARGE_GLOW.3 * gl)));
-    e = e.union(ellipse_reach(0.0, -1.0, FLASH.0, FLASH.1));
-    e = e.union(reach_at(0.0, BIG_GLOW.0, glow_radius(BIG_GLOW.1, BIG_GLOW.2 * gl)));
-    for (x, y, r, k, _, _) in BURST_LIGHTS {
-        e = e.union(reach_at(x, y, glow_radius(r, k)));
-    }
+    let streaks = Extent::new(STREAK_D[1], -sy[0], STREAK_D[1], -sy[1]).grow(8.0);
+    let lift = fire_chain(LIFT_X, [LIFT_Y; 2], LIFT_VX, neg(LIFT_VY), LIFT_LIFE[1], LIFT_SIZE[1], None);
+    let flash = ellipse_reach(0.0, -1.0, FLASH.0, FLASH.1);
+    e = e.union(streaks).union(lift).union(flash);
+    ring = ring.union(streaks).union(flash);
+    e = e.union(reach_at(0.0, CHARGE_GLOW.0, glow_radius(CHARGE_GLOW.1 + CHARGE_GLOW.2, CHARGE_GLOW.3 * rg)));
+    e = e.union(reach_at(0.0, BIG_GLOW.0, glow_radius(BIG_GLOW.1, BIG_GLOW.2 * rg)));
     if on("sparks") {
         let f = Fly::at(0.0, SPARK_Y, SPARK_LIFE[1]).x(-SPARK_X, SPARK_X).speed([-SPARK_V[1], SPARK_V[1]], [-SPARK_V[1] * SPARK_FLAT - SPARK_UP[1], SPARK_V[1] * SPARK_FLAT - SPARK_UP[0]]);
-        e = e.union(bounds::spark(&f, 0.0));
+        sparks = bounds::spark(&f, 0.0);
+        e = e.union(sparks);
     }
     if on("puffs") {
         let (xs_, ys_) = ([-rr - 1.0, rr + 1.0], [-rr * SY - PUFF_RISE * site_h, rr * SY]);
@@ -171,7 +175,7 @@ fn extent(o: &Opts) -> Extent {
         let ys_ = [-rr * SY - EMBER_RISE * site_h, rr * SY];
         e = e.union(ember_box([-rr, rr], ys_, EMBER_VX, neg(EMBER_VY), EMBER_LIFE[1]).grow(ember_r()));
     }
-    e
+    e.union(ring).union(flames).union(sparks)
 }
 
 struct Site {
@@ -191,11 +195,12 @@ struct FireRing {
     r: Rng,
     s: f64,
     ps: Particles,
-    lights: Lights,
     glow: u32,
+    // how strongly the ring and the flames light what is round them
+    ring_glow: f64,
+    flames_glow: f64,
     soot: u32,
     soot2: u32,
-    warm: u32,
     sites: Vec<Site>,
     t: f64,
     burst: bool,
@@ -207,9 +212,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let (reach, spacing, flame, burn) = (o.num("reach"), o.num("spacing"), o.num("flame"), o.num("burn"));
     let r = Rng::new(o.num("seed"));
     let s = o.num("seed") * 7.0;
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![h[1], h[2], h[4], h[5]]), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![h[1], h[2], h[4], h[5]]), ..Default::default() });
+    let (ring_glow, flames_glow) = (o.num("ring_glow"), o.num("flames_glow"));
+    ps.glow[P::STREAK as usize] = ring_glow;
+    ps.glow[P::FIRE as usize] = flames_glow;
+    ps.glow[P::EMBER as usize] = flames_glow;
+    ps.glow[P::SPARK as usize] = o.num("sparks_glow");
     let glow = mix(mix(h[3], h[4], 0.5), WHITE, 0.25);
-    let mut fr = FireRing { h, reach, r, s, ps, lights: Lights::new(), glow, soot: hex("#0d0a12"), soot2: hex("#17121d"), warm: rgb(255.0, 176.0, 96.0), sites: Vec::new(), t: 0.0, burst: false };
+    let mut fr = FireRing { h, reach, r, s, ps, glow, ring_glow, flames_glow, soot: hex("#0d0a12"), soot2: hex("#17121d"), sites: Vec::new(), t: 0.0, burst: false };
     // the flames: rings of tongues on the floor, each lit as the front reaches it, flaring then burning down
     let mut sites = Vec::new();
     let rg = &fr.r;
@@ -308,9 +318,9 @@ impl FireRing {
                                 h[6]
                             },
                         );
-                        p.light(x, y, h[4], 0.3 * hot);
                     } else {
-                        p.blend(x, y, if hh < 0.5 { self.soot } else { self.soot2 }, js::min(1.0, since * 3.0) * (0.55 - (d / self.reach) * 0.25) * end);
+                        // the soot is dark: it throws no light
+                        p.glowing(0.0, |p| p.blend(x, y, if hh < 0.5 { self.soot } else { self.soot2 }, js::min(1.0, since * 3.0) * (0.55 - (d / self.reach) * 0.25) * end));
                     }
                 }
                 x += 1.0;
@@ -356,9 +366,6 @@ impl Sim for FireRing {
         }
         if !self.burst && t >= CHARGE {
             self.burst = true;
-            for &(x, y, r, k, life, warm) in &BURST_LIGHTS {
-                self.lights.add(x, y, r, if warm { self.warm } else { WHITE }, k, life);
-            }
             for _ in 0..sparks {
                 let a = r.range(0.0, TAU);
                 let sp = between(r, SPARK_V);
@@ -395,47 +402,44 @@ impl Sim for FireRing {
             }
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
     }
-    fn draw_back(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
-        let gl = o.num("glow");
-        self.scorch(p);
-        self.ring(p, true);
-        self.flames(p, true);
-        sim_draw(p, &mut self.ps, &self.h, Some(Pass::Back));
-        // light on the floor running with the front
-        let t = self.t;
-        let fr = self.front(t);
-        let k = if t < CHARGE { 0.0 } else { 1.0 - smooth(CHARGE + SPREAD, CHARGE + SPREAD + 1.4, t) };
-        if k > 0.0 {
-            for i in 0..16 {
-                let g = (i as f64 / 16.0) * TAU;
-                p.glow(js::cos(g) * fr, js::sin(g) * fr * SY + FLOOR_GLOW.2, FLOOR_GLOW.0, self.glow, FLOOR_GLOW.1 * gl * k);
-            }
-        }
+    fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+        let (rg, fg) = (self.ring_glow, self.flames_glow);
+        p.glowing(1.0, |p| {
+            p.glowing(rg, |p| {
+                self.scorch(p);
+                self.ring(p, true);
+            });
+            p.glowing(fg, |p| self.flames(p, true));
+            sim_draw(p, &mut self.ps, &self.h, Some(Pass::Back));
+        });
     }
-    fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
-        let gl = o.num("glow");
-        self.ring(p, false);
-        self.flames(p, false);
-        sim_draw(p, &mut self.ps, &self.h, Some(Pass::Front));
-        let (t, h, glow) = (self.t, &self.h, self.glow);
-        // the charge glowing at the feet, then the white flash as it goes
-        if t < CHARGE {
-            p.glow(0.0, CHARGE_GLOW.0, CHARGE_GLOW.1 + CHARGE_GLOW.2 * (t / CHARGE), glow, CHARGE_GLOW.3 * gl * (t / CHARGE));
-        }
+    fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+        let (rg, fg) = (self.ring_glow, self.flames_glow);
+        let (t, glow) = (self.t, self.glow);
+        p.glowing(1.0, |p| {
+            p.glowing(rg, |p| self.ring(p, false));
+            p.glowing(fg, |p| self.flames(p, false));
+            sim_draw(p, &mut self.ps, &self.h, Some(Pass::Front));
+        });
+        // the white flash as the charge goes
         if (CHARGE..CHARGE + 0.1).contains(&t) {
-            let k = 1.0 - (t - CHARGE) / 0.1;
-            p.ellipse(0.0, -1.0, FLASH.0 * (0.6 + 0.4 * k), FLASH.1, h[2], 1.0);
-            p.ellipse(0.0, -1.0, FLASH.2 * (0.6 + 0.4 * k), FLASH.3, if k > 0.5 { WHITE } else { h[1] }, 1.0);
+            let (k, h) = (1.0 - (t - CHARGE) / 0.1, &self.h);
+            p.glowing(rg, |p| {
+                p.ellipse(0.0, -1.0, FLASH.0 * (0.6 + 0.4 * k), FLASH.1, h[2], 1.0);
+                p.ellipse(0.0, -1.0, FLASH.2 * (0.6 + 0.4 * k), FLASH.3, if k > 0.5 { WHITE } else { h[1] }, 1.0);
+            });
+        }
+        // the light with no drawn source: the heat building at the feet, the room light of the flash
+        if t < CHARGE {
+            p.glow(0.0, CHARGE_GLOW.0, CHARGE_GLOW.1 + CHARGE_GLOW.2 * (t / CHARGE), glow, CHARGE_GLOW.3 * rg * (t / CHARGE));
         }
         let k = smooth(CHARGE - 0.05, CHARGE, t) * (1.0 - smooth(CHARGE + SPREAD * 0.5, CHARGE + SPREAD + 1.2, t));
         if k > 0.0 {
-            p.glow(0.0, BIG_GLOW.0, BIG_GLOW.1, glow, BIG_GLOW.2 * gl * k);
+            p.glow(0.0, BIG_GLOW.0, BIG_GLOW.1, glow, BIG_GLOW.2 * rg * k);
         }
-        self.lights.draw(p);
     }
 }

@@ -276,10 +276,6 @@ pub fn draw_cracks(p: &mut Painter, cracks: &[Crack], g: impl Fn(&Crack) -> f64,
                 let ey = y0 + (y1 - y0) * f;
                 p.line(x0, y0 + 1.0, ex, ey + 1.0, lip, |u: f64| if rand!(js::round(x0 + (ex - x0) * u), js::round(y0 + (ey - y0) * u), 5) < 0.3 { k * 0.8 } else { 0.0 });
                 p.line(x0, y0, ex, ey, |u: f64| col(d0 + (d1 - d0) * f * u), k);
-                let h = heat(d0);
-                if h > 0.12 {
-                    p.glow((x0 + ex) / 2.0, (y0 + ey) / 2.0, 4.0 + h * 4.0, hot[2], 0.22 * h * k);
-                }
             }
         }
     }
@@ -481,8 +477,8 @@ pub fn dust_ring_reach(cx: f64, cy: f64, r: f64, w: f64, sy: f64) -> Extent {
 }
 
 /// How far `make_cracks` and `draw_cracks` reach under (0, 0): the start `x0`, a path of at most `len` and a fork
-/// of at most 9 more, down to `max_y` and a cell of lip under it, with a glow of `glow` where the cracks are hot.
-pub fn crack_reach(len: f64, x0: f64, max_y: f64, glow: f64) -> Extent {
-    let x = x0 + len + 9.0 + glow + 0.5;
-    Extent::new(x, glow + 0.5, x, max_y + 1.0 + glow + 0.5)
+/// of at most 9 more, down to `max_y` and a cell of lip under it.
+pub fn crack_reach(len: f64, x0: f64, max_y: f64) -> Extent {
+    let x = x0 + len + 9.0 + 0.5;
+    Extent::new(x, 0.5, x, max_y + 1.0 + 0.5)
 }

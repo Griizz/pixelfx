@@ -14,16 +14,19 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: GOLD
-        options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "shafts": 7, "fan": 0.4, "shaft_width": 1, "sun": 15, "sigil": 26, "sparks": 26, "feathers": 6, "motes": 72, "seed": 3 }"##,
+        options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "shafts": 7, "fan": 0.4, "shaft_width": 1, "motes": 72, "fan_glow": 1, "sun": 15, "sun_glow": 1, "sigil": 26, "sparks": 26, "feathers": 6, "floor_glow": 1, "seed": 3 }"##,
         controls: &[
-            Control { key: "shafts", label: "Shafts", group: "Light", help: "Shafts of light in the fan.", kind: ControlKind::Count { min: 3, max: 12 } },
-            Control { key: "fan", label: "Fan spread", group: "Light", help: "How wide the fan of shafts opens, in radians.", kind: ControlKind::Num { min: 0.15, max: 0.42, step: 0.01 } },
-            Control { key: "shaft_width", label: "Shaft width", group: "Light", help: "How thick each shaft is.", kind: ControlKind::Num { min: 0.5, max: 1.4, step: 0.05 } },
-            Control { key: "sun", label: "Sun size", group: "Light", help: "Size of the sun that opens at the top.", kind: ControlKind::Num { min: 8.0, max: 22.0, step: 0.5 } },
-            Control { key: "motes", label: "Dust motes", group: "Light", help: "Dust motes lit where a shaft catches them.", kind: ControlKind::Count { min: 0, max: 150 } },
+            Control { key: "shafts", label: "Shafts", group: "Fan", help: "Shafts of light in the fan.", kind: ControlKind::Count { min: 3, max: 12 } },
+            Control { key: "fan", label: "Fan spread", group: "Fan", help: "How wide the fan of shafts opens, in radians.", kind: ControlKind::Num { min: 0.15, max: 0.42, step: 0.01 } },
+            Control { key: "shaft_width", label: "Shaft width", group: "Fan", help: "How thick each shaft is.", kind: ControlKind::Num { min: 0.5, max: 1.4, step: 0.05 } },
+            Control { key: "motes", label: "Dust motes", group: "Fan", help: "Dust motes lit where a shaft catches them.", kind: ControlKind::Count { min: 0, max: 150 } },
+            Control::glow("fan_glow", "Fan"),
+            Control { key: "sun", label: "Sun size", group: "Sun", help: "Size of the sun that opens at the top.", kind: ControlKind::Num { min: 8.0, max: 22.0, step: 0.5 } },
+            Control::glow("sun_glow", "Sun"),
             Control { key: "sigil", label: "Sigil radius", group: "Floor", help: "Radius of the sigil burning on the floor.", kind: ControlKind::Num { min: 14.0, max: 40.0, step: 1.0 } },
             Control { key: "sparks", label: "Impact sparks", group: "Floor", help: "Sparks thrown up where the light lands.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "feathers", label: "Feathers", group: "Floor", help: "Feathers drifting down from above.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control::glow("floor_glow", "Floor"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -43,33 +46,24 @@ const SHUT: f64 = 2.45;
 const LIFT: f64 = 2.75;
 const DMAX: f64 = PY - TOP;
 // the fan is drawn into rows `FAN_HALF` wide to either side; shafts tilt up to `JITTER` more than the `fan` option,
-// open to `OPEN_S`'s overshoot, are `WIDTH0` wide at the mark and widen by `SPREAD` a px; a glow of `FOOT_GLOW` sits
-// where they land
+// open to `OPEN_S`'s overshoot, are `WIDTH0` wide at the mark and widen by `SPREAD` a px
 const FAN_HALF: f64 = 96.0;
 const JITTER: f64 = 0.02;
 const SPREAD: [f64; 2] = [0.05, 0.085];
 const WIDTH0: f64 = 1.4;
 const OPEN_S: f64 = 1.5;
-const FOOT_GLOW: f64 = 20.0;
-// the sun: its overshoot `SUN_S` opening and `FOLD_S` closing, glows (cap, per radius, per radius) and rays that stand
-// `RAY_GAP` off it and are `RAY_L` long, the sparkle as it lifts and its light; light gathers to it from `GATHER`
+// the sun: its overshoot `SUN_S` opening and `FOLD_S` closing, rays that stand `RAY_GAP` off it and are `RAY_L` long,
+// the sparkle as it lifts; light gathers to it from `GATHER`
 const SUN_S: f64 = 1.8;
 const FOLD_S: f64 = 1.5;
-const SUN_GLOW: [f64; 3] = [32.0, 3.0, 1.4];
 const RAY_GAP: f64 = 2.0;
 const RAY_L: [f64; 2] = [3.0, 6.0];
 const SUN_ARM: f64 = 10.0;
 const GATHER: [f64; 2] = [22.0, 34.0];
-// the sigil: glows of `SIGIL_GLOW` every `SIGIL_STEP` of its radius, two steps out at y `SIGIL_Y`, a white one of
-// `FLOOR_GLOW` at y -1; the sparkles where the light lands and where the fan shuts
-const SIGIL_GLOW: f64 = 16.0;
-const SIGIL_STEP: f64 = 0.45;
-const SIGIL_Y: f64 = -2.0;
-const FLOOR_GLOW: f64 = 10.0;
+// the sparkles where the light lands and where the fan shuts
 const MARK_ARM: [f64; 2] = [12.0, 8.0];
-// lights (y, radius) as it lands and shuts, and at the lift
-const HIT_LIGHT: [[f64; 2]; 2] = [[-30.0, 64.0], [-6.0, 30.0]];
-const SHUT_LIGHT: [f64; 2] = [-60.0, 70.0];
+// only where the fan is this bright does it throw light
+const FAN_LIT: f64 = 0.4;
 // sparks thrown up (spread about straight up, speed, life, x), embers off the sigil (rings, vx, vy, life), stars
 // drifting in the fan (x, y, vy, life, size) and stars as it snaps shut (x, y, vx, vy, life, size), motes (x, sway),
 // feathers (x, y, vx, vy, length, life, sink)
@@ -102,35 +96,28 @@ const FEATHER_LEN: [f64; 2] = [7.0, 9.0];
 const FEATHER_LIFE: [f64; 2] = [1.4, 1.7];
 const FEATHER_SINK: [f64; 2] = [26.0, 36.0];
 
-// the fan (as wide as its tilt and width reach, and no more than its rows), the glow where it lands, the sun with its
-// rays, sparkle and light, the gathering streaks, the sigil and its glows, the sparks, embers and stars, the motes and
-// the feathers (stopped by the floor), the lights; the fan, shaft width, sun and sigil size move them
+// the fan (as wide as its tilt and width reach, and no more than its rows), the sun with its rays and sparkle, the
+// gathering streaks, the sigil, the sparks, embers and stars, the motes and the feathers (stopped by the floor), and
+// what throws light of them; the fan, shaft width, sun and sigil size move them
 fn extent(o: &Opts) -> Extent {
     let (fan, width, sun, rx) = (o.num("fan"), o.num("shaft_width"), o.num("sun"), o.num("sigil"));
     let tilt = (fan + JITTER) * back_peak(OPEN_S);
     let hw = (WIDTH0 + DMAX * SPREAD[1] * width) / 2.0 / js::cos(tilt);
     let side = js::min(FAN_HALF, js::tan(tilt) * DMAX + hw + 1.0);
-    let mut e = Extent::new(side, -TOP, side, 0.0).union(reach(0.0, PY - 3.0, FOOT_GLOW));
+    let mut e = Extent::new(side, -TOP, side, 0.0);
     let r = sun * back_peak(SUN_S);
-    e = e.union(reach(0.0, SUN, js::max(js::min(SUN_GLOW[0], r * SUN_GLOW[1]), js::max(r * SUN_GLOW[2], r + RAY_GAP + RAY_L[1]))));
-    e = e.union(sparkle_reach(0.0, SUN, SUN_ARM)).union(reach(0.0, SUN, 40.0));
+    e = e.union(reach(0.0, SUN, r + RAY_GAP + RAY_L[1]).union(sparkle_reach(0.0, SUN, SUN_ARM)));
     e = e.union(Extent::new(GATHER[1], -SUN + GATHER[1], GATHER[1], SUN + GATHER[1]).grow(7.5));
-    e = e.union(ellipse_reach(0.0, 0.0, rx, rx * SY));
-    let step = 2.0 * SIGIL_STEP * rx;
-    e = e.union(reach(step, SIGIL_Y, SIGIL_GLOW)).union(reach(-step, SIGIL_Y, SIGIL_GLOW)).union(reach(0.0, -1.0, FLOOR_GLOW));
-    e = e.union(sparkle_reach(0.0, PY - 2.0, MARK_ARM[0]));
-    for [y, rad] in HIT_LIGHT.into_iter().chain([SHUT_LIGHT]) {
-        e = e.union(reach(0.0, y, rad));
-    }
+    e = e.union(ellipse_reach(0.0, 0.0, rx, rx * SY).union(sparkle_reach(0.0, PY - 2.0, MARK_ARM[0])));
     let sparks = Fly::at(0.0, -2.0, SPARK_LIFE[1]).x(-SPARK_X, SPARK_X).speed([-SPARK_V[1] * js::sin(SPARK_SPREAD), SPARK_V[1] * js::sin(SPARK_SPREAD)], [-SPARK_V[1], -SPARK_V[0] * js::cos(SPARK_SPREAD)]);
     let embers = Fly::at(0.0, -1.0, EMBER_LIFE[1]).x(-rx, rx).y(-rx * SY, rx * SY).speed([-EMBER_VX, EMBER_VX], [-EMBER_VY[1], -EMBER_VY[0]]);
     let drift = Fly::at(0.0, 0.0, DRIFT_LIFE[1]).x(-DRIFT_X, DRIFT_X).y(-DRIFT_Y[1], -DRIFT_Y[0]).speed([0.0, 0.0], [DRIFT_VY[0], DRIFT_VY[1]]);
     let snap = Fly::at(0.0, 0.0, SNAP_LIFE[1]).x(-SNAP_X, SNAP_X).y(-SNAP_Y[1], -SNAP_Y[0]).speed([-SNAP_VX, SNAP_VX], [-SNAP_VY, SNAP_VY]);
-    e = e.union(spark(&sparks, 0.0)).union(ember(&embers, 1.0)).union(twinkle(&drift, DRIFT_SIZE[1])).union(twinkle(&snap, SNAP_SIZE[1]));
+    e = e.union(spark(&sparks, 0.0).union(ember(&embers, 1.0))).union(twinkle(&drift, DRIFT_SIZE[1]).union(twinkle(&snap, SNAP_SIZE[1])));
     e = e.union(Extent::new(MOTE_X + MOTE_AMP[1] + 0.5, -TOP, MOTE_X + MOTE_AMP[1] + 0.5, 0.0));
     let fall = Fly::at(0.0, 0.0, FEATHER_LIFE[1]).x(-FEATHER_X, FEATHER_X).y(FEATHER_Y[0], FEATHER_Y[1]).speed([-FEATHER_VX, FEATHER_VX], [FEATHER_VY[0], FEATHER_VY[1]]);
     let f = loose_feather(&fall, FEATHER_SINK, FEATHER_AMP, FEATHER_LEN[1]);
-    e.union(Extent::new(f.l, f.t, f.r, js::min(f.b, 4.0 + FEATHER_LEN[1] / 2.0 + 0.5)))
+    e.union(Extent::new(f.l, f.t, f.r, js::min(f.b, FEATHER_LEN[1] / 2.0 + 1.5)))
 }
 fn frac(x: f64) -> f64 {
     x - x.floor()
@@ -157,14 +144,17 @@ struct Pillar {
     wing: Vec<u32>,
     r: Rng,
     ps: Particles,
-    lights: Lights,
+    pf: Particles,
+    pa: Particles,
+    ag: f64,
+    sg: f64,
+    fg: f64,
     feathers: Feathers,
     shafts: Vec<Shaft>,
     motes: Vec<Mote>,
     t: f64,
     hit: bool,
     shut: bool,
-    glinted: bool,
     rx: f64,
     sun: f64,
     sparks: usize,
@@ -177,8 +167,18 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let (fan, width) = (o.num("fan"), o.num("shaft_width"));
     let mid = (n - 1.0) / 2.0;
     let wing = vec![c[2], c[3], c[4], c[5], c[6], WHITE];
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[5], c[3]]), ..Default::default() });
-    let lights = Lights::new();
+    let mk = |g: &[u8], v: f64| {
+        let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[5], c[3]]), ..Default::default() });
+        for &k in g {
+            ps.glow[k as usize] = v;
+        }
+        ps
+    };
+    let (ag, sg, fg) = (o.num("fan_glow"), o.num("sun_glow"), o.num("floor_glow"));
+    // what is lit by the sun (gathering streaks), by the floor (sparks, embers off the sigil) and by the fan (stars)
+    let ps = mk(&[P::STREAK], sg);
+    let pf = mk(&[P::SPARK, P::EMBER], fg);
+    let pa = mk(&[P::STAR], ag);
     let mut feathers = Feathers::new(r.clone(), 0.0);
     let shafts = (0..n as usize)
         .map(|i| {
@@ -228,7 +228,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             ..Default::default()
         });
     }
-    Box::new(Pillar { c, wing, r, ps, lights, feathers, shafts, motes, t: 0.0, hit: false, shut: false, glinted: false, rx: o.num("sigil"), sun: o.num("sun"), sparks: o.num("sparks") as usize })
+    Box::new(Pillar { c, wing, r, ps, pf, pa, ag, sg, fg, feathers, shafts, motes, t: 0.0, hit: false, shut: false, rx: o.num("sigil"), sun: o.num("sun"), sparks: o.num("sparks") as usize })
 }
 
 // each shaft's angle now
@@ -337,17 +337,16 @@ impl Pillar {
                         continue;
                     }
                     let x = i as f64 - 96.0;
-                    p.blend(x, y, c[6], js::min(0.6, iv * 0.38));
-                    p.light(x, y, c[4], js::min(0.9, iv * 0.32));
-                    if core[i] != 0 {
-                        p.dot(x, y, if core[i] > 150 { WHITE } else { c[6] }, js::min(1.0, core[i] as f64 / 180.0));
-                    }
+                    // only the brighter light of the fan throws light
+                    p.glowing(if iv > FAN_LIT || core[i] != 0 { 1.0 } else { 0.0 }, |p| {
+                        p.blend(x, y, c[6], js::min(0.6, iv * 0.38));
+                        if core[i] != 0 {
+                            p.dot(x, y, if core[i] > 150 { WHITE } else { c[6] }, js::min(1.0, core[i] as f64 / 180.0));
+                        }
+                    });
                 }
             }
             y += 1.0;
-        }
-        if t > HIT - 0.05 {
-            p.glow(0.0, PY - 3.0, FOOT_GLOW, c[5], 0.5 * k);
         }
     }
 
@@ -357,8 +356,7 @@ impl Pillar {
         let r = self.sun * ease::out_back_s(seg(t, 0.02, 0.45), SUN_S) * (1.0 - ease::in_back_s(seg(t, SHUT, LIFT + 0.1), FOLD_S));
         if r > 0.5 {
             let spin = t * 0.6;
-            p.glow(0.0, SUN, js::min(SUN_GLOW[0], r * SUN_GLOW[1]), c[4], 0.5);
-            p.glow(0.0, SUN, r * SUN_GLOW[2], WHITE, 0.35);
+            p.glowing(self.sg, |p| {
             p.circle(0.0, SUN, r * 0.45, WHITE, 1.0);
             oval(p, 0.0, SUN, r * 0.62, r * 0.62, c[6], 1.0, None);
             oval(p, 0.0, SUN, r, r, |g: f64| if js::sin(g * 6.0 + spin * 4.0) > 0.5 { WHITE } else { c[5] }, 1.0, None);
@@ -374,9 +372,10 @@ impl Pillar {
                     |u: f64| 1.1 - u,
                 );
             }
+            });
         }
         if t > LIFT && t < LIFT + 0.3 {
-            sparkle(p, 0.0, SUN, SUN_ARM * (1.0 - (t - LIFT) / 0.3), WHITE, c[5], 0.6);
+            p.glowing(self.sg, |p| sparkle(p, 0.0, SUN, SUN_ARM * (1.0 - (t - LIFT) / 0.3), WHITE, c[5], 0.0));
         }
     }
 
@@ -431,13 +430,6 @@ impl Pillar {
                 p.line(js::cos(g) * r0, js::sin(g) * r0 * SY, js::cos(g) * r1, js::sin(g) * r1 * SY, cc, out);
             }
         }
-        if !back {
-            for i in -2..=2 {
-                let fi = i as f64;
-                p.glow(fi * rx * SIGIL_STEP, SIGIL_Y, SIGIL_GLOW, c[4], (0.34 - fi.abs() * 0.05) * out * (0.5 + 0.5 * heat));
-            }
-            p.glow(0.0, -1.0, FLOOR_GLOW, WHITE, 0.3 * heat * out);
-        }
     }
 }
 
@@ -458,14 +450,12 @@ impl Sim for Pillar {
         }
         if !self.hit && t >= HIT {
             self.hit = true;
-            self.lights.add(0.0, HIT_LIGHT[0][0], HIT_LIGHT[0][1], c[5], 0.85, 0.5);
-            self.lights.add(0.0, HIT_LIGHT[1][0], HIT_LIGHT[1][1], WHITE, 0.8, 0.12);
             for _ in 0..self.sparks {
                 let a = -PI / 2.0 + r.range(-SPARK_SPREAD, SPARK_SPREAD);
                 let sp = r.range(SPARK_V[0], SPARK_V[1]);
                 let x = r.range(-SPARK_X, SPARK_X);
                 let life = r.range(SPARK_LIFE[0], SPARK_LIFE[1]);
-                self.ps.spawn(P::SPARK, x, -2.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
+                self.pf.spawn(P::SPARK, x, -2.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
         }
         // while it holds
@@ -475,7 +465,7 @@ impl Sim for Pillar {
             let vx = r.range(-EMBER_VX, EMBER_VX);
             let vy = -r.range(EMBER_VY[0], EMBER_VY[1]);
             let life = r.range(EMBER_LIFE[0], EMBER_LIFE[1]);
-            self.ps.spawn(P::EMBER, js::cos(g) * rr, js::sin(g) * rr * SY - 1.0, vx, vy, life, c[5], 1.0, 0.0, if js::sin(g) < 0.0 { 4 } else { 0 });
+            self.pf.spawn(P::EMBER, js::cos(g) * rr, js::sin(g) * rr * SY - 1.0, vx, vy, life, c[5], 1.0, 0.0, if js::sin(g) < 0.0 { 4 } else { 0 });
         }
         if t > HIT && t < FOLD && r.chance(0.05) {
             let x = r.range(-1.0, 1.0) * DRIFT_X;
@@ -484,12 +474,11 @@ impl Sim for Pillar {
             let life = r.range(DRIFT_LIFE[0], DRIFT_LIFE[1]);
             let col = if r.chance(0.5) { WHITE } else { c[6] };
             let size = r.range(DRIFT_SIZE[0], DRIFT_SIZE[1]);
-            self.ps.spawn(P::STAR, x, y, 0.0, vy, life, col, size, 0.0, 0);
+            self.pa.spawn(P::STAR, x, y, 0.0, vy, life, col, size, 0.0, 0);
         }
         // the fan snaps shut on the mark
         if !self.shut && t >= SHUT {
             self.shut = true;
-            self.lights.add(0.0, SHUT_LIGHT[0], SHUT_LIGHT[1], c[5], 0.7, 0.35);
             for _ in 0..12 {
                 let x = r.range(-SNAP_X, SNAP_X);
                 let y = -r.range(SNAP_Y[0], SNAP_Y[1]);
@@ -498,55 +487,60 @@ impl Sim for Pillar {
                 let life = r.range(SNAP_LIFE[0], SNAP_LIFE[1]);
                 let col = if r.chance(0.5) { WHITE } else { c[6] };
                 let size = r.range(SNAP_SIZE[0], SNAP_SIZE[1]);
-                self.ps.spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
+                self.pa.spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
             }
         }
-        if !self.glinted && t >= LIFT {
-            self.glinted = true;
-            self.lights.add(0.0, SUN, 40.0, WHITE, 0.6, 0.2);
-        }
         self.ps.update(dt);
+        self.pf.update(dt);
+        self.pa.update(dt);
         self.feathers.update(dt);
-        self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         p.on(Layer::Base);
-        self.fan(p);
+        p.glowing(self.ag, |p| self.fan(p));
         p.on(Layer::Back);
-        self.sigil(p, true);
+        p.glowing(self.fg, |p| self.sigil(p, true));
         p.on(Layer::Base);
-        self.feathers.draw(p, &self.wing, Some(Pass::Back));
-        self.ps.draw(p, Some(Pass::Back));
+        p.glowing(self.fg, |p| self.feathers.draw(p, &self.wing, Some(Pass::Back)));
+        p.glowing(1.0, |p| {
+            self.ps.draw(p, Some(Pass::Back));
+            self.pf.draw(p, Some(Pass::Back));
+            self.pa.draw(p, Some(Pass::Back));
+        });
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         p.on(Layer::Back);
-        self.sigil(p, false);
+        p.glowing(self.fg, |p| self.sigil(p, false));
         let (c, t) = (&self.c, self.t);
         // dust motes drifting down, lit only where a shaft catches them
         p.on(Layer::Front);
-        for m in &self.motes {
-            let y = TOP + ((((m.y * DMAX + t * m.v) % DMAX) + DMAX) % DMAX);
-            let x = m.x + js::sin(t * m.f + m.ph) * m.amp;
-            let i = self.light_at(x, y);
-            if i < 0.2 {
-                continue;
+        p.glowing(self.ag, |p| {
+            for m in &self.motes {
+                let y = TOP + ((((m.y * DMAX + t * m.v) % DMAX) + DMAX) % DMAX);
+                let x = m.x + js::sin(t * m.f + m.ph) * m.amp;
+                let i = self.light_at(x, y);
+                if i < 0.2 {
+                    continue;
+                }
+                p.dot(x, y, if i > 0.7 { WHITE } else { c[6] }, js::min(1.0, i * 1.3));
             }
-            p.dot(x, y, if i > 0.7 { WHITE } else { c[6] }, js::min(1.0, i * 1.3));
-            p.light(x, y, c[5], 0.4 * js::min(1.0, i));
-        }
+        });
         p.on(Layer::Base);
         self.sun(p);
         if t > HIT - 0.02 && t < HIT + 0.25 {
-            sparkle(p, 0.0, PY - 2.0, MARK_ARM[0] * (1.0 - (t - HIT) / 0.25), WHITE, c[5], 0.7);
+            p.glowing(self.fg, |p| sparkle(p, 0.0, PY - 2.0, MARK_ARM[0] * (1.0 - (t - HIT) / 0.25), WHITE, c[5], 0.0));
         }
         if t > SHUT && t < SHUT + 0.2 {
-            sparkle(p, 0.0, PY - 2.0, MARK_ARM[1] * (1.0 - (t - SHUT) / 0.2), WHITE, c[5], 0.5);
+            p.glowing(self.fg, |p| sparkle(p, 0.0, PY - 2.0, MARK_ARM[1] * (1.0 - (t - SHUT) / 0.2), WHITE, c[5], 0.0));
         }
-        self.feathers.draw(p, &self.wing, Some(Pass::Front));
-        self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
+        p.glowing(self.fg, |p| self.feathers.draw(p, &self.wing, Some(Pass::Front)));
+        p.glowing(1.0, |p| {
+            self.ps.draw(p, Some(Pass::Front));
+            self.pf.draw(p, Some(Pass::Front));
+            self.pa.draw(p, Some(Pass::Front));
+        });
     }
 }

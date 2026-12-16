@@ -94,35 +94,6 @@ pub fn ring_fast(p: &mut Painter, x: f64, y: f64, r: f64, w: f64, c: impl ColorA
     });
 }
 
-/// Light hugging a circle of radius R at (x, y), falling off over w either side, only where keep(x, y).
-/// JS default keep = null.
-pub fn ring_light(p: &mut Painter, x: f64, y: f64, big_r: f64, w: f64, c: u32, k: f64, keep: Option<&dyn Fn(f64, f64) -> bool>) {
-    if w < 1.0 || k <= 0.004 {
-        return;
-    }
-    annulus(x, y, js::max(0.0, big_r - w), big_r + w, |cx, cy, d| {
-        if let Some(keep) = keep {
-            if !keep(cx, cy) {
-                return;
-            }
-        }
-        let f = 1.0 - (d - big_r).abs() / w;
-        p.light(cx, cy, c, f * f * k);
-    });
-}
-
-/// A ring of light hugging a black disc: k at radius r0, falling to nothing at r1, and none inside r0.
-pub fn halo(p: &mut Painter, x: f64, y: f64, r0: f64, r1: f64, c: u32, k: f64) {
-    if r1 <= r0 || k <= 0.004 {
-        return;
-    }
-    let w = r1 - r0;
-    annulus(x, y, js::max(0.0, r0), r1, |cx, cy, d| {
-        let f = 1.0 - (d - r0) / w;
-        p.light(cx, cy, c, f * f * k);
-    });
-}
-
 /// A black star rasterized once (`blackStar(cy, L, rot, short = 0.46, q = 0.32)`).
 pub struct BlackStar {
     pub r0: f64,
@@ -187,15 +158,25 @@ impl BlackStar {
             }
         }
     }
-    pub fn draw(&self, p: &mut Painter, c: u32, rim: u32, skip: impl Fn(f64, f64) -> bool) {
+    /// the black cells
+    pub fn fill(&self, p: &mut Painter, c: u32) {
+        let n = self.n;
+        for j in 0..n {
+            for i in 0..n {
+                if self.data[j * n + i] != 0 {
+                    p.px(i as f64 - self.r0 + 0.5, self.cy + j as f64 - self.r0 + 0.5, c);
+                }
+            }
+        }
+    }
+    /// the cells touching the black ones, except where `skip`
+    pub fn rim(&self, p: &mut Painter, rim: u32, skip: impl Fn(f64, f64) -> bool) {
         let n = self.n;
         for j in 0..n {
             for i in 0..n {
                 let x = i as f64 - self.r0 + 0.5;
                 let y = self.cy + j as f64 - self.r0 + 0.5;
-                if self.data[j * n + i] != 0 {
-                    p.px(x, y, c);
-                } else if rim != 0 && !skip(x, y) && (self.at(x - 1.0, y) || self.at(x + 1.0, y) || self.at(x, y - 1.0) || self.at(x, y + 1.0)) {
+                if self.data[j * n + i] == 0 && !skip(x, y) && (self.at(x - 1.0, y) || self.at(x + 1.0, y) || self.at(x, y - 1.0) || self.at(x, y + 1.0)) {
                     p.px(x, y, rim);
                 }
             }
@@ -424,9 +405,6 @@ impl Puffs {
                     if idx <= 3.0 && r > 1.8 {
                         p.circle(x - r * 0.28, y - r * 0.34, r * 0.36, f[js::max(0.0, idx - 1.0) as usize], 1.0);
                     }
-                    if idx < 6.0 {
-                        p.glow(x, y, r * 2.4 + 2.0, c, 0.2 * k);
-                    }
                 }
                 continue;
             }
@@ -507,9 +485,6 @@ pub fn shard(p: &mut Painter, b: &Bit, c: &[u32], lx: f64, ly: f64, lk: f64) {
             c[2]
         }
     });
-    if lk > 0.04 {
-        p.glow(b.x, b.y, 3.0 + l * 0.6, c[5], 0.2 * lk * fa);
-    }
 }
 
 /// One ink drop.
@@ -633,24 +608,24 @@ pub const SOOT_PUSH: (f64, f64, f64, f64) = (18.0, 8.0, 1.6, 1.3);
 const SOOT_GROW: f64 = 1.55;
 
 /// Where puffs of `kind` and `size` that start as `f` fly, with what they draw: a flame's disc and the tongue on it
-/// (0.9 radius up, 0.42 wide) and its glow, soot's discs.
+/// (0.9 radius up, 0.42 wide), soot's discs.
 pub fn puff_reach(kind: u8, f: &bounds::Fly, size: f64) -> Extent {
     let (rise, sway, kx, ky) = if kind == PK::FLAME { FLAME_PUSH } else { SOOT_PUSH };
     let at = bounds::drift(f, [-sway, sway], [-rise; 2], kx, ky);
     if kind == PK::FLAME {
-        at.grow(size * 1.32 + 0.5).union(lit(at, size * 2.4 + 2.0, 0.2))
+        at.grow(size * 1.32 + 0.5)
     } else {
         at.grow(size * SOOT_GROW * 1.06 + 0.5)
     }
 }
 
 /// Vapour (`P::VAPOUR`) of `size`: it drifts as dust does (drag 4, a rise of 5), drawn as a disc to 1.5 size with a
-/// glow to 1.8 times that when the system has a haze.
-pub fn vapour(f: &bounds::Fly, size: f64, haze: bool) -> Extent {
+/// glow to 1.8 times that when the system has a haze, at `haze` times its strength (0 for none).
+pub fn vapour(f: &bounds::Fly, size: f64, haze: f64) -> Extent {
     let at = bounds::drift(f, [0.0; 2], [-5.0; 2], 4.0, 4.0);
     let r = size * 1.5;
-    if haze {
-        at.grow(r + 0.5).union(lit(at, r * 1.8, 0.16))
+    if haze > 0.0 {
+        at.grow(r + 0.5).union(lit(at, r * 1.8, 0.16 * haze))
     } else {
         at.grow(r + 0.5)
     }

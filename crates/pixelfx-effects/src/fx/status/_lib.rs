@@ -11,7 +11,7 @@
 
 use pixelfx::core::js;
 use pixelfx::core::*;
-use pixelfx::core::bounds::{box_reach, glow_reach, reach, rect};
+use pixelfx::core::bounds::{box_reach, reach, rect};
 
 /// The character's shape in mask space (0, 0 = its top-left): `on(x, y)`, `body` ([x, y] of every pixel), `up`
 /// (pixels with nothing above them), `side` ([x, y, dir] of pixels open to the left (-1) or right (1)),
@@ -249,9 +249,6 @@ pub fn flame(p: &mut Painter, x: f64, y: f64, size: f64, u: f64, f: &[u32], heat
     if idx <= 3.0 && r > 1.8 {
         p.circle(x - r * 0.28, y - r * 0.34, r * 0.36, f[js::max(0.0, idx - 1.0) as usize], 1.0);
     }
-    if idx < 6.0 {
-        p.glow(x, y, r * 2.4 + 2.0, c, 0.18 * k);
-    }
 }
 
 fn ramp_at(r: &[u32], t: f64) -> u32 {
@@ -285,17 +282,13 @@ pub fn smoke(p: &mut Painter, x: f64, y: f64, size: f64, u: f64, col: u32, k: f6
     }
 }
 
-/// An ember's glow: radius and strength (times its fade and `k`).
-pub const EMBER_GLOW: (f64, f64) = (3.0, 0.32);
-
-/// The cells an ember drawn with `k` covers.
-pub fn ember_reach(x: f64, y: f64, k: f64) -> Extent {
-    glow_reach(x, y, EMBER_GLOW.0, EMBER_GLOW.1 * k).union(reach(x, y, 1.0))
+/// The cells an ember covers.
+pub fn ember_reach(x: f64, y: f64) -> Extent {
+    reach(x, y, 1.0)
 }
 
-/// An ember at age u. E is [hot, warm, cool]. (JS default k = 1.)
-#[allow(clippy::too_many_arguments)]
-pub fn ember(p: &mut Painter, x: f64, y: f64, u: f64, e: &[u32], ph: f64, k: f64) {
+/// An ember at age u. E is [hot, warm, cool].
+pub fn ember(p: &mut Painter, x: f64, y: f64, u: f64, e: &[u32], ph: f64) {
     let left = 1.0 - u;
     if left < 0.22 && js::sin(ph * 40.0) < 0.0 {
         return;
@@ -312,7 +305,6 @@ pub fn ember(p: &mut Painter, x: f64, y: f64, u: f64, e: &[u32], ph: f64, k: f64
         e[2]
     };
     p.px(x, y, c);
-    p.glow(x, y, EMBER_GLOW.0, c, EMBER_GLOW.1 * left * k);
 }
 
 /// A flat, translucent bank of haze centred on (x, y), rx by ry.
@@ -407,13 +399,13 @@ pub fn icon(p: &mut Painter, x: f64, y: f64, ext: f64, inside: impl Fn(f64, f64)
     }
 }
 
-/// The cells a `sparkle` of `arm` and glow strength `k` covers: its arms, and the glow of `4 + 2 arm`.
-pub fn sparkle_reach(x: f64, y: f64, arm: f64, k: f64) -> Extent {
+/// The cells a `sparkle` of `arm` covers: its arms.
+pub fn sparkle_reach(x: f64, y: f64, arm: f64) -> Extent {
     let n = js::round(arm);
     if n < 1.0 {
         return Extent::point(x, y);
     }
-    reach(x, y, n + 1.0).union(glow_reach(x, y, 4.0 + n * 2.0, k))
+    reach(x, y, n + 1.0)
 }
 
 /// inside(dx, dy) for a shape given in its own unit space by f(u, v), rotated by ang and scaled by s px.

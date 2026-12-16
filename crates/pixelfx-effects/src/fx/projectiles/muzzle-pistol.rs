@@ -27,21 +27,25 @@ pub static EFFECT: Effect = Effect {
             "smoke_wisps": 14,
             "smoke_size": 1,
             "casing": true,
-            "glow": 1,
+            "flash_glow": 1,
+            "sparks_glow": 1,
+            "casing_glow": 1,
             "seed": 3
         }"##,
-        steps: &[("flash_size", Step::Num(0.05)), ("smoke_size", Step::Num(0.1)), ("glow", Step::Num(0.1))],
+        steps: &[("flash_size", Step::Num(0.05)), ("smoke_size", Step::Num(0.1))],
         controls: &[
             Control { key: "height", label: "Muzzle height", group: "Gun", help: "How high the muzzle sits above the floor.", kind: ControlKind::Num { min: 10.0, max: 55.0, step: 1.0 } },
             Control { key: "flash_size", label: "Flash size", group: "Flash", help: "Scale of the spiky muzzle flash.", kind: ControlKind::Num { min: 0.6, max: 1.8, step: 0.05 } },
-            Control { key: "glow", label: "Glow", group: "Flash", help: "Strength of the light the shot casts.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.1 } },
+            Control::glow("flash_glow", "Flash"),
             Control { key: "sparks", label: "Sparks", group: "Sparks", help: "Sparks spat forward with the shot.", kind: ControlKind::Count { min: 0, max: 20 } },
             Control { key: "embers", label: "Embers", group: "Sparks", help: "Grains of unburnt powder that drop.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "smoke_wisps", label: "Smoke wisps", group: "Smoke", help: "Wisps in the curl of smoke hooking up and back.", kind: ControlKind::Count { min: 1, max: 18 } },
             Control { key: "smoke_size", label: "Smoke size", group: "Smoke", help: "How big each wisp swells.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.1 } },
             Control { key: "smoke", label: "Smoke colours", group: "Smoke", help: "Ramp of the smoke.", kind: ControlKind::Palette },
             Control { key: "casing", label: "Eject casing", group: "Casing", help: "Whether a brass casing flies out and bounces.", kind: ControlKind::Flag },
             Control { key: "brass", label: "Brass colours", group: "Casing", help: "Ramp of the casing.", kind: ControlKind::Palette },
+            Control::glow("casing_glow", "Casing"),
             Control { key: "palette", label: "Fire colours", group: "Colour", help: "Ramp of the flash and sparks, dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -103,19 +107,22 @@ const SHELL_BOUNCE: f64 = 0.42;
 // the pop of light fades from `exp(-POP_AT / POP_TAU)`
 const POP_AT: f64 = 0.008;
 const POP_TAU: f64 = 0.035;
-// (x, radius, strength): at the muzzle (twice), then the floor
-const GLOWS: [[f64; 3]; 3] = [[4.0, 30.0, 0.85], [2.0, 8.0, 0.5], [4.0, 16.0, 0.2]];
+// (x, radius, strength): the floor under the muzzle, lit by the flash
+const FLOOR_GLOW: [f64; 3] = [4.0, 16.0, 0.2];
 
 // the flash and its sparks, the smoke, the casing and the lights (at the pop's strongest)
 fn extent(o: &Opts) -> Extent {
     let my = -o.num("height");
-    let (size, gl) = (o.num("flash_size"), o.num("glow"));
-    let mut e = flash_reach(0.0, my, TILT, &FlashShapeOpts { size, spike: SPIKE, diag: DIAG, cross: CROSS, back: BACK, ..Default::default() });
+    let (size, fg) = (o.num("flash_size"), o.num("flash_glow"));
+    let flash = flash_reach(0.0, my, TILT, &FlashShapeOpts { size, spike: SPIKE, diag: DIAG, cross: CROSS, back: BACK, ..Default::default() });
+    let mut e = flash;
     if o.num("sparks") > 0.0 {
-        e = e.union(bounds::spark(&Fly::at(MUZZLE_X, my, SPARK_LIFE[1]).polar(SPARK_A, SPARK_V), 0.0));
+        let sparks = bounds::spark(&Fly::at(MUZZLE_X, my, SPARK_LIFE[1]).polar(SPARK_A, SPARK_V), 0.0);
+        e = e.union(sparks);
     }
     if o.num("embers") > 0.0 {
-        e = e.union(bounds::ember(&Fly::at(MUZZLE_X, my, EMBER_LIFE[1]).polar(EMBER_A, EMBER_V), 1.0));
+        let embers = bounds::ember(&Fly::at(MUZZLE_X, my, EMBER_LIFE[1]).polar(EMBER_A, EMBER_V), 1.0);
+        e = e.union(embers);
     }
     let gas = Puffs { x: [MUZZLE_X; 2], y: [my; 2], launch: corners(GAS_VX, GAS_VY), rise: [GAS_RISE; 2], drag: [GAS_DRAG; 2], curl: [0.0; 2], life: GAS_LIFE[1], a: GAS_A, r: [GAS_R0, GAS_R1[1], SmokeAdd::DEFAULT.grow] };
     e = e.union(puffs_reach(&gas));
@@ -139,13 +146,10 @@ fn extent(o: &Opts) -> Extent {
     let back = Puffs { x: [BACK_PUFF[0]; 2], y: [my + BACK_PUFF[1]; 2], launch: vec![[BACK_PUFF[2], BACK_PUFF[3]]], rise: [BACK_PUFF[6]; 2], drag: [SmokeAdd::DEFAULT.drag; 2], curl: [0.0; 2], life: BACK_PUFF[5], a: BACK_A, r: [BACK_R0, BACK_PUFF[4], SmokeAdd::DEFAULT.grow] };
     e = e.union(puffs_reach(&back));
     if o.flag("casing") {
-        e = e.union(casing_reach(SHELL_AT[0], my + SHELL_AT[1], [-SHELL_VX[1], -SHELL_VX[0]], [-SHELL_VY[1], -SHELL_VY[0]], SHELL_G, SHELL_FLOOR, SHELL_BOUNCE, DURATION));
+        let casing = casing_reach(SHELL_AT[0], my + SHELL_AT[1], [-SHELL_VX[1], -SHELL_VX[0]], [-SHELL_VY[1], -SHELL_VY[0]], SHELL_G, SHELL_FLOOR, SHELL_BOUNCE, DURATION);
+        e = e.union(casing);
     }
-    let pop = js::exp(-POP_AT / POP_TAU);
-    for (i, [x, r, k]) in GLOWS.into_iter().enumerate() {
-        e = e.union(glow_reach(x, if i < 2 { my } else { 0.0 }, r, k * pop * gl));
-    }
-    e
+    e.union(glow_reach(FLOOR_GLOW[0], 0.0, FLOOR_GLOW[1], FLOOR_GLOW[2] * js::exp(-POP_AT / POP_TAU) * fg))
 }
 
 struct Shell {
@@ -167,7 +171,8 @@ struct MuzzlePistol {
     tilt: f64,
     flash_size: f64,
     casing: bool,
-    glow: f64,
+    flash_glow: f64,
+    casing_glow: f64,
     shell: Shell,
     t: f64,
 }
@@ -177,9 +182,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let b = fit(&o.ramp("brass"), 4);
     let sm = fit(&o.ramp("smoke"), 7);
     let my = -o.num("height");
-    let (flash_size, casing, glow) = (o.num("flash_size"), o.flag("casing"), o.num("glow"));
+    let (flash_size, casing) = (o.num("flash_size"), o.flag("casing"));
     let r = Rng::new(o.num("seed"));
     let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![f[7], f[6], f[4], f[3]]), ..Default::default() });
+    ps.glow[P::SPARK as usize] = o.num("sparks_glow");
+    ps.glow[P::EMBER as usize] = o.num("sparks_glow");
     let mut smoke = Smoke::new(r.clone());
     // the flash's shape, fixed for this shot
     let shape_seed = r.int(0.0, 1e6);
@@ -239,7 +246,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     }
     smoke.add(SmokeAdd { x: BACK_PUFF[0], y: my + BACK_PUFF[1], vx: BACK_PUFF[2], vy: BACK_PUFF[3], r0: BACK_R0, r1: BACK_PUFF[4], life: BACK_PUFF[5], a: BACK_A, rise: BACK_PUFF[6], delay: 0.03, ..SmokeAdd::DEFAULT });
     let shell = Shell { vx: -r.range(SHELL_VX[0], SHELL_VX[1]), vy: -r.range(SHELL_VY[0], SHELL_VY[1]), va: r.sign() * r.range(22.0, 32.0), a0: r.range(0.0, 6.28) };
-    Box::new(MuzzlePistol { f, b, sm, my, seed: o.num("seed"), ps, smoke, shape_seed, tilt, flash_size, casing, glow, shell, t: 0.0 })
+    Box::new(MuzzlePistol { f, b, sm, my, seed: o.num("seed"), ps, smoke, shape_seed, tilt, flash_size, casing, flash_glow: o.num("flash_glow"), casing_glow: o.num("casing_glow"), shell, t: 0.0 })
 }
 
 impl Sim for MuzzlePistol {
@@ -260,7 +267,8 @@ impl Sim for MuzzlePistol {
         // the casing: out of the port, up and back, tumbling, a bounce or two, then it lies there and fades
         if t < DURATION && self.casing {
             let s = &self.shell;
-            draw_casing(p, &casing(SHELL_AT[0], my + SHELL_AT[1], s.vx, s.vy, s.va, t, SHELL_G, SHELL_FLOOR, SHELL_BOUNCE, s.a0), &self.b, js::min(1.0, (DURATION - 0.05 - t) / 0.3));
+            let k = casing(SHELL_AT[0], my + SHELL_AT[1], s.vx, s.vy, s.va, t, SHELL_G, SHELL_FLOOR, SHELL_BOUNCE, s.a0);
+            p.glowing(self.casing_glow, |p| draw_casing(p, &k, &self.b, js::min(1.0, (DURATION - 0.05 - t) / 0.3)));
         }
         // the flash: the hero frame with a white core, then one cooler, smaller frame
         if t < 2.0 * F1 {
@@ -271,13 +279,10 @@ impl Sim for MuzzlePistol {
                 FlashShapeOpts { size: self.flash_size, spike: SPIKE, diag: DIAG, cross: CROSS, back: BACK, ..Default::default() },
             );
             let c = if fr == 1.0 { [WHITE, f[7], f[6], f[3]] } else { [f[7], f[6], f[4], f[2]] };
-            flash(p, 0.0, my, self.tilt, &l, &c, fr + self.seed);
+            p.glowing(self.flash_glow, |p| flash(p, 0.0, my, self.tilt, &l, &c, fr + self.seed));
         }
         self.ps.draw(p, None);
-        // light: the pop, its warm pool, a touch on the floor below
-        let gl = self.glow;
-        p.glow(GLOWS[0][0], my, GLOWS[0][1], f[4], GLOWS[0][2] * pop * gl);
-        p.glow(GLOWS[1][0], my, GLOWS[1][1], WHITE, GLOWS[1][2] * pop * gl);
-        p.glow(GLOWS[2][0], 0.0, GLOWS[2][1], f[4], GLOWS[2][2] * pop * gl);
+        // the floor under the muzzle has no drawn source: it stays a raw light at the flash's strength
+        p.glow(FLOOR_GLOW[0], 0.0, FLOOR_GLOW[1], f[4], FLOOR_GLOW[2] * pop * self.flash_glow);
     }
 }

@@ -1,5 +1,5 @@
 use super::lib_::actor_box;
-use pixelfx::core::bounds::{box_reach, glow_reach, ray_reach, reach, sweep, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, ray_reach, reach, sweep, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -21,15 +21,19 @@ pub static EFFECT: Effect = Effect {
             "tick_len": 1,
             "burst": 8,
             "pop": 7,
+            "mark_glow": 1,
+            "sparkles_glow": 1,
             "seed": 3
         }"##,
         controls: &[
             Control { key: "height", label: "Height above head", group: "Mark", help: "How high the mark rests above the head, in pixels.", kind: ControlKind::Num { min: 35.0, max: 60.0, step: 1.0 } },
             Control { key: "wobble", label: "Wobble", group: "Mark", help: "How much the mark wobbles after it lands.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.02 } },
+            Control::glow("mark_glow", "Mark"),
             Control { key: "ticks", label: "Surprise ticks", group: "Ticks", help: "Ticks flicking out on each side.", kind: ControlKind::Count { min: 0, max: 5 } },
             Control { key: "tick_len", label: "Tick length", group: "Ticks", help: "How long the ticks are.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
             Control { key: "burst", label: "Launch stars", group: "Sparkles", help: "Stars as the mark leaves the head.", kind: ControlKind::Count { min: 0, max: 20 } },
             Control { key: "pop", label: "Pop stars", group: "Sparkles", help: "Stars as the mark pops away.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control::glow("sparkles_glow", "Sparkles"),
             Control { key: "palette", label: "Colours", group: "Colour", help: "Mark and glow ramp, dark to light.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -62,18 +66,17 @@ const POP: f64 = 1.1;
 // what reaches: the mark's shade box (left, top, right, bottom round its foot), its spring (stiffness, damping, launch
 // speed), its glow (radius, strength, extra on the pop), the sparkle and the middle of the mark above its foot; the
 // ticks' orbit (start, swell, each side's angle step, first angle, long and short beat lengths); the launch burst
-// (spread, speed, spawn) and its light, the pop's stars (speed, spawn spread) and its light
+// (spread, speed, spawn) and the pop's stars (speed, spawn spread)
 const BANG_BOX: [f64; 4] = [16.0, 34.0, 16.0, 6.0];
 const SPRING: [f64; 3] = [900.0, 14.0, -420.0];
-const MARK_GLOW: [f64; 3] = [20.0, 0.35, 0.3];
+// the glow of the mark is this much stronger on the pop
+const POP_GLOW: f64 = 0.86;
 const MARK_MID: f64 = 13.0;
 const SPARKLE: [f64; 3] = [-3.0, 22.0, 3.5];
 const TICKS: [f64; 4] = [14.0, 7.0, 0.42, 0.55];
 const TICK_LEN: [f64; 2] = [6.0, 4.5];
 const BURST: [f64; 5] = [1.3, 40.0, 90.0, 4.0, 2.0];
-const BURST_LIGHT: [f64; 3] = [4.0, 26.0, 0.6];
 const POP_STARS: [f64; 4] = [30.0, 60.0, 5.0, 9.0];
-const POP_LIGHT: [f64; 2] = [28.0, 0.5];
 
 // the actor, the mark (its box, glow and sparkle) over the height its spring takes its foot to, the ticks round the
 // head where it rests and the stars of the launch and the pop
@@ -86,8 +89,9 @@ fn extent(o: &Opts) -> Extent {
         y += vy * SIM_STEP;
         (lo, hi) = (lo.min(y), hi.max(y));
     }
-    let mark = box_reach(-BANG_BOX[0], -BANG_BOX[1], BANG_BOX[2], BANG_BOX[3]).union(glow_reach(0.0, -MARK_MID, MARK_GLOW[0], MARK_GLOW[1] + MARK_GLOW[2])).union(reach(SPARKLE[0], -SPARKLE[1], 4.0 + 2.0 * js::round(SPARKLE[2])));
-    let mut e = sweep(mark, [0.0, 0.0], [lo, hi]).union(glow_reach(0.0, HEAD - BURST_LIGHT[0], BURST_LIGHT[1], BURST_LIGHT[2])).union(glow_reach(0.0, rest - MARK_MID, POP_LIGHT[0], POP_LIGHT[1]));
+    let mark = box_reach(-BANG_BOX[0], -BANG_BOX[1], BANG_BOX[2], BANG_BOX[3]).union(reach(SPARKLE[0], -SPARKLE[1], 4.0 + 2.0 * js::round(SPARKLE[2])));
+    let mark = sweep(mark, [0.0, 0.0], [lo, hi]);
+    let mut e = mark;
     if let Some(a) = o.actor() {
         e = e.union(actor_box(a));
     }
@@ -99,10 +103,12 @@ fn extent(o: &Opts) -> Extent {
         e = e.union(ray_reach(0.0, rest - MARK_MID, [-PI / 2.0 - span, -PI / 2.0 + span], r, 0.5));
     }
     if o.num("burst") > 0.0 {
-        e = e.union(twinkle(&Fly::at(0.0, HEAD - BURST[4], 0.4).x(-BURST[3], BURST[3]).polar([-PI / 2.0 - BURST[0], -PI / 2.0 + BURST[0]], [BURST[1], BURST[2]]), 1.3));
+        let s = twinkle(&Fly::at(0.0, HEAD - BURST[4], 0.4).x(-BURST[3], BURST[3]).polar([-PI / 2.0 - BURST[0], -PI / 2.0 + BURST[0]], [BURST[1], BURST[2]]), 1.3);
+        e = e.union(s);
     }
     if o.num("pop") > 0.0 {
-        e = e.union(twinkle(&Fly::at(0.0, rest - MARK_MID, 0.35).x(-POP_STARS[2], POP_STARS[2]).y(-POP_STARS[3], POP_STARS[3]).polar([0.0, TAU], [POP_STARS[0], POP_STARS[1]]), 1.4));
+        let s = twinkle(&Fly::at(0.0, rest - MARK_MID, 0.35).x(-POP_STARS[2], POP_STARS[2]).y(-POP_STARS[3], POP_STARS[3]).polar([0.0, TAU], [POP_STARS[0], POP_STARS[1]]), 1.4);
+        e = e.union(s);
     }
     e
 }
@@ -169,7 +175,7 @@ struct Exclamation {
     c: Vec<u32>,
     r: Rng,
     ps: Particles,
-    lights: Lights,
+    mark_glow: f64,
     m: Mark,
     t: f64,
     popped: bool,
@@ -187,12 +193,13 @@ const END: f64 = DUR - 0.05;
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
+    ps.glow[P::STAR as usize] = o.num("sparkles_glow");
     Box::new(Exclamation {
         c,
         r,
         ps,
-        lights: Lights::new(),
+        mark_glow: o.num("mark_glow"),
         m: Mark { y: HEAD, vy: SPRING[2], sq: 0.0, landed: false },
         t: 0.0,
         popped: false,
@@ -225,7 +232,6 @@ impl Sim for Exclamation {
         // it leaves the head with a little burst of light
         if !self.sprung && t >= 0.04 {
             self.sprung = true;
-            self.lights.add(0.0, HEAD - BURST_LIGHT[0], BURST_LIGHT[1], c[5], BURST_LIGHT[2], 0.25);
             for i in 0..self.burst {
                 let an = -PI / 2.0 + r.range(-BURST[0], BURST[0]);
                 let sp = r.range(BURST[1], BURST[2]);
@@ -237,7 +243,6 @@ impl Sim for Exclamation {
         }
         if !self.popped && t >= POP + 0.05 {
             self.popped = true;
-            self.lights.add(0.0, self.rest - MARK_MID, POP_LIGHT[0], c[5], POP_LIGHT[1], 0.2);
             for i in 0..self.pop {
                 let an = (i as f64 / self.pop as f64) * TAU + r.range(-0.2, 0.2);
                 let sp = r.range(POP_STARS[0], POP_STARS[1]);
@@ -247,7 +252,6 @@ impl Sim for Exclamation {
             }
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -291,15 +295,15 @@ impl Sim for Exclamation {
             }
             let wob = self.wobble * js::exp(-k * 4.0) * js::sin(k * 26.0);
             let white = k < 0.06 || pu > 0.0;
-            if sx > 0.1 {
-                bang(p, c, 0.0, m.y, sx, sy, wob, white);
-            }
-            p.glow(0.0, m.y - MARK_MID, MARK_GLOW[0], c[5], MARK_GLOW[1] + (if white { MARK_GLOW[2] } else { 0.0 }));
-            if k > 0.6 && k < 0.85 {
-                sparkle(p, SPARKLE[0], m.y - SPARKLE[1], SPARKLE[2] * js::sin(((k - 0.6) / 0.25) * PI), c[7], c[6], 0.4);
-            }
+            p.glowing(self.mark_glow * (1.0 + if white { POP_GLOW } else { 0.0 }), |p| {
+                if sx > 0.1 {
+                    bang(p, c, 0.0, m.y, sx, sy, wob, white);
+                }
+                if k > 0.6 && k < 0.85 {
+                    sparkle(p, SPARKLE[0], m.y - SPARKLE[1], SPARKLE[2] * js::sin(((k - 0.6) / 0.25) * PI), c[7], c[6], 0.0);
+                }
+            });
         }
         self.ps.draw(p, None);
-        self.lights.draw(p);
     }
 }

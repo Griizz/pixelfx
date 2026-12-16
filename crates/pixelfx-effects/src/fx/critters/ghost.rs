@@ -1,5 +1,5 @@
 use super::lib_::{shadow, shift, Cells, Grid};
-use pixelfx::core::bounds::{reach, rect, sweep};
+use pixelfx::core::bounds::{rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -13,13 +13,14 @@ pub static EFFECT: Effect = Effect {
         loop_: true,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#10142a", "#232c52", "#3e4f86", "#6b84bb", "#a3b8e2", "#d8e4ff", "#ffffff"], "hover": 14, "drift": 4, "bob": 3, "motes": 12, "glow": 1, "seed": 1 }"##,
+        options: r##"{ "palette": ["#10142a", "#232c52", "#3e4f86", "#6b84bb", "#a3b8e2", "#d8e4ff", "#ffffff"], "hover": 14, "drift": 4, "bob": 3, "motes": 12, "body_glow": 1, "motes_glow": 1, "seed": 1 }"##,
         controls: &[
             Control { key: "hover", label: "Hover height", group: "Body", help: "How high the ghost floats above the floor.", kind: ControlKind::Num { min: 4.0, max: 36.0, step: 1.0 } },
             Control { key: "drift", label: "Drift", group: "Body", help: "How far it drifts side to side.", kind: ControlKind::Num { min: 0.0, max: 12.0, step: 0.5 } },
             Control { key: "bob", label: "Bobbing", group: "Body", help: "How far it bobs up and down.", kind: ControlKind::Num { min: 0.0, max: 8.0, step: 0.5 } },
+            Control::glow("body_glow", "Body"),
             Control { key: "motes", label: "Hem motes", group: "Motes", help: "Motes trickling off the hem.", kind: ControlKind::Count { min: 1, max: 30 } },
-            Control { key: "glow", label: "Glow strength", group: "Motes", help: "Strength of the cold glow round it.", kind: ControlKind::Num { min: 0.1, max: 2.5, step: 0.1 } },
+            Control::glow("motes_glow", "Motes"),
             Control { key: "palette", label: "Sheet palette", group: "Colour", help: "Sheet colours, dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -32,32 +33,31 @@ pub static EFFECT: Effect = Effect {
 const D: f64 = 2.4;
 const R: f64 = 10.5;
 const CELLS: Cells = Cells::new(-20.0, -40.0, 40, 46);
-// the cold glow round it (radius, and where up the sheet its centre sits); the glows on the floor span FLOOR_SPAN
-const COLD: [f64; 2] = [54.0, 0.55];
+// the tag of the dark face, which doesn't shine; the glows on the floor span FLOOR_SPAN
+const FACE: f64 = 1.0;
 const FLOOR_SPAN: f64 = 24.0;
 const FLOOR_GLOW: f64 = 16.0;
-// the motes: x spread and sway, their sink a second (a range) less a pull of MOTE_PULL a second squared, life, glow
+// the motes: x spread and sway, their sink a second (a range) less a pull of MOTE_PULL a second squared, life
 const MOTE_X: f64 = 10.0;
 const MOTE_SWAY: f64 = 2.4;
 const MOTE_SINK: [f64; 2] = [5.0, 11.0];
 const MOTE_PULL: f64 = 3.0;
 const MOTE_LIFE: [f64; 2] = [1.0, 1.7];
-const MOTE_GLOW: f64 = 7.0;
 
-// the sheet, the cold glow and the glows on the floor where the drift and bob take them; the motes that trickle off
-// the hem from anywhere on that path
+// the sheet and its cold light and the glows on the floor where the drift and bob take them; the motes that trickle off
+// the hem from anywhere on that path, and theirs
 fn extent(o: &Opts) -> Extent {
     let (hover, drift, bob) = (o.num("hover"), o.num("drift"), o.num("bob"));
     let (px, py) = ([-drift, drift], [-hover - bob, -hover + bob]);
     let near = sweep(CELLS.extent(), [js::round(px[0]), js::round(px[1])], [js::round(py[0]), js::round(py[1])]);
-    let cold = sweep(reach(0.0, -TOP * COLD[1], COLD[0]), px, py);
+    let cold = near;
     let floor = rect([-FLOOR_SPAN - drift, FLOOR_SPAN + drift], [-1.0, -1.0]).grow(FLOOR_GLOW + 0.5);
     // how far a mote has sunk after `a` seconds, and the most it ever has over its life
     let sunk = |sink: f64, a: f64| sink * a - MOTE_PULL * a * a;
     let life = MOTE_LIFE[1];
     let peak = |sink: f64| sunk(sink, js::min(sink / (2.0 * MOTE_PULL), life));
     let (lo, hi) = (js::min(0.0, sunk(MOTE_SINK[0], life)), peak(MOTE_SINK[1]));
-    let motes = rect([px[0] - MOTE_X - MOTE_SWAY, px[1] + MOTE_X + MOTE_SWAY], [py[0] + 1.5 + lo, py[1] + 1.5 + hi]).grow(MOTE_GLOW + 0.5);
+    let motes = rect([px[0] - MOTE_X - MOTE_SWAY, px[1] + MOTE_X + MOTE_SWAY], [py[0] + 1.5 + lo, py[1] + 1.5 + hi]).grow(1.5);
     near.union(cold).union(floor).union(motes)
 }
 
@@ -187,7 +187,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let hover = o.num("hover");
     let t = shift(time, D, seed);
     let c = fit(&o.ramp("palette"), 7);
-    let (drift, bob, gl) = (o.num("drift"), o.num("bob"), o.num("glow"));
+    let (drift, bob, gl) = (o.num("drift"), o.num("bob"), o.num("motes_glow"));
     let s = at(t, hover, drift, bob);
     let lag_x = at(t - 0.3, hover, drift, bob).x - s.x;
     let mut g = CELLS.grid();
@@ -210,26 +210,26 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     for sd in [-1.0, 1.0] {
         let ex = sd * 4.0 - (if sd > 0.0 { 1.0 } else { 0.0 }) + look;
         if blink {
-            g.set(ex, ey + 2.0, c[1], 1.0, 0.0);
-            g.set(ex + 1.0, ey + 2.0, c[1], 1.0, 0.0);
+            g.set(ex, ey + 2.0, c[1], 1.0, FACE);
+            g.set(ex + 1.0, ey + 2.0, c[1], 1.0, FACE);
         } else {
             for k in 0..4 {
                 let k = k as f64;
-                g.set(ex, ey + k, c[0], 1.0, 0.0);
-                g.set(ex + 1.0, ey + k, c[0], 1.0, 0.0);
+                g.set(ex, ey + k, c[0], 1.0, FACE);
+                g.set(ex + 1.0, ey + k, c[0], 1.0, FACE);
             }
-            g.set(ex + (if look < 0.0 { 0.0 } else { 1.0 }), ey, c[2], 1.0, 0.0);
+            g.set(ex + (if look < 0.0 { 0.0 } else { 1.0 }), ey, c[2], 1.0, FACE);
         }
     }
     let my = ey + 6.0;
-    g.set(look - 1.0, my, c[1], 1.0, 0.0);
-    g.set(look, my, c[1], 1.0, 0.0);
+    g.set(look - 1.0, my, c[1], 1.0, FACE);
+    g.set(look, my, c[1], 1.0, FACE);
     if mo > 0.4 {
-        g.set(look - 1.0, my + 1.0, c[0], 1.0, 0.0);
-        g.set(look, my + 1.0, c[0], 1.0, 0.0);
+        g.set(look - 1.0, my + 1.0, c[0], 1.0, FACE);
+        g.set(look, my + 1.0, c[0], 1.0, FACE);
     }
     g.outline(|_: f64, _: f64, _: f64, ny: f64| if ny > 0.0 { c[2] } else { c[1] }, 0.95);
-    g.draw(p, 1.0, s.x, s.y);
+    g.draw_lit(p, 1.0, s.x, s.y, o.num("body_glow"), |tag| tag != FACE as u8);
     p.on(Layer::Front);
     // motes trickle off the hem and fade as they sink and drift
     cycle(t, D, o.num("motes") as usize, seed * 3.0 + 1.0, |r: &Rng| r.range(MOTE_LIFE[0], MOTE_LIFE[1]), |age, l, r, i| {
@@ -242,15 +242,14 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         let y = y0 + r.range(MOTE_SINK[0], MOTE_SINK[1]) * age - MOTE_PULL * age * age;
         let a = js::min(1.0, k * 6.0) * js::min(1.0, (1.0 - k) * 2.2);
         let tw = 0.6 + 0.4 * js::sin(age * 8.0 + fi * 1.7);
-        p.dot(x, y, if tw > 0.8 { c[6] } else { c[5] }, a);
-        if r.chance(0.3) {
-            p.dot(x, y - 1.0, c[4], a * 0.7);
-        }
-        p.glow(x, y, MOTE_GLOW, c[4], 0.42 * gl * a * tw);
+        let tail = r.chance(0.3);
+        p.glowing(gl * tw, |p| {
+            p.dot(x, y, if tw > 0.8 { c[6] } else { c[5] }, a);
+            if tail {
+                p.dot(x, y - 1.0, c[4], a * 0.7);
+            }
+        });
     });
-    // a cold glow round it
-    p.glow(s.x, s.y - top * COLD[1], COLD[0], c[3], 0.3 * gl);
-    p.glow(s.x - 3.0, s.y - top * 0.72, 14.0, c[5], 0.12 * gl);
 }
 
 pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
@@ -262,7 +261,7 @@ pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {
     shadow(p, s.x, 0.0, 11.0 - 3.0 * hgt, 1.6, c[0], 0.55 - 0.2 * hgt);
     let mut x = -FLOOR_SPAN;
     while x <= FLOOR_SPAN {
-        p.glow(s.x + x, -1.0, FLOOR_GLOW, c[4], 0.14 * o.num("glow") * (1.0 - f64::abs(x) / 34.0) * (1.0 - 0.4 * hgt));
+        p.glow(s.x + x, -1.0, FLOOR_GLOW, c[4], 0.14 * o.num("body_glow") * (1.0 - f64::abs(x) / 34.0) * (1.0 - 0.4 * hgt));
         x += 6.0;
     }
 }

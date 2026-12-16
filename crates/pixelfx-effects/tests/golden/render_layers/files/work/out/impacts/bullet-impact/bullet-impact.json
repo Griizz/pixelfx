@@ -984,17 +984,20 @@
     {
      "name": "back",
      "image": "bullet-impact.back.png",
-     "blend": "normal"
+     "blend": "normal",
+     "emit": "bullet-impact.back.emit.png"
     },
     {
      "name": "base",
      "image": "bullet-impact.base.png",
-     "blend": "normal"
+     "blend": "normal",
+     "emit": "bullet-impact.base.emit.png"
     },
     {
      "name": "front",
      "image": "bullet-impact.front.png",
-     "blend": "normal"
+     "blend": "normal",
+     "emit": "bullet-impact.front.emit.png"
     },
     {
      "name": "light",

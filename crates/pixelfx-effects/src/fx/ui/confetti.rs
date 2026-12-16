@@ -1,7 +1,7 @@
 // The flutter (a swing that slows at its ends, a tilt that follows it, a paper flip that shows the back) adapts
 // Sprite Fusion's open-source falling leaves (https://www.spritefusion.com/pixel-art-vfx/falling-leaves),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-use pixelfx::core::bounds::{box_reach, glow_reach, reach, rect, smoke, spark, Fly};
+use pixelfx::core::bounds::{box_reach, reach, rect, smoke, spark, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -24,10 +24,13 @@ pub static EFFECT: Effect = Effect {
             "flutter": 1,
             "smoke": 6,
             "sparks": 12,
+            "paper_glow": 1,
+            "bang_glow": 1,
             "seed": 11
         }"##,
         controls: &[
             Control { key: "paper", label: "Paper bits", group: "Paper", help: "Bits of paper from each popper.", kind: ControlKind::Count { min: 1, max: 100 } },
+            Control::glow("paper_glow", "Paper"),
             Control { key: "streamers", label: "Streamers", group: "Streamers", help: "Curly streamers from each popper.", kind: ControlKind::Count { min: 0, max: 8 } },
             Control { key: "force", label: "Burst force", group: "Burst", help: "How hard the poppers throw things.", kind: ControlKind::Num { min: 0.5, max: 1.2, step: 0.05 } },
             Control { key: "spread", label: "Burst spread", group: "Burst", help: "How wide the paper fans out of the cone, in radians.", kind: ControlKind::Num { min: 0.1, max: 0.8, step: 0.02 } },
@@ -35,6 +38,7 @@ pub static EFFECT: Effect = Effect {
             Control { key: "flutter", label: "Flutter width", group: "Fall", help: "How far they swing from side to side while falling.", kind: ControlKind::Num { min: 0.3, max: 1.5, step: 0.05 } },
             Control { key: "smoke", label: "Popper smoke", group: "Bang", help: "Puffs of smoke from each bang.", kind: ControlKind::Count { min: 0, max: 12 } },
             Control { key: "sparks", label: "Popper sparks", group: "Bang", help: "Sparks from each bang.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control::glow("bang_glow", "Bang"),
             Control { key: "palette", label: "Confetti colours", group: "Colour", help: "Colours of paper and streamers.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -50,7 +54,6 @@ const DUR: f64 = 3.4;
 // sideways drift dies
 const CONE: [f64; 4] = [11.0, 0.8, 0.32, 0.6];
 const KICK: f64 = 3.0;
-const LIGHTS: [[f64; 2]; 2] = [[34.0, 0.6], [50.0, 0.4]];
 const BANG_SPARKLE: [f64; 2] = [13.0, 7.0];
 const SMOKE: [f64; 4] = [60.0, 10.0, 1.0, 4.0];
 const SPARKS: [f64; 4] = [0.5, 260.0, 0.25, 120.0];
@@ -58,7 +61,6 @@ const BIT_SPEED: [f64; 2] = [200.0, 380.0];
 const BIT_AIR: [f64; 3] = [3.4, 140.0, 40.0];
 const BIT_CARD: [f64; 2] = [3.0, 4.6];
 const BIT_AMP: f64 = 12.0;
-const BIT_GLOW: [f64; 2] = [5.0, 0.35];
 const RIB_SPREAD: f64 = 0.25;
 const RIB_SPEED: [f64; 2] = [220.0, 330.0];
 const RIB_AIR: [f64; 3] = [3.0, 120.0, 35.0];
@@ -169,7 +171,8 @@ struct Confetti {
     c: Vec<u32>,
     r: Rng,
     ps: Particles,
-    lights: Lights,
+    paper_glow: f64,
+    bang_glow: f64,
     bits: Vec<Paper>,
     ribbons: Vec<Ribbon>,
     fired: [bool; 2],
@@ -213,7 +216,7 @@ fn thrown(from: [f64; 2], a: [f64; 2], v: [f64; 2], air: [f64; 3], amp: f64) -> 
 // lights and the flash
 fn extent(o: &Opts) -> Extent {
     let (force, spread, flutter) = (o.num("force"), o.num("spread"), o.num("flutter"));
-    let card = reach(0.0, 0.0, js::hypot(BIT_CARD[0] / 2.0 + 0.2, BIT_CARD[1] / 2.0) + 1.0).union(glow_reach(0.0, 0.0, BIT_GLOW[0], BIT_GLOW[1]));
+    let card = reach(0.0, 0.0, js::hypot(BIT_CARD[0] / 2.0 + 0.2, BIT_CARD[1] / 2.0) + 1.0);
     // the tail trails the head along its path and hangs from it: inside the head's box, bar the curl and the 2nd line
     let tail = reach(0.0, 0.0, WOBBLE + 2.0);
     let mut e = Extent::ZERO;
@@ -230,8 +233,8 @@ fn extent(o: &Opts) -> Extent {
             e = e.union(box_reach(x0, y0, x1, y1));
         }
         let (mx, my) = (pp.x + ca * CONE[0], pp.y + sa * CONE[0]);
-        e = e.union(glow_reach(mx, my, LIGHTS[0][0], LIGHTS[0][1])).union(glow_reach(mx, my, LIGHTS[1][0], LIGHTS[1][1]));
-        e = e.union(glow_reach(pp.x + ca * BANG_SPARKLE[0], pp.y + sa * BANG_SPARKLE[0], 4.0 + 2.0 * BANG_SPARKLE[1], 0.7));
+        let flash = reach(pp.x + ca * BANG_SPARKLE[0], pp.y + sa * BANG_SPARKLE[0], BANG_SPARKLE[1] + 1.0);
+        e = e.union(flash);
         if o.num("smoke") > 0.0 {
             let (vx, vy) = ([ca * 20.0, ca * SMOKE[0]], [sa * 20.0, sa * SMOKE[0]]);
             let f = Fly::over([mx; 2], [my; 2], [vx[0].min(vx[1]) - SMOKE[1], vx[0].max(vx[1]) + SMOKE[1]], [vy[0].min(vy[1]), vy[0].max(vy[1])], SMOKE[2]);
@@ -239,11 +242,13 @@ fn extent(o: &Opts) -> Extent {
         }
         if o.num("sparks") > 0.0 {
             let f = Fly::at(mx, my, SPARKS[2]).polar([pp.a - SPARKS[0], pp.a + SPARKS[0]], [SPARKS[3], SPARKS[1]]);
-            e = e.union(spark(&f, 0.0));
+            let sparks = spark(&f, 0.0);
+            e = e.union(sparks);
         }
         let from = [mx, my];
         if o.num("paper") > 0.0 {
-            e = e.union(thrown(from, [pp.a - spread, pp.a + spread], [BIT_SPEED[0] * force, BIT_SPEED[1] * force], BIT_AIR, BIT_AMP * flutter).plus(card));
+            let paper = thrown(from, [pp.a - spread, pp.a + spread], [BIT_SPEED[0] * force, BIT_SPEED[1] * force], BIT_AIR, BIT_AMP * flutter).plus(card);
+            e = e.union(paper);
         }
         if o.num("streamers") > 0.0 {
             e = e.union(thrown(from, [pp.a - RIB_SPREAD, pp.a + RIB_SPREAD], [RIB_SPEED[0] * force, RIB_SPEED[1] * force], RIB_AIR, RIB_AMP * flutter).plus(tail));
@@ -263,12 +268,13 @@ fn kick(t: f64, pp: &Popper) -> f64 {
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 7);
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts {
+    let mut ps = Particles::new(ParticlesOpts {
         rng: Some(r.clone()),
         ground: Some(Box::new(|_| 0.0)),
         sparks: Some(vec![hex("#ffffff"), hex("#fff3a6"), hex("#ffc23d"), hex("#ff8a2a")]),
         ..Default::default()
     });
+    ps.glow[P::SPARK as usize] = o.num("bang_glow");
     let k = Knobs {
         paper: o.num("paper") as usize,
         streamers: o.num("streamers") as usize,
@@ -279,7 +285,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         fall: o.num("fall"),
         flutter: o.num("flutter"),
     };
-    Box::new(Confetti { c, r, ps, lights: Lights::new(), bits: Vec::new(), ribbons: Vec::new(), fired: [false, false], t: 0.0, k })
+    Box::new(Confetti { c, r, ps, paper_glow: o.num("paper_glow"), bang_glow: o.num("bang_glow"), bits: Vec::new(), ribbons: Vec::new(), fired: [false, false], t: 0.0, k })
 }
 
 impl Confetti {
@@ -288,8 +294,6 @@ impl Confetti {
         let (c, r) = (&self.c, &self.r);
         let mx = pp.x + js::cos(pp.a) * CONE[0];
         let my = pp.y + js::sin(pp.a) * CONE[0];
-        self.lights.add(mx, my, LIGHTS[0][0], WHITE, LIGHTS[0][1], 0.12);
-        self.lights.add(mx, my, LIGHTS[1][0], c[2], LIGHTS[1][1], 0.4);
         for _ in 0..k.smoke {
             let vx = js::cos(pp.a) * r.range(20.0, SMOKE[0]) + r.range(-SMOKE[1], SMOKE[1]);
             let vy = js::sin(pp.a) * r.range(20.0, SMOKE[0]);
@@ -427,7 +431,6 @@ impl Sim for Confetti {
             }
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
 
     fn has_draw_back(&self) -> bool {
@@ -446,7 +449,7 @@ impl Sim for Confetti {
             popper(p, pp.x, pp.y, pp.a, k, c, 1.0 - seg(t, 2.5, 2.9));
             let ft = t - pp.t;
             if ft > 0.0 && ft < 0.12 {
-                sparkle(p, pp.x + js::cos(pp.a) * BANG_SPARKLE[0], pp.y + js::sin(pp.a) * BANG_SPARKLE[0], BANG_SPARKLE[1] * (1.0 - ft / 0.12), WHITE, c[2], 0.7);
+                p.glowing(self.bang_glow, |p| sparkle(p, pp.x + js::cos(pp.a) * BANG_SPARKLE[0], pp.y + js::sin(pp.a) * BANG_SPARKLE[0], BANG_SPARKLE[1] * (1.0 - ft / 0.12), WHITE, c[2], 0.0));
             }
         }
         // streamers: a two-tone ribbon that curls along its length
@@ -484,7 +487,9 @@ impl Sim for Confetti {
             }
             p.on(Layer::Base);
             let (bx, by, bh) = (b.x, b.y, b.h);
-            p.shade(bx - 4.0, by - 4.0, bx + 4.0, by + 4.0, |x, y, out| {
+            // it catches the light as it turns face-on
+            let lit = if fw.abs() > 0.97 { self.paper_glow * fade } else { 0.0 };
+            p.glowing(lit, |p| p.shade(bx - 4.0, by - 4.0, bx + 4.0, by + 4.0, |x, y, out| {
                 let dx = x - bx;
                 let dy = y - by;
                 let u = dx * ca + dy * sa;
@@ -498,14 +503,9 @@ impl Sim for Confetti {
                 } else {
                     cc
                 }
-            });
-            // it catches the light as it turns face-on
-            if fw.abs() > 0.97 {
-                p.glow(b.x, b.y, BIT_GLOW[0], mix(b.c, WHITE, 0.5), BIT_GLOW[1] * fade);
-            }
+            }));
         }
         p.on(Layer::Base);
         self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
     }
 }

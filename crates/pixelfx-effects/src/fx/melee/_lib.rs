@@ -5,7 +5,7 @@
 
 #![allow(dead_code)]
 
-use pixelfx::core::bounds::{self, glow_radius, Fly};
+use pixelfx::core::bounds::{self, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -21,10 +21,8 @@ pub fn neg(a: Span) -> Span {
     [-a[1], -a[0]]
 }
 
-// what a slash draws beyond its crescent: the glow riding its edge (radius past the width, strength, extra strength
-// per `hot`, how far in from the outer edge as a share of the width), the dotted trace's offset from the edge, how
-// much narrower the crescent grows as it fades, and how far in from the outer edge its end point sits
-pub const SLASH_GLOW: (f64, f64, f64, f64) = (5.0, 0.22, 0.3, 0.4);
+// what a slash draws beyond its crescent: the dotted trace's offset from the edge, how much narrower the crescent
+// grows as it fades, and how far in from the outer edge its end point sits
 pub const SLASH_TRACE: f64 = 0.5;
 pub const SLASH_THIN: f64 = 0.55;
 pub const SLASH_END_IN: f64 = 0.3;
@@ -202,23 +200,6 @@ pub fn trace(p: &mut Painter, s: &Swing, r: f64, u0: f64, u1: f64, c: impl Color
     }
 }
 
-/// Glow riding a swing from u0 to u1. JS defaults: half 0, step 0.35.
-#[allow(clippy::too_many_arguments)]
-pub fn glow_along(p: &mut Painter, s: &Swing, r: f64, u0: f64, u1: f64, rad: f64, c: u32, k: impl NumArg1, half: f64, step: f64) {
-    let mut u = u0;
-    while u <= u1 {
-        let g = s.a0 + s.dir * u;
-        if side_ok(g, half) {
-            let [x, y] = on_swing(s, r, u);
-            let kk = k.at(u);
-            if kk > 0.004 {
-                p.glow(x, y, rad, c, kk);
-            }
-        }
-        u += step;
-    }
-}
-
 /// A slash crescent along swing s (Sprite Fusion's recipe). JS default half 0.
 pub fn slash(p: &mut Painter, s: &Swing, t: f64, half: f64) {
     let u = t - s.t0;
@@ -265,7 +246,6 @@ pub fn slash(p: &mut Painter, s: &Swing, t: f64, half: f64) {
             half,
             1.0,
         );
-        glow_along(p, s, s.r - w_ * SLASH_GLOW.3, tt_, uu_, SLASH_GLOW.0 + w_, rr[n - 3], |uu: f64| (SLASH_GLOW.1 + hot * SLASH_GLOW.2) * (1.0 - age) * ((uu - tt_) / (uu_ - tt_)), half, 0.3);
     }
     let th = 0.7 * (1.0 - clamp01((u - s.sweep - s.hold) / (s.trail + 0.2)));
     if tail > 0.02 && th > 0.0 {
@@ -482,11 +462,6 @@ pub fn band(s: &Swing, u: Span, r: Span) -> Extent {
     Extent::new(-x[0], -y[0], x[1], y[1])
 }
 
-/// A glow of radius `rad` and strength `k` centred anywhere on `e`.
-pub fn lit(e: Extent, rad: f64, k: f64) -> Extent {
-    e.grow(glow_radius(rad, k) + 0.5)
-}
-
 /// The x and y a box of points spans.
 pub fn xs(e: Extent) -> Span {
     [-e.l, e.r]
@@ -495,19 +470,17 @@ pub fn ys(e: Extent) -> Span {
     [-e.t, e.b]
 }
 
-/// What a slash draws over its whole life: the crescent, the glow riding its edge and the dotted trace.
+/// What a slash draws over its whole life: the crescent and the dotted trace.
 pub fn slash_reach(s: &Swing) -> Extent {
-    slash_over(s, s.r, s.w)
+    slash_over(s, s.r)
 }
 
-/// `slash_reach` of any slash whose radius lies in `[r_lo, s.r]` and width in `[w_lo, s.w]`.
-pub fn slash_over(s: &Swing, r_lo: f64, w_lo: f64) -> Extent {
+/// `slash_reach` of any slash whose radius lies in `[r_lo, s.r]`.
+pub fn slash_over(s: &Swing, r_lo: f64) -> Extent {
     let span = [0.0, s.span];
     let crescent = band(s, span, [r_lo - s.w, s.r]).grow(0.5);
-    let (inner, outer) = (r_lo - s.w * SLASH_GLOW.3, s.r - w_lo * (1.0 - SLASH_THIN) * SLASH_GLOW.3);
-    let glow = lit(band(s, span, [inner, outer]), SLASH_GLOW.0 + s.w, SLASH_GLOW.1 + s.hot * SLASH_GLOW.2);
     let dots = band(s, span, [r_lo - SLASH_TRACE, s.r - SLASH_TRACE]).grow(1.0);
-    crescent.union(glow).union(dots)
+    crescent.union(dots)
 }
 
 /// The angles a swing travels at over `u` (along it), as one range.
@@ -524,18 +497,18 @@ pub fn heading(s: &Swing, u: Span) -> Span {
     out
 }
 
-/// A sparkle of arm `arm` (at most) and light `k` anywhere on `e`: arms of whole cells, the glow round it.
-pub fn sparkle_over(e: Extent, arm: f64, k: f64) -> Extent {
+/// A sparkle of arm `arm` (at most) anywhere on `e`: arms of whole cells.
+pub fn sparkle_over(e: Extent, arm: f64) -> Extent {
     let n = js::round(arm);
     if n < 1.0 {
         return Extent::ZERO;
     }
-    e.grow(n + 1.0).union(lit(e, 4.0 + n * 2.0, k))
+    e.grow(n + 1.0)
 }
 
 /// `sparkle_over` at the point (x, y).
-pub fn sparkle_reach(x: f64, y: f64, arm: f64, k: f64) -> Extent {
-    sparkle_over(Extent::point(x, y), arm, k)
+pub fn sparkle_reach(x: f64, y: f64, arm: f64) -> Extent {
+    sparkle_over(Extent::point(x, y), arm)
 }
 
 /// The angles of the points of a swing's band as seen from its centre (the way a shaving flies), as one range.
@@ -578,7 +551,7 @@ pub fn cracks_reach(x0: f64, reach: f64, depth: f64, drop: f64) -> Extent {
 }
 
 /// Sparks (`P::SPARK`) launched from `x` by `y` at an angle in `aim` and a speed in `v`, pushed up by `lift` (a range) and
-/// living `life`, over the floor at 0: the engine's own sim stepped, each spark's head with its glow and its line, which
+/// living `life`, over the floor at 0: the engine's own sim stepped, each spark's head and its line, which
 /// trails `min(9, 1 + 0.022 speed)` behind the heading and so shortens as drag slows it.
 pub fn spark_reach(x: Span, y: Span, aim: Span, v: Span, lift: Span, life: f64) -> Extent {
     const STEPS: usize = 24;
@@ -601,14 +574,13 @@ pub fn spark_reach(x: Span, y: Span, aim: Span, v: Span, lift: Span, life: f64) 
             }
         }
     }
-    let glow = glow_radius(3.0, 0.45) + 0.5;
     for _ in 0..(life / SIM_STEP).ceil() as usize + 1 {
         ps.update(SIM_STEP);
         for q in &ps.list {
             let h = js::hypot(q.vx, q.vy);
             let len = js::min(9.0, 1.0 + h * 0.022);
             let (ux, uy) = if h == 0.0 { (0.0, 0.0) } else { (q.vx / h, q.vy / h) };
-            see(q.x, q.y, glow);
+            see(q.x, q.y, 0.5);
             see(q.x - ux * len, q.y - uy * len, 0.5);
         }
     }

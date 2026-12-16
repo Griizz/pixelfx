@@ -14,16 +14,18 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "dark",
         // palette: GOLD
-        options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "rays": 8, "long_len": 36, "short_len": 21, "ray_width": 1, "core": 1, "corona": 0.3, "threads": 1, "twinkles": 10, "seed": 3 }"##,
+        options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "rays": 8, "long_len": 36, "short_len": 21, "ray_width": 1, "core": 1, "core_glow": 1, "threads": 1, "rays_glow": 1, "twinkles": 10, "sparkle_glow": 1, "seed": 3 }"##,
         controls: &[
             Control { key: "rays", label: "Ray pairs", group: "Rays", help: "Pairs of long and short rays round the core.", kind: ControlKind::Count { min: 3, max: 14 } },
             Control { key: "long_len", label: "Long ray length", group: "Rays", help: "How far the long rays reach.", kind: ControlKind::Num { min: 20.0, max: 50.0, step: 1.0 } },
             Control { key: "short_len", label: "Short ray length", group: "Rays", help: "How far the short rays reach.", kind: ControlKind::Num { min: 8.0, max: 35.0, step: 1.0 } },
             Control { key: "ray_width", label: "Ray width", group: "Rays", help: "How thick the rays are at the base.", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.05 } },
             Control { key: "threads", label: "Fine threads", group: "Rays", help: "Length of the fine threads between the rays (0 hides them).", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.05 } },
+            Control::glow("rays_glow", "Rays"),
             Control { key: "core", label: "Core size", group: "Core", help: "Size of the white-hot core and its corona.", kind: ControlKind::Num { min: 0.5, max: 1.2, step: 0.05 } },
-            Control { key: "corona", label: "Corona glow", group: "Core", help: "How strongly the soft glow round the sun shines.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
+            Control::glow("core_glow", "Core"),
             Control { key: "twinkles", label: "Twinkles", group: "Sparkle", help: "Twinkles that wink round the sun.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control::glow("sparkle_glow", "Sparkle"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -36,24 +38,22 @@ const D: f64 = 4.0;
 const CORE: f64 = 4.5;
 const RING: f64 = 7.5;
 const R0: f64 = 9.0;
-// the corona's glow; the fine threads (`THREAD.0` + `THREAD.1` sin) and the long and short rays' base widths; the
-// glint that winks at a long ray's tip (`TIP_ARM.0 + TIP_ARM.1` sin); the twinkles `TWINKLE_D` out
-const CORONA: f64 = 62.0;
+// the fine threads (`THREAD.0` + `THREAD.1` sin) and the long and short rays' base widths; the glint that winks at a
+// long ray's tip (`TIP_ARM.0` + `TIP_ARM.1` sin); the twinkles `TWINKLE_D` out
 const THREAD: [f64; 2] = [14.0, 6.0];
 const RAY_W: [f64; 2] = [4.0, 2.6];
 const TIP_ARM: [f64; 2] = [1.0, 3.0];
 const TWINKLE_D: [f64; 2] = [16.0, 44.0];
 const TWINKLE_ARM: [f64; 2] = [1.0, 2.4];
 
-// the corona, the rays (to the longer of the two, a glint at the long ones' tips), the threads, the core and the
-// twinkles, all round the origin; the ray lengths, width, threads and core size move them
+// the rays (to the longer of the two, a glint at the long ones' tips), the threads, the core and the twinkles, all
+// round the origin, and what throws light of them; the ray lengths, width, threads and core size move them
 fn extent(o: &Opts) -> Extent {
     let (long, short, wk, th, ck) = (o.num("long_len"), o.num("short_len"), o.num("ray_width"), o.num("threads"), o.num("core"));
     let tip = sparkle_reach(0.0, 0.0, TIP_ARM[0] + TIP_ARM[1]).r - 0.5;
     let twinkle = sparkle_reach(0.0, 0.0, TWINKLE_ARM[0] + TWINKLE_ARM[1]).r - 0.5;
-    reach(0.0, 0.0, CORONA)
-        .union(ray_reach(0.0, 0.0, [-PI, PI], R0 + js::max(long, short), js::max(RAY_W[0], RAY_W[1]) * wk / 2.0 + 0.25))
-        .union(reach(0.0, 0.0, R0 + long + tip))
+    let rays = ray_reach(0.0, 0.0, [-PI, PI], R0 + js::max(long, short), js::max(RAY_W[0], RAY_W[1]) * wk / 2.0 + 0.25).union(reach(0.0, 0.0, R0 + long + tip));
+    rays
         .union(reach(0.0, 0.0, R0 + th * (THREAD[0] + THREAD[1])))
         .union(reach(0.0, 0.0, RING * ck))
         .union(reach(0.0, 0.0, TWINKLE_D[1] + twinkle))
@@ -102,7 +102,6 @@ fn ray(p: &mut Painter, c: &[u32], a: f64, l: f64, w0: f64, k: f64) {
         out.a = if u < 0.72 { k } else { k * (1.0 - (u - 0.72) / 0.28) * 1.2 };
         0
     });
-    p.glow_line(ca * R0, sa * R0, ca * (R0 + l * 0.8), sa * (R0 + l * 0.8), 5.0, c[5], 0.16 * k);
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -111,7 +110,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let (long_len, short_len, wk, ck, th) = (o.num("long_len"), o.num("short_len"), o.num("ray_width"), o.num("core"), o.num("threads"));
     let (core, ring) = (CORE * ck, RING * ck);
     let rot = (t / D) * ((2.0 * TAU) / n);
-    p.glow(0.0, 0.0, CORONA, c[4], o.num("corona") + 0.06 * js::sin((t / D) * TAU * 2.0));
+    let (rg, cg, sg) = (o.num("rays_glow"), o.num("core_glow"), o.num("sparkle_glow"));
     // fine threads of light between the rays
     let mut i = 0.0;
     while i < n {
@@ -129,6 +128,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     // the rays, long and short by turns
     let mut i = 0.0;
+    p.glowing(rg, |p| {
     while i < n {
         let a = rot + (i * TAU) / n;
         let long = i % 2.0 == 0.0;
@@ -139,16 +139,16 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             let g = frac((t / D) * 2.0 + (a * 3.0) / TAU);
             let r = R0 + g * l;
             if g < 0.9 {
-                p.px(js::cos(a) * r, js::sin(a) * r, WHITE);
-                p.glow(js::cos(a) * r, js::sin(a) * r, 5.0, c[6], 0.45 * (1.0 - g));
+                p.glowing(1.0 - g, |p| p.px(js::cos(a) * r, js::sin(a) * r, WHITE));
             } else {
-                sparkle(p, js::cos(a) * (R0 + l), js::sin(a) * (R0 + l), TIP_ARM[0] + TIP_ARM[1] * js::sin(((g - 0.9) / 0.1) * PI), WHITE, c[6], 0.5);
+                sparkle(p, js::cos(a) * (R0 + l), js::sin(a) * (R0 + l), TIP_ARM[0] + TIP_ARM[1] * js::sin(((g - 0.9) / 0.1) * PI), WHITE, c[6], 0.0);
             }
         }
         i += 1.0;
     }
+    });
     // the corona and the core
-    p.shade(-ring - 2.0, -ring - 2.0, ring + 2.0, ring + 2.0, |x, y, _out| {
+    p.glowing(cg, |p| p.shade(-ring - 2.0, -ring - 2.0, ring + 2.0, ring + 2.0, |x, y, _out| {
         let d = js::hypot(x, y);
         if d > ring {
             return 0;
@@ -167,14 +167,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         } else {
             c[4]
         }
-    });
-    p.glow(0.0, 0.0, 16.0, WHITE, 0.28);
+    }));
     // twinkles round it
-    cycle(t, D, o.num("twinkles") as usize, o.num("seed"), |g: &Rng| g.range(0.35, 0.7), |age, life, r, _| {
+    p.glowing(sg, |p| cycle(t, D, o.num("twinkles") as usize, o.num("seed"), |g: &Rng| g.range(0.35, 0.7), |age, life, r, _| {
         let a = r.range(0.0, TAU);
         let d = r.range(TWINKLE_D[0], TWINKLE_D[1]);
         let k = js::sin((age / life) * PI);
         let arm = TWINKLE_ARM[0] + TWINKLE_ARM[1] * k * r.range(0.5, 1.0);
-        sparkle(p, js::cos(a) * d, js::sin(a) * d, arm, WHITE, c[5], 0.4 * k);
-    });
+        p.glowing(k, |p| sparkle(p, js::cos(a) * d, js::sin(a) * d, arm, WHITE, c[5], 0.0));
+    }));
 }

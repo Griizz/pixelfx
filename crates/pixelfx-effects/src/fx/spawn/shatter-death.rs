@@ -29,6 +29,8 @@ pub static EFFECT: Effect = Effect {
             "mist": 14,
             "glints": 16,
             "frost": 0.7,
+            "ice_glow": 1,
+            "burst_glow": 1,
             "seed": 14
         }"##,
         controls: &[
@@ -36,10 +38,12 @@ pub static EFFECT: Effect = Effect {
             Control { key: "spikes", label: "Ice spikes", group: "Ice", help: "Crystal spikes growing from the shell.", kind: ControlKind::Count { min: 0, max: 14 } },
             Control { key: "cracks", label: "Cracks", group: "Ice", help: "Cracks spreading from the chest.", kind: ControlKind::Count { min: 0, max: 12 } },
             Control { key: "frost", label: "Frost glints", group: "Ice", help: "Chance per frame of a glint while the frost climbs.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control::glow("ice_glow", "Ice"),
             Control { key: "force", label: "Burst force", group: "Burst", help: "How hard the pieces are thrown.", kind: ControlKind::Num { min: 0.5, max: 1.4, step: 0.05 } },
             Control { key: "splinters", label: "Splinters", group: "Burst", help: "Small shards that fly from the burst.", kind: ControlKind::Count { min: 0, max: 120 } },
             Control { key: "mist", label: "Frost mist", group: "Burst", help: "Clouds of vapour from the burst.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "glints", label: "Glint stars", group: "Burst", help: "Stars flashing around the burst.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control::glow("burst_glow", "Burst"),
             Control { key: "palette", label: "Ice colours", group: "Colour", help: "Ice ramp, dark to light.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -74,7 +78,7 @@ const CRACK: f64 = 1.05;
 const BURST: f64 = 1.4;
 
 // what reaches: the ice (the body's box, a cell more, shaking a cell), the spikes it grows, the frost line, glow and
-// sparkle, the burst's flash, glow, lights and the pieces it throws (their centres, a radius as large as a piece can
+// sparkle, the burst's flash and the pieces it throws (their centres, a radius as large as a piece can
 // get, the rime they leave), splinters, mist, glints, and the frost's own stars and chill
 const IX: f64 = 0.48;
 const IY: f64 = 0.42;
@@ -99,7 +103,6 @@ const PIECE_BOUNCE: f64 = 0.32;
 const PIECE_KEEP: f64 = 0.65;
 const PIECE_SLIDE_V: f64 = 12.0;
 const PIECE_SLIDE: f64 = 0.9;
-const PIECE_GLOW: (f64, f64) = (6.0, 0.2);
 const RIME_W: (f64, f64) = (2.0, 0.6);
 const SPLINTER_A: f64 = 1.45;
 const SPLINTER_V: [f64; 2] = [60.0, 180.0];
@@ -119,9 +122,6 @@ const GLINT_VX: f64 = 40.0;
 const GLINT_VY: [f64; 2] = [10.0, 60.0];
 const GLINT_LIFE: f64 = 1.0;
 const GLINT_SIZE: f64 = 2.4;
-const BURST_LIGHTS: [(f64, f64); 2] = [(46.0, 0.75), (70.0, 0.6)];
-const LOCK_LIGHT: (f64, f64, f64) = (-20.0, 54.0, 0.6);
-const CRACK_LIGHT: (f64, f64) = (24.0, 0.7);
 const FROST_X: f64 = 10.0;
 const FROST_VX: f64 = 12.0;
 const FROST_UP: f64 = 18.0;
@@ -155,7 +155,6 @@ const LAND_DUST_LIFE: f64 = 0.5;
 const LAND_DUST_SIZE: f64 = 2.0;
 const FROST_LINE: [f64; 2] = [6.0, 12.0];
 const BACK_GLOW: (f64, f64) = (26.0, 0.25);
-const SHELL_GLOW: (f64, f64, f64) = (-18.0, 30.0, 0.18);
 const GLEAM_AT: (f64, f64) = (-4.0, 8.0);
 const GLEAM_ARM: f64 = 8.0;
 const FLASH: (f64, f64) = (10.0, 3.0);
@@ -223,8 +222,9 @@ struct ShatterDeath {
     spikes: Vec<Spike>,
     cracks: Vec<Vec<[f64; 2]>>,
     ps: Particles,
+    ice_ps: Particles,
+    glow: [f64; 2],
     bits: Bits,
-    lights: Lights,
     pieces: Vec<Piece>,
     rime: Vec<Rime>,
     t: f64,
@@ -377,7 +377,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let a = (i as f64 / nc as f64) * TAU + r.range(-0.3, 0.3);
         walk(&r, &grid, &mut cracks, ix, iy, a, 20.0);
     }
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[5], c[4]]), haze: Some(c[5]), ..Default::default() });
+    let glow = [o.num("ice_glow"), o.num("burst_glow")];
+    // the frost's particles and the burst's are two systems, each lit by its own group
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[5], c[4]]), haze: Some(c[5]), ..Default::default() });
+    let mut ice_ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[5], c[4]]), haze: Some(c[5]), ..Default::default() });
+    for k in [P::STAR, P::VAPOUR] {
+        ice_ps.glow[k as usize] = glow[0];
+        ps.glow[k as usize] = glow[1];
+    }
     let bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     Box::new(ShatterDeath {
         c,
@@ -393,8 +400,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         spikes,
         cracks,
         ps,
+        ice_ps,
+        glow,
         bits,
-        lights: Lights::new(),
         pieces: Vec::new(),
         rime: Vec::new(),
         t: 0.0,
@@ -471,7 +479,9 @@ fn extent(o: &Opts) -> Extent {
     let (ix, iy) = (js::round(w * IX), js::round(h * IY));
     let chest = (x0 + ix, y0 + iy);
     // the ice, shaking a cell, and its outline a cell out
+    let ice_k = o.num("ice_glow");
     let mut e = cell_box(x0 - 1.0 - 1.0, y0, x0 + w + 1.0, y0 + h - 1.0);
+    let body = e;
     // the spikes: grown from the shell, and the pairs at the sides, overshooting as they rise
     let peak = back_peak(SPIKE_BACK);
     let spike = |x: [f64; 2], base: [f64; 2], hh: f64, ww: f64, lean: f64| {
@@ -486,18 +496,16 @@ fn extent(o: &Opts) -> Extent {
         e = e.union(spike([-SIDE_X[k][1], SIDE_X[k][1]], [0.0; 2], hh, SIDE_W[k], hh * SIDE_LEAN[1]));
     }
     let line = FROST_LINE[0] + FROST_LINE[1];
-    e = e.union(cell_box(-line - 1.0, -1.0, line + 1.0, 1.0)).union(glow_reach(0.0, -2.0, BACK_GLOW.0, BACK_GLOW.1)).union(glow_reach(0.0, SHELL_GLOW.0, SHELL_GLOW.1, SHELL_GLOW.2));
-    e = e.union(reach(GLEAM_AT.0, y0 + GLEAM_AT.1, GLEAM_ARM)).union(glow_reach(GLEAM_AT.0, y0 + GLEAM_AT.1, 4.0 + 2.0 * GLEAM_ARM, 0.6));
-    e = e.union(reach(chest.0, chest.1, FLASH.0 + FLASH.1));
-    for l in BURST_LIGHTS {
-        e = e.union(glow_reach(0.0, chest.1, l.0, l.1));
-    }
-    e = e.union(glow_reach(0.0, LOCK_LIGHT.0, LOCK_LIGHT.1, LOCK_LIGHT.2)).union(glow_reach(0.0, chest.1, CRACK_LIGHT.0, CRACK_LIGHT.1));
+    e = e.union(cell_box(-line - 1.0, -1.0, line + 1.0, 1.0)).union(glow_reach(0.0, -2.0, BACK_GLOW.0, BACK_GLOW.1 * ice_k));
+    // what lights the scene: the ice's front, glints and cracks, and the burst's flash and pieces
+    let gleam = reach(GLEAM_AT.0, y0 + GLEAM_AT.1, GLEAM_ARM);
+    let flash = reach(chest.0, chest.1, FLASH.0 + FLASH.1);
+    e = e.union(gleam).union(flash).union(body.union(gleam));
     // the pieces: centres, and the cells of a piece's disc round them
     let rr = CELL_SPREAD * (w * h / (o.num("facets") * PI)).sqrt() + 1.0;
     let (px, py) = piece_span(o, x0, y0, w, h, ix, iy, rr);
     let disc = rr.ceil() + 1.0;
-    e = e.union(rect(px, py).grow(disc));
+    e = e.union(rect(px, py).grow(disc)).union(flash.union(rect(px, py).grow(disc)));
     e = e.union(sweep(Extent::ZERO.grow(RIME_W.0 + RIME_W.1 * rr + 1.5), px, [0.0, 1.0]));
     e = e.union(dust(&Fly::over([px[0] - LAND_DUST_X, px[1] + LAND_DUST_X], [-0.5; 2], [-LAND_DUST_VX[1], LAND_DUST_VX[1]], [-LAND_DUST_VY[1], -LAND_DUST_VY[0]], LAND_DUST_LIFE), LAND_DUST_SIZE));
     e = e.union(dust(&Fly::over(px, [py[0] - 1.0, py[1] - 1.0], [-REST_PUFF_VX, REST_PUFF_VX], [-REST_PUFF_VY[1], -REST_PUFF_VY[0]], REST_PUFF_LIFE), REST_PUFF_SIZE * HAZE));
@@ -603,8 +611,6 @@ impl ShatterDeath {
         for _ in 0..self.glints {
             self.ps.spawn(P::STAR, r.range(-GLINT_X, GLINT_X), -r.range(GLINT_Y[0], GLINT_Y[1]), r.range(-GLINT_VX, GLINT_VX), -r.range(GLINT_VY[0], GLINT_VY[1]), r.range(0.4, GLINT_LIFE), r.pick(&[WHITE, c[6]]), r.range(1.0, GLINT_SIZE), 0.0, 0);
         }
-        self.lights.add(0.0, y0 + iy, BURST_LIGHTS[0].0, WHITE, BURST_LIGHTS[0].1, 0.14);
-        self.lights.add(0.0, y0 + iy, BURST_LIGHTS[1].0, c[4], BURST_LIGHTS[1].1, 0.5);
     }
 }
 
@@ -614,7 +620,7 @@ impl Sim for ShatterDeath {
         let t = self.t;
         {
             let (c, r) = (&self.c, &self.r);
-            let ps = &mut self.ps;
+            let ps = &mut self.ice_ps;
             if t < LOCK {
                 let y = self.y0 + self.grid.h as f64 * (1.0 - ease::out_cubic(clamp01(t / LOCK)));
                 if r.chance(self.frost) {
@@ -626,7 +632,6 @@ impl Sim for ShatterDeath {
             }
             if !self.locked && t >= LOCK {
                 self.locked = true;
-                self.lights.add(0.0, LOCK_LIGHT.0, LOCK_LIGHT.1, c[4], LOCK_LIGHT.2, 0.3);
                 for _ in 0..6 {
                     ps.spawn(P::STAR, r.range(-LOCK_STAR_X, LOCK_STAR_X), -r.range(4.0, LOCK_STAR_Y), 0.0, -4.0, r.range(0.35, LOCK_STAR_LIFE), r.pick(&[WHITE, c[6]]), r.range(1.2, LOCK_STAR_SIZE), 0.0, 0);
                 }
@@ -656,7 +661,6 @@ impl Sim for ShatterDeath {
                         ..Bit::default()
                     });
                 }
-                self.lights.add(0.0, self.y0 + self.iy, CRACK_LIGHT.0, WHITE, CRACK_LIGHT.1, 0.1);
             }
         }
         if !self.burst && t >= BURST {
@@ -712,7 +716,7 @@ impl Sim for ShatterDeath {
         }
         self.bits.update(dt);
         ps.update(dt);
-        self.lights.update(dt);
+        self.ice_ps.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
@@ -737,7 +741,7 @@ impl Sim for ShatterDeath {
             }
         }
         if k > 0.0 {
-            p.glow(0.0, -2.0, BACK_GLOW.0, c[4], BACK_GLOW.1 * k);
+            p.glow(0.0, -2.0, BACK_GLOW.0, c[4], BACK_GLOW.1 * k * self.glow[0]);
         }
         for rm in &self.rime {
             let a = clamp01((t - rm.t0) / 0.08) * (1.0 - smooth(DUR - 1.0, DUR - 0.15, t));
@@ -753,7 +757,10 @@ impl Sim for ShatterDeath {
                 x += 1.0;
             }
         }
-        self.ps.draw(p, Some(Pass::Back));
+        p.glowing(1.0, |p| {
+            self.ice_ps.draw(p, Some(Pass::Back));
+            self.ps.draw(p, Some(Pass::Back));
+        });
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (t, c) = (self.t, &self.c);
@@ -761,11 +768,13 @@ impl Sim for ShatterDeath {
         let grid = &self.grid;
         let (w, h) = (grid.w, grid.h);
         let (wf, hf) = (w as f64, h as f64);
+        let glow = self.glow;
         if !self.burst {
             let lv = self.level(t);
             let shake = if t > CRACK && t < BURST { (if (t * 50.0).floor() % 2.0 != 0.0 { 1.0 } else { -1.0 }) * (if t > BURST - 0.15 { 1.0 } else { 0.5 }) } else { 0.0 };
             let glint = if t > LOCK { ((t - LOCK) * 0.9) % 1.6 } else { -1.0 };
-            for y in 0..h {
+            // the freezing front and the glint's band throw light, the rest of the shell does not
+            p.glowing(1.0, |p| for y in 0..h {
                 let fy = y as f64;
                 if fy < lv.floor() {
                     continue;
@@ -778,7 +787,9 @@ impl Sim for ShatterDeath {
                     }
                     // JS compares a Uint32Array read (col) with ramp colors: only a value still taken from col
                     // matches col[i], and it never matches C[3]
+                    let mut lit = false;
                     let (mut col, mut from_col) = if fy == lv.floor() && t < LOCK {
+                        lit = true;
                         (if rand!(fx, 5) < 0.6 { WHITE } else { c[6] }, false)
                     } else if (LOCK..LOCK + 0.05).contains(&t) {
                         (WHITE, false)
@@ -790,16 +801,18 @@ impl Sim for ShatterDeath {
                     if on && g < 0.035 {
                         col = WHITE;
                         from_col = false;
+                        lit = true;
                     } else if on && g < 0.07 && (from_col || col != c[3]) {
                         col = c[6];
                         from_col = false;
+                        lit = true;
                     }
-                    p.px(x0 + fx + shake, y0 + fy, col);
+                    p.glowing(if lit { glow[0] } else { 0.0 }, |p| p.px(x0 + fx + shake, y0 + fy, col));
                     if !self.solid[i] && from_col {
-                        p.blend(x0 + fx + shake, y0 + fy, self.glass[i], 0.3);
+                        p.glowing(0.0, |p| p.blend(x0 + fx + shake, y0 + fy, self.glass[i], 0.3));
                     }
                 }
-            }
+            });
             let mut y = js::max(0.0, lv.floor() - 1.0);
             while y <= hf {
                 let mut x = -1.0;
@@ -817,28 +830,32 @@ impl Sim for ShatterDeath {
                     crystal(p, s.x + shake, s.base, s.h * g, s.w, s.lean * g, c, &CrystalOpts { white: t < s.at + 0.04, ..CrystalOpts::default() });
                 }
             }
-            if self.cracked {
-                let k = clamp01((t - CRACK) / 0.25);
-                for pts in &self.cracks {
-                    let n = (pts.len() as f64 * k).floor() as usize;
-                    for (i, &[x, y]) in pts.iter().enumerate().take(n) {
-                        let fresh = i as f64 > n as f64 - 3.0 && t - CRACK < 0.3;
-                        p.px(x0 + x + shake, y0 + y, if fresh { WHITE } else { c[7] });
-                        if !fresh {
-                            p.px(x0 + x + shake, y0 + y + 1.0, c[1]);
+            // the cracks and the gleam throw light
+            p.glowing(glow[0], |p| {
+                if self.cracked {
+                    let k = clamp01((t - CRACK) / 0.25);
+                    for pts in &self.cracks {
+                        let n = (pts.len() as f64 * k).floor() as usize;
+                        for (i, &[x, y]) in pts.iter().enumerate().take(n) {
+                            let fresh = i as f64 > n as f64 - 3.0 && t - CRACK < 0.3;
+                            p.px(x0 + x + shake, y0 + y, if fresh { WHITE } else { c[7] });
+                            if !fresh {
+                                p.px(x0 + x + shake, y0 + y + 1.0, c[1]);
+                            }
                         }
                     }
                 }
-            }
-            p.glow(0.0, SHELL_GLOW.0, SHELL_GLOW.1, c[4], SHELL_GLOW.2 * smooth(0.0, LOCK, t));
-            if t > LOCK && t < LOCK + 0.18 {
-                sparkle(p, GLEAM_AT.0, y0 + GLEAM_AT.1, js::round(GLEAM_ARM * (1.0 - (t - LOCK) / 0.18)), WHITE, c[5], 0.6);
-            }
+                if t > LOCK && t < LOCK + 0.18 {
+                    sparkle(p, GLEAM_AT.0, y0 + GLEAM_AT.1, js::round(GLEAM_ARM * (1.0 - (t - LOCK) / 0.18)), WHITE, c[5], 0.0);
+                }
+            });
         } else if t < BURST + 0.08 {
             let k = (t - BURST) / 0.08;
-            p.circle(x0 + self.ix, y0 + self.iy, FLASH.0 * (1.0 - k) + FLASH.1, WHITE, 1.0);
+            p.glowing(glow[1], |p| p.circle(x0 + self.ix, y0 + self.iy, FLASH.0 * (1.0 - k) + FLASH.1, WHITE, 1.0));
         }
-        for q in &self.pieces {
+        // the big pieces are hot as they leave
+        p.glowing(1.0, |p| for q in &self.pieces {
+            p.glowing(if q.n > 6 { glow[1] } else { 0.0 }, |p| {
             let ca = js::cos(q.a);
             let sa = js::sin(q.a);
             let fade = js::min(1.0, q.life / 0.5);
@@ -858,12 +875,12 @@ impl Sim for ShatterDeath {
                 }
                 py += 1.0;
             }
-            if q.n > 6 {
-                p.glow(q.x, q.y, PIECE_GLOW.0, c[5], PIECE_GLOW.1 * fade);
-            }
-        }
+            });
+        });
         self.bits.draw(p);
-        self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
+        p.glowing(1.0, |p| {
+            self.ice_ps.draw(p, Some(Pass::Front));
+            self.ps.draw(p, Some(Pass::Front));
+        });
     }
 }

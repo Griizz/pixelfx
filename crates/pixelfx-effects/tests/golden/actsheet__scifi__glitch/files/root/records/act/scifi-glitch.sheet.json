@@ -6,7 +6,7 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -14,11 +14,11 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
@@ -28,7 +28,7 @@
     "x": 114,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -36,11 +36,11 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
@@ -50,7 +50,7 @@
     "x": 228,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -58,11 +58,11 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
@@ -72,7 +72,7 @@
     "x": 342,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -80,11 +80,11 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
@@ -94,7 +94,7 @@
     "x": 456,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -102,11 +102,11 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
@@ -116,7 +116,7 @@
     "x": 570,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -124,11 +124,11 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
@@ -138,7 +138,7 @@
     "x": 684,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -146,11 +146,11 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
@@ -160,7 +160,7 @@
     "x": 798,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -168,11 +168,11 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
@@ -182,7 +182,7 @@
     "x": 912,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -190,11 +190,11 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
@@ -204,7 +204,7 @@
     "x": 1026,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -212,21 +212,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 10",
    "frame": {
-    "x": 1140,
-    "y": 0,
+    "x": 0,
+    "y": 77,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -234,21 +234,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 11",
    "frame": {
-    "x": 0,
-    "y": 82,
+    "x": 114,
+    "y": 77,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -256,21 +256,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 12",
    "frame": {
-    "x": 114,
-    "y": 82,
+    "x": 228,
+    "y": 77,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -278,21 +278,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 13",
    "frame": {
-    "x": 228,
-    "y": 82,
+    "x": 342,
+    "y": 77,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -300,21 +300,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 14",
    "frame": {
-    "x": 342,
-    "y": 82,
+    "x": 456,
+    "y": 77,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -322,21 +322,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 15",
    "frame": {
-    "x": 456,
-    "y": 82,
+    "x": 570,
+    "y": 77,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -344,21 +344,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 16",
    "frame": {
-    "x": 570,
-    "y": 82,
+    "x": 684,
+    "y": 77,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -366,21 +366,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 17",
    "frame": {
-    "x": 684,
-    "y": 82,
+    "x": 798,
+    "y": 77,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -388,21 +388,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 18",
    "frame": {
-    "x": 798,
-    "y": 82,
+    "x": 912,
+    "y": 77,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -410,21 +410,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 19",
    "frame": {
-    "x": 912,
-    "y": 82,
+    "x": 1026,
+    "y": 77,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -432,21 +432,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 20",
    "frame": {
-    "x": 1026,
-    "y": 82,
+    "x": 0,
+    "y": 154,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -454,21 +454,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 21",
    "frame": {
-    "x": 1140,
-    "y": 82,
+    "x": 114,
+    "y": 154,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -476,21 +476,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 22",
    "frame": {
-    "x": 0,
-    "y": 164,
+    "x": 228,
+    "y": 154,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -498,21 +498,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 23",
    "frame": {
-    "x": 114,
-    "y": 164,
+    "x": 342,
+    "y": 154,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -520,21 +520,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 24",
    "frame": {
-    "x": 228,
-    "y": 164,
+    "x": 456,
+    "y": 154,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -542,21 +542,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 25",
    "frame": {
-    "x": 342,
-    "y": 164,
+    "x": 570,
+    "y": 154,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -564,21 +564,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 26",
    "frame": {
-    "x": 456,
-    "y": 164,
+    "x": 684,
+    "y": 154,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -586,21 +586,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 27",
    "frame": {
-    "x": 570,
-    "y": 164,
+    "x": 798,
+    "y": 154,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -608,21 +608,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 28",
    "frame": {
-    "x": 684,
-    "y": 164,
+    "x": 912,
+    "y": 154,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -630,21 +630,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 29",
    "frame": {
-    "x": 798,
-    "y": 164,
+    "x": 1026,
+    "y": 154,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -652,21 +652,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 30",
    "frame": {
-    "x": 912,
-    "y": 164,
+    "x": 0,
+    "y": 231,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -674,21 +674,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 31",
    "frame": {
-    "x": 1026,
-    "y": 164,
+    "x": 114,
+    "y": 231,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -696,21 +696,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 32",
    "frame": {
-    "x": 1140,
-    "y": 164,
+    "x": 228,
+    "y": 231,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -718,21 +718,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 33",
    "frame": {
-    "x": 0,
-    "y": 246,
+    "x": 342,
+    "y": 231,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -740,21 +740,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 34",
    "frame": {
-    "x": 114,
-    "y": 246,
+    "x": 456,
+    "y": 231,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -762,21 +762,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 35",
    "frame": {
-    "x": 228,
-    "y": 246,
+    "x": 570,
+    "y": 231,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -784,21 +784,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 36",
    "frame": {
-    "x": 342,
-    "y": 246,
+    "x": 684,
+    "y": 231,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -806,21 +806,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 37",
    "frame": {
-    "x": 456,
-    "y": 246,
+    "x": 798,
+    "y": 231,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -828,21 +828,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 38",
    "frame": {
-    "x": 570,
-    "y": 246,
+    "x": 912,
+    "y": 231,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -850,21 +850,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 39",
    "frame": {
-    "x": 684,
-    "y": 246,
+    "x": 1026,
+    "y": 231,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -872,21 +872,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 40",
    "frame": {
-    "x": 798,
-    "y": 246,
+    "x": 0,
+    "y": 308,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -894,21 +894,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 41",
    "frame": {
-    "x": 912,
-    "y": 246,
+    "x": 114,
+    "y": 308,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -916,21 +916,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 42",
    "frame": {
-    "x": 1026,
-    "y": 246,
+    "x": 228,
+    "y": 308,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -938,21 +938,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 43",
    "frame": {
-    "x": 1140,
-    "y": 246,
+    "x": 342,
+    "y": 308,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -960,21 +960,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 44",
    "frame": {
-    "x": 0,
-    "y": 328,
+    "x": 456,
+    "y": 308,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -982,21 +982,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 45",
    "frame": {
-    "x": 114,
-    "y": 328,
+    "x": 570,
+    "y": 308,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1004,21 +1004,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 46",
    "frame": {
-    "x": 228,
-    "y": 328,
+    "x": 684,
+    "y": 308,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1026,21 +1026,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 47",
    "frame": {
-    "x": 342,
-    "y": 328,
+    "x": 798,
+    "y": 308,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1048,21 +1048,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 48",
    "frame": {
-    "x": 456,
-    "y": 328,
+    "x": 912,
+    "y": 308,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1070,21 +1070,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 49",
    "frame": {
-    "x": 570,
-    "y": 328,
+    "x": 1026,
+    "y": 308,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1092,21 +1092,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 50",
    "frame": {
-    "x": 684,
-    "y": 328,
+    "x": 0,
+    "y": 385,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1114,21 +1114,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 51",
    "frame": {
-    "x": 798,
-    "y": 328,
+    "x": 114,
+    "y": 385,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1136,21 +1136,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 52",
    "frame": {
-    "x": 912,
-    "y": 328,
+    "x": 228,
+    "y": 385,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1158,21 +1158,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 53",
    "frame": {
-    "x": 1026,
-    "y": 328,
+    "x": 342,
+    "y": 385,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1180,21 +1180,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 54",
    "frame": {
-    "x": 1140,
-    "y": 328,
+    "x": 456,
+    "y": 385,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1202,21 +1202,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 55",
    "frame": {
-    "x": 0,
-    "y": 410,
+    "x": 570,
+    "y": 385,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1224,21 +1224,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 56",
    "frame": {
-    "x": 114,
-    "y": 410,
+    "x": 684,
+    "y": 385,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1246,21 +1246,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 57",
    "frame": {
-    "x": 228,
-    "y": 410,
+    "x": 798,
+    "y": 385,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1268,21 +1268,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 58",
    "frame": {
-    "x": 342,
-    "y": 410,
+    "x": 912,
+    "y": 385,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1290,21 +1290,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 59",
    "frame": {
-    "x": 456,
-    "y": 410,
+    "x": 1026,
+    "y": 385,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1312,21 +1312,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 60",
    "frame": {
-    "x": 570,
-    "y": 410,
+    "x": 0,
+    "y": 462,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1334,21 +1334,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 61",
    "frame": {
-    "x": 684,
-    "y": 410,
+    "x": 114,
+    "y": 462,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1356,21 +1356,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 62",
    "frame": {
-    "x": 798,
-    "y": 410,
+    "x": 228,
+    "y": 462,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1378,21 +1378,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 63",
    "frame": {
-    "x": 912,
-    "y": 410,
+    "x": 342,
+    "y": 462,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1400,21 +1400,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 64",
    "frame": {
-    "x": 1026,
-    "y": 410,
+    "x": 456,
+    "y": 462,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1422,21 +1422,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 65",
    "frame": {
-    "x": 1140,
-    "y": 410,
+    "x": 570,
+    "y": 462,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1444,21 +1444,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 66",
    "frame": {
-    "x": 0,
-    "y": 492,
+    "x": 684,
+    "y": 462,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1466,21 +1466,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 67",
    "frame": {
-    "x": 114,
-    "y": 492,
+    "x": 798,
+    "y": 462,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1488,21 +1488,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 68",
    "frame": {
-    "x": 228,
-    "y": 492,
+    "x": 912,
+    "y": 462,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1510,21 +1510,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 69",
    "frame": {
-    "x": 342,
-    "y": 492,
+    "x": 1026,
+    "y": 462,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1532,21 +1532,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 70",
    "frame": {
-    "x": 456,
-    "y": 492,
+    "x": 0,
+    "y": 539,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1554,21 +1554,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 71",
    "frame": {
-    "x": 570,
-    "y": 492,
+    "x": 114,
+    "y": 539,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1576,21 +1576,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 72",
    "frame": {
-    "x": 684,
-    "y": 492,
+    "x": 228,
+    "y": 539,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1598,21 +1598,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 73",
    "frame": {
-    "x": 798,
-    "y": 492,
+    "x": 342,
+    "y": 539,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1620,21 +1620,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 74",
    "frame": {
-    "x": 912,
-    "y": 492,
+    "x": 456,
+    "y": 539,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1642,21 +1642,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 75",
    "frame": {
-    "x": 1026,
-    "y": 492,
+    "x": 570,
+    "y": 539,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1664,21 +1664,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 76",
    "frame": {
-    "x": 1140,
-    "y": 492,
+    "x": 684,
+    "y": 539,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1686,21 +1686,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 77",
    "frame": {
-    "x": 0,
-    "y": 574,
+    "x": 798,
+    "y": 539,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1708,21 +1708,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 78",
    "frame": {
-    "x": 114,
-    "y": 574,
+    "x": 912,
+    "y": 539,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1730,21 +1730,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 79",
    "frame": {
-    "x": 228,
-    "y": 574,
+    "x": 1026,
+    "y": 539,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1752,21 +1752,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 80",
    "frame": {
-    "x": 342,
-    "y": 574,
+    "x": 0,
+    "y": 616,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1774,21 +1774,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 81",
    "frame": {
-    "x": 456,
-    "y": 574,
+    "x": 114,
+    "y": 616,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1796,21 +1796,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 82",
    "frame": {
-    "x": 570,
-    "y": 574,
+    "x": 228,
+    "y": 616,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1818,21 +1818,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 83",
    "frame": {
-    "x": 684,
-    "y": 574,
+    "x": 342,
+    "y": 616,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1840,21 +1840,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 84",
    "frame": {
-    "x": 798,
-    "y": 574,
+    "x": 456,
+    "y": 616,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1862,21 +1862,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 85",
    "frame": {
-    "x": 912,
-    "y": 574,
+    "x": 570,
+    "y": 616,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1884,21 +1884,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 86",
    "frame": {
-    "x": 1026,
-    "y": 574,
+    "x": 684,
+    "y": 616,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1906,21 +1906,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 87",
    "frame": {
-    "x": 1140,
-    "y": 574,
+    "x": 798,
+    "y": 616,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1928,21 +1928,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 88",
    "frame": {
-    "x": 0,
-    "y": 656,
+    "x": 912,
+    "y": 616,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1950,21 +1950,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 89",
    "frame": {
-    "x": 114,
-    "y": 656,
+    "x": 1026,
+    "y": 616,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1972,21 +1972,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 90",
    "frame": {
-    "x": 228,
-    "y": 656,
+    "x": 0,
+    "y": 693,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -1994,21 +1994,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 91",
    "frame": {
-    "x": 342,
-    "y": 656,
+    "x": 114,
+    "y": 693,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2016,21 +2016,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 92",
    "frame": {
-    "x": 456,
-    "y": 656,
+    "x": 228,
+    "y": 693,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2038,21 +2038,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 93",
    "frame": {
-    "x": 570,
-    "y": 656,
+    "x": 342,
+    "y": 693,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2060,21 +2060,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 94",
    "frame": {
-    "x": 684,
-    "y": 656,
+    "x": 456,
+    "y": 693,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2082,21 +2082,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 95",
    "frame": {
-    "x": 798,
-    "y": 656,
+    "x": 570,
+    "y": 693,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2104,21 +2104,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 96",
    "frame": {
-    "x": 912,
-    "y": 656,
+    "x": 684,
+    "y": 693,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2126,21 +2126,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 97",
    "frame": {
-    "x": 1026,
-    "y": 656,
+    "x": 798,
+    "y": 693,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2148,21 +2148,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 98",
    "frame": {
-    "x": 1140,
-    "y": 656,
+    "x": 912,
+    "y": 693,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2170,21 +2170,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 99",
    "frame": {
-    "x": 0,
-    "y": 738,
+    "x": 1026,
+    "y": 693,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2192,21 +2192,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 100",
    "frame": {
-    "x": 114,
-    "y": 738,
+    "x": 0,
+    "y": 770,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2214,21 +2214,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 101",
    "frame": {
-    "x": 228,
-    "y": 738,
+    "x": 114,
+    "y": 770,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2236,21 +2236,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 102",
    "frame": {
-    "x": 342,
-    "y": 738,
+    "x": 228,
+    "y": 770,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2258,21 +2258,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 103",
    "frame": {
-    "x": 456,
-    "y": 738,
+    "x": 342,
+    "y": 770,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2280,21 +2280,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 104",
    "frame": {
-    "x": 570,
-    "y": 738,
+    "x": 456,
+    "y": 770,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2302,21 +2302,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 105",
    "frame": {
-    "x": 684,
-    "y": 738,
+    "x": 570,
+    "y": 770,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2324,21 +2324,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 106",
    "frame": {
-    "x": 798,
-    "y": 738,
+    "x": 684,
+    "y": 770,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2346,21 +2346,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 107",
    "frame": {
-    "x": 912,
-    "y": 738,
+    "x": 798,
+    "y": 770,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2368,21 +2368,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 108",
    "frame": {
-    "x": 1026,
-    "y": 738,
+    "x": 912,
+    "y": 770,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2390,21 +2390,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 109",
    "frame": {
-    "x": 1140,
-    "y": 738,
+    "x": 1026,
+    "y": 770,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2412,11 +2412,11 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
@@ -2424,9 +2424,9 @@
    "filename": "glitch 110",
    "frame": {
     "x": 0,
-    "y": 820,
+    "y": 847,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2434,11 +2434,11 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
@@ -2446,9 +2446,9 @@
    "filename": "glitch 111",
    "frame": {
     "x": 114,
-    "y": 820,
+    "y": 847,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2456,11 +2456,11 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
@@ -2468,9 +2468,9 @@
    "filename": "glitch 112",
    "frame": {
     "x": 228,
-    "y": 820,
+    "y": 847,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2478,11 +2478,11 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
@@ -2490,9 +2490,9 @@
    "filename": "glitch 113",
    "frame": {
     "x": 342,
-    "y": 820,
+    "y": 847,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2500,11 +2500,11 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
@@ -2512,9 +2512,9 @@
    "filename": "glitch 114",
    "frame": {
     "x": 456,
-    "y": 820,
+    "y": 847,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2522,11 +2522,11 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
@@ -2534,9 +2534,9 @@
    "filename": "glitch 115",
    "frame": {
     "x": 570,
-    "y": 820,
+    "y": 847,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2544,11 +2544,11 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
@@ -2556,9 +2556,9 @@
    "filename": "glitch 116",
    "frame": {
     "x": 684,
-    "y": 820,
+    "y": 847,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2566,11 +2566,11 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
@@ -2578,9 +2578,9 @@
    "filename": "glitch 117",
    "frame": {
     "x": 798,
-    "y": 820,
+    "y": 847,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2588,11 +2588,11 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
@@ -2600,9 +2600,9 @@
    "filename": "glitch 118",
    "frame": {
     "x": 912,
-    "y": 820,
+    "y": 847,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2610,11 +2610,11 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
@@ -2622,9 +2622,9 @@
    "filename": "glitch 119",
    "frame": {
     "x": 1026,
-    "y": 820,
+    "y": 847,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2632,21 +2632,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 120",
    "frame": {
-    "x": 1140,
-    "y": 820,
+    "x": 0,
+    "y": 924,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2654,21 +2654,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 121",
    "frame": {
-    "x": 0,
-    "y": 902,
+    "x": 114,
+    "y": 924,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2676,21 +2676,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 122",
    "frame": {
-    "x": 114,
-    "y": 902,
+    "x": 228,
+    "y": 924,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2698,21 +2698,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 123",
    "frame": {
-    "x": 228,
-    "y": 902,
+    "x": 342,
+    "y": 924,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2720,21 +2720,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 124",
    "frame": {
-    "x": 342,
-    "y": 902,
+    "x": 456,
+    "y": 924,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2742,21 +2742,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 125",
    "frame": {
-    "x": 456,
-    "y": 902,
+    "x": 570,
+    "y": 924,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2764,21 +2764,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 126",
    "frame": {
-    "x": 570,
-    "y": 902,
+    "x": 684,
+    "y": 924,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2786,21 +2786,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 127",
    "frame": {
-    "x": 684,
-    "y": 902,
+    "x": 798,
+    "y": 924,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2808,21 +2808,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 128",
    "frame": {
-    "x": 798,
-    "y": 902,
+    "x": 912,
+    "y": 924,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2830,21 +2830,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 129",
    "frame": {
-    "x": 912,
-    "y": 902,
+    "x": 1026,
+    "y": 924,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2852,21 +2852,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 130",
    "frame": {
-    "x": 1026,
-    "y": 902,
+    "x": 0,
+    "y": 1001,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2874,21 +2874,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 131",
    "frame": {
-    "x": 1140,
-    "y": 902,
+    "x": 114,
+    "y": 1001,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2896,21 +2896,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 132",
    "frame": {
-    "x": 0,
-    "y": 984,
+    "x": 228,
+    "y": 1001,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2918,21 +2918,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 133",
    "frame": {
-    "x": 114,
-    "y": 984,
+    "x": 342,
+    "y": 1001,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2940,21 +2940,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 134",
    "frame": {
-    "x": 228,
-    "y": 984,
+    "x": 456,
+    "y": 1001,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2962,21 +2962,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 135",
    "frame": {
-    "x": 342,
-    "y": 984,
+    "x": 570,
+    "y": 1001,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -2984,21 +2984,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 136",
    "frame": {
-    "x": 456,
-    "y": 984,
+    "x": 684,
+    "y": 1001,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -3006,21 +3006,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 137",
    "frame": {
-    "x": 570,
-    "y": 984,
+    "x": 798,
+    "y": 1001,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -3028,21 +3028,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 138",
    "frame": {
-    "x": 684,
-    "y": 984,
+    "x": 912,
+    "y": 1001,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -3050,21 +3050,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 139",
    "frame": {
-    "x": 798,
-    "y": 984,
+    "x": 1026,
+    "y": 1001,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -3072,21 +3072,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 140",
    "frame": {
-    "x": 912,
-    "y": 984,
+    "x": 0,
+    "y": 1078,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -3094,21 +3094,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 141",
    "frame": {
-    "x": 1026,
-    "y": 984,
+    "x": 114,
+    "y": 1078,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -3116,21 +3116,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 142",
    "frame": {
-    "x": 1140,
-    "y": 984,
+    "x": 228,
+    "y": 1078,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -3138,21 +3138,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 143",
    "frame": {
-    "x": 0,
-    "y": 1066,
+    "x": 342,
+    "y": 1078,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -3160,21 +3160,21 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   },
   {
    "filename": "glitch 144",
    "frame": {
-    "x": 114,
-    "y": 1066,
+    "x": 456,
+    "y": 1078,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "rotated": false,
    "trimmed": false,
@@ -3182,11 +3182,11 @@
     "x": 0,
     "y": 0,
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "sourceSize": {
     "w": 114,
-    "h": 82
+    "h": 77
    },
    "duration": 33
   }
@@ -3197,8 +3197,8 @@
   "image": "glitch.png",
   "format": "RGBA8888",
   "size": {
-   "w": 1254,
-   "h": 1148
+   "w": 1140,
+   "h": 1155
   },
   "scale": "1",
   "frameTags": [
@@ -3217,13 +3217,13 @@
    "frames": 145,
    "frameSize": [
     114,
-    82
+    77
    ],
    "pivot": [
     57,
-    60
+    58
    ],
-   "columns": 11,
+   "columns": 10,
    "act": {
     "windup": 0,
     "recovery": 0,

@@ -14,13 +14,14 @@ pub static EFFECT: Effect = Effect {
         loop_: true,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#1a0828", "#3b0f5e", "#6a1d9c", "#a03ad6", "#d46cf2", "#f2a8ff", "#ffe2ff", "#ffffff"], "tendrils": 9, "core": 3.6, "wobble": 1, "hot": 0.2, "glow": 1, "beats": 6, "depth": 0.15, "seed": 6 }"##,
+        options: r##"{ "palette": ["#1a0828", "#3b0f5e", "#6a1d9c", "#a03ad6", "#d46cf2", "#f2a8ff", "#ffe2ff", "#ffffff"], "tendrils": 9, "core": 3.6, "wobble": 1, "hot": 0.2, "tendrils_glow": 1, "core_glow": 1, "beats": 6, "depth": 0.15, "seed": 6 }"##,
         controls: &[
             Control { key: "tendrils", label: "Tendrils", group: "Tendrils", help: "Plasma filaments reaching from the core to the glass.", kind: ControlKind::Count { min: 3, max: 14 } },
             Control { key: "wobble", label: "Wobble", group: "Tendrils", help: "How far the filaments wander off a straight line.", kind: ControlKind::Num { min: 0.2, max: 2.0, step: 0.1 } },
             Control { key: "hot", label: "Hot filaments", group: "Tendrils", help: "Share of filaments that flare white-hot.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control::glow("tendrils_glow", "Tendrils"),
             Control { key: "core", label: "Core size", group: "Core", help: "Radius of the glowing core.", kind: ControlKind::Num { min: 2.0, max: 6.0, step: 0.1 } },
-            Control { key: "glow", label: "Glow", group: "Core", help: "Strength of the glow round the core, glass and floor.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control::glow("core_glow", "Core"),
             Control { key: "beats", label: "Pulse beats", group: "Pulse", help: "Pulses of the glow per loop.", kind: ControlKind::Count { min: 1, max: 12 } },
             Control { key: "depth", label: "Pulse depth", group: "Pulse", help: "How strongly the glow pulses.", kind: ControlKind::Num { min: 0.0, max: 0.3, step: 0.01 } },
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
@@ -36,32 +37,29 @@ const N: f64 = 90.0;
 const GX: f64 = 0.0;
 const GY: f64 = -55.0;
 const RG: f64 = 24.0;
-// the pulse (base, flicker), the glow on the floor (y, radius, strength), round the globe (past the glass, strength)
-// and the core (radius, strength), the glass ring's width, the stand's half width and height
+// the pulse (base, flicker), the glow on the floor (y, radius, strength; no drawn source, so it stays raw), the glass
+// ring's width, the stand's half width and height
 const PULSE: [f64; 2] = [0.85, 0.05];
 const FLOOR_GLOW: [f64; 3] = [-6.0, 52.0, 0.22];
-const GLOBE_GLOW: [f64; 2] = [14.0, 0.32];
-const CORE_GLOW: [f64; 2] = [16.0, 0.65];
 const RING_W: f64 = 5.0;
 const STAND: [f64; 2] = [18.0, 32.0];
-// a tendril's wander (smooth part, ripple, jitter), its foot fingers' length and the glow it carries
+// a tendril's wander (smooth part, ripple, jitter) and its foot fingers' length
 const WANDER: [f64; 2] = [3.2, 1.6];
 const JITTER: f64 = 0.7;
 const FOOT_L: [f64; 2] = [2.5, 5.0];
-const FEET_GLOW: f64 = 9.0;
 
 // the stand, the globe with its glows and what runs inside it; tendrils wander off their chord by at most
 // `wobble` times the wander
 fn extent(o: &Opts) -> Extent {
-    let (wob, glow, core, depth) = (o.num("wobble"), o.num("glow"), o.num("core"), o.num("depth"));
+    let (wob, core, depth) = (o.num("wobble"), o.num("core"), o.num("depth"));
+    let core_k = o.num("core_glow");
     let pulse = PULSE[0] + depth + PULSE[1];
     let mut e = Extent::new(STAND[0] + 1.0, STAND[1] + 1.0, STAND[0] + 1.0, 1.0);
-    e = e.union(glow_reach(0.0, FLOOR_GLOW[0], FLOOR_GLOW[1], FLOOR_GLOW[2] * pulse * glow));
-    e = e.union(reach(GX, GY, RG + 1.6 + 1.0).union(reach(GX, GY, RG - 1.0 + RING_W + 1.0)));
-    e = e.union(glow_reach(GX, GY, RG + GLOBE_GLOW[0], GLOBE_GLOW[1] * pulse * glow)).union(glow_reach(GX, GY, CORE_GLOW[0], CORE_GLOW[1] * pulse * glow));
-    e = e.union(reach(GX, GY, core + 0.5 * pulse + 1.3 + 1.0));
+    e = e.union(glow_reach(0.0, FLOOR_GLOW[0], FLOOR_GLOW[1], FLOOR_GLOW[2] * pulse * core_k));
+    let globe = reach(GX, GY, RG + 1.6 + 1.0).union(reach(GX, GY, RG - 1.0 + RING_W + 1.0)).union(reach(GX, GY, core + 0.5 * pulse + 1.3 + 1.0));
     let tendril = RG + (WANDER[0] + WANDER[1]) * wob + JITTER + FOOT_L[1] + 1.0;
-    e.union(reach(GX, GY, tendril.max(RG + FEET_GLOW)))
+    e = e.union(globe);
+    e.union(reach(GX, GY, tendril))
 }
 
 struct Tendril {
@@ -157,7 +155,6 @@ fn pedestal(p: &mut Painter, c: &[u32], base: &[u32], glow: f64) {
         }
     });
     p.px(9.0, -9.0, c[5]);
-    p.glow(9.0, -9.0, 3.0, c[5], 0.5);
 }
 
 struct Line {
@@ -217,16 +214,12 @@ fn draw_tendril(p: &mut Painter, c: &[u32], seed: f64, f: f64, q: &Tendril, i: u
                 c[5]
             };
             p.line(ax, ay, bx, by, col, 1.0);
-            if q2.w >= 1.0 && j % 3 == 0 {
-                p.glow(ax, ay, if bright { 6.0 } else { 4.0 }, c[4], if bright { if hot { 0.4 } else { 0.24 } } else { 0.12 });
-            }
         }
     }
     // where it touches, the glass flares
     if bright {
         p.circle(q.ex, q.ey, 1.6, c[6], 1.0);
         p.px(q.ex, q.ey, WHITE);
-        p.glow(q.ex, q.ey, FEET_GLOW, c[5], 0.55);
         if q.rim {
             let mut s = -1.0;
             while s <= 1.0 {
@@ -234,8 +227,6 @@ fn draw_tendril(p: &mut Painter, c: &[u32], seed: f64, f: f64, q: &Tendril, i: u
                 s += 2.0;
             }
         }
-    } else {
-        p.glow(q.ex, q.ey, 6.0, c[4], 0.25);
     }
 }
 
@@ -246,7 +237,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let f = (t * FPS + 1e-6).floor() % N;
     let ph = f / N;
     let n = o.num("tendrils");
-    let (core, wob, hot_p, glow, beats, depth) = (o.num("core"), o.num("wobble"), o.num("hot"), o.num("glow"), o.num("beats"), o.num("depth"));
+    let (core, wob, hot_p, glow, beats, depth) = (o.num("core"), o.num("wobble"), o.num("hot"), o.num("core_glow"), o.num("beats"), o.num("depth"));
+    let tendrils_glow = o.num("tendrils_glow");
     let r = rng!(seed, 3, f);
     let pulse = PULSE[0] + depth * js::sin(ph * TAU * beats) + 0.1 * (r.next() - 0.5);
     let ts: Vec<Tendril> = (0..n as usize).map(|i| tendril(i as f64, n, ph, seed)).collect();
@@ -260,33 +252,38 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.blend(x, y, if d > RG - 4.0 { c[1] } else { c[0] }, 0.22 + 0.4 * js::pow(d / RG, 4.0));
         }
     });
-    p.glow(GX, GY, RG + GLOBE_GLOW[0], c[3], GLOBE_GLOW[1] * pulse * glow);
-    p.glow_ring(GX, GY, RG - 1.0, RING_W, c[3], 0.22 * pulse);
-    for (i, q) in ts.iter().enumerate() {
-        if !q.front {
-            draw_tendril(p, &c, seed, f, q, i, false, wob, hot_p);
+    p.glowing(tendrils_glow, |p| {
+        for (i, q) in ts.iter().enumerate() {
+            if !q.front {
+                draw_tendril(p, &c, seed, f, q, i, false, wob, hot_p);
+            }
         }
-    }
+    });
     // the core
     let cr = core + 0.5 * pulse;
-    p.circle(GX, GY, cr + 1.3, c[3], 1.0);
-    p.circle(GX, GY, cr, c[5], 1.0);
-    p.circle(GX - 0.6, GY - 0.6, cr * 0.55, c[6], 1.0);
-    p.circle(GX - 0.8, GY - 0.8, cr * 0.25, WHITE, 1.0);
-    p.glow(GX, GY, CORE_GLOW[0], c[5], CORE_GLOW[1] * pulse * glow);
-    for (i, q) in ts.iter().enumerate() {
-        if q.front {
-            draw_tendril(p, &c, seed, f, q, i, true, wob, hot_p);
+    p.glowing(glow * pulse, |p| {
+        p.circle(GX, GY, cr + 1.3, c[3], 1.0);
+        p.circle(GX, GY, cr, c[5], 1.0);
+        p.circle(GX - 0.6, GY - 0.6, cr * 0.55, c[6], 1.0);
+        p.circle(GX - 0.8, GY - 0.8, cr * 0.25, WHITE, 1.0);
+    });
+    p.glowing(tendrils_glow, |p| {
+        for (i, q) in ts.iter().enumerate() {
+            if q.front {
+                draw_tendril(p, &c, seed, f, q, i, true, wob, hot_p);
+            }
         }
-    }
-    // the glass shell
-    p.ring(GX, GY, RG + 1.6, 1.0, c[1], 1.0);
-    p.ring(GX, GY, RG + 0.6, 1.1, |_v: f64, a: f64| if a > 2.2 && a < 3.3 { c[5] } else if a > 0.3 && a < 1.3 { c[4] } else { c[3] }, 1.0);
-    p.arc(GX, GY, RG - 1.6, 1.3, 3.55, 4.55, |u: f64, _: f64| if u > 0.25 && u < 0.7 { WHITE } else { c[6] }, 1.0);
-    let mut a = 0.35;
-    while a < 1.15 {
-        p.dot(GX + js::cos(a) * (RG - 2.6), GY + js::sin(a) * (RG - 2.6), c[4], 0.85);
-        a += 0.045;
-    }
-    p.px(GX - RG * 0.42, GY - RG * 0.62, WHITE);
+    });
+    // the glass shell lights what is round the globe, half as much as the core
+    p.glowing(0.5 * glow * pulse, |p| {
+        p.ring(GX, GY, RG + 1.6, 1.0, c[1], 1.0);
+        p.ring(GX, GY, RG + 0.6, 1.1, |_v: f64, a: f64| if a > 2.2 && a < 3.3 { c[5] } else if a > 0.3 && a < 1.3 { c[4] } else { c[3] }, 1.0);
+        p.arc(GX, GY, RG - 1.6, 1.3, 3.55, 4.55, |u: f64, _: f64| if u > 0.25 && u < 0.7 { WHITE } else { c[6] }, 1.0);
+        let mut a = 0.35;
+        while a < 1.15 {
+            p.dot(GX + js::cos(a) * (RG - 2.6), GY + js::sin(a) * (RG - 2.6), c[4], 0.85);
+            a += 0.045;
+        }
+        p.px(GX - RG * 0.42, GY - RG * 0.62, WHITE);
+    });
 }

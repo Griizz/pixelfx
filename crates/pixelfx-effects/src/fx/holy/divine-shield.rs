@@ -1,5 +1,5 @@
 use super::lib_::{actor_box, oval, shape_of, sparkle_reach};
-use pixelfx::core::bounds::{ellipse_reach, reach};
+use pixelfx::core::bounds::{ellipse_reach, glow_reach, reach};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::HashMap;
@@ -16,15 +16,15 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         // palette: GOLD
-        options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "radius": 29, "meridians": 4, "film": 1, "rim_glow": 0.32, "body_glow": 0.3, "sparkles": 9, "motes": 12, "seed": 8 }"##,
+        options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "radius": 29, "meridians": 4, "film": 1, "bubble_glow": 1, "sparkles": 9, "motes": 12, "sparkles_glow": 1, "seed": 8 }"##,
         controls: &[
             Control { key: "radius", label: "Bubble radius", group: "Bubble", help: "Size of the bubble round the character.", kind: ControlKind::Num { min: 24.0, max: 38.0, step: 1.0 } },
             Control { key: "meridians", label: "Meridians", group: "Bubble", help: "Lines of longitude turning on the bubble, twice this many in all.", kind: ControlKind::Count { min: 2, max: 8 } },
             Control { key: "film", label: "Film", group: "Bubble", help: "How opaque the thin gold film is.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
-            Control { key: "rim_glow", label: "Rim glow", group: "Light", help: "Glow round the rim of the bubble.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.02 } },
-            Control { key: "body_glow", label: "Body glow", group: "Light", help: "How strongly the bubble lights the character.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.02 } },
+            Control::glow("bubble_glow", "Bubble"),
             Control { key: "sparkles", label: "Sparkles", group: "Sparkles", help: "Sparkles winking on the skin of the bubble.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "motes", label: "Motes", group: "Sparkles", help: "Motes rising inside the bubble.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control::glow("sparkles_glow", "Sparkles"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -54,27 +54,28 @@ const D: f64 = 2.4;
 const CY: f64 = -22.0;
 const TILT: f64 = 0.34;
 const FLOOR_SY: f64 = 0.26;
-// the rim's glow is `RIM_GLOW` wide and the bubble's `BACK_GLOW` of its radius; the north pole's sparkle (arm
-// `POLE_ARM.0 + round(POLE_ARM.1 + POLE_ARM.2 sin)`), the skin's (`SKIN_LAT`, arm `SKIN_ARM.0 + SKIN_ARM.1 k`); the
-// glints on the floor seal, a glow of `FLOOR_GLOW` every `FLOOR_STEP` of its radius, two steps out
-const RIM_GLOW: f64 = 6.0;
+// the light the bubble throws round itself, its radius times `BACK_GLOW`, and on the character, `BODY_LIGHT`; the north
+// pole's sparkle (arm `POLE_ARM.0 + round(POLE_ARM.1 + POLE_ARM.2 sin)`), the skin's (`SKIN_LAT`, arm `SKIN_ARM.0 +
+// SKIN_ARM.1 k`)
 const BACK_GLOW: f64 = 1.1;
+const BODY_LIGHT: f64 = 0.3;
 const POLE_ARM: [f64; 3] = [2.0, 1.5, 1.5];
 const SKIN_LAT: [f64; 2] = [-1.2, 1.3];
 const SKIN_ARM: [f64; 2] = [1.0, 2.5];
-const FLOOR_GLOW: f64 = 12.0;
-const FLOOR_STEP: f64 = 0.5;
 
-// the bubble and its rim glow, the sparkles on its skin and at its pole, the seal on the floor and its glow, and the
-// outline of the character it lights; the radius moves them
+// the bubble and the light round it, the sparkles on its skin and at its pole, the seal on the floor, and the outline of
+// the character it lights; the radius moves them
 fn extent(o: &Opts) -> Extent {
     let r = o.num("radius");
     let rf = (r * r - CY * CY).sqrt();
     let skin = sparkle_reach(0.0, 0.0, SKIN_ARM[0] + SKIN_ARM[1]).r - 0.5;
-    let mut e = reach(0.0, CY, js::max(r + RIM_GLOW, r * BACK_GLOW)).union(reach(0.0, CY, r + skin));
+    let bg = o.num("bubble_glow");
+    let rim = reach(0.0, CY, r + 1.0);
+    // the sparkles on the skin stand out of it by their arms
+    let mut e = rim.union(glow_reach(0.0, CY, r * BACK_GLOW, 0.14 * bg)).union(reach(0.0, CY, r + skin));
     e = e.union(sparkle_reach(0.0, CY - r * js::cos(TILT), POLE_ARM[0] + POLE_ARM[1] + POLE_ARM[1]));
-    let far = 2.0 * FLOOR_STEP * rf;
-    e = e.union(ellipse_reach(0.0, 0.0, rf, rf * FLOOR_SY)).union(reach(far, 0.0, FLOOR_GLOW)).union(reach(-far, 0.0, FLOOR_GLOW));
+    e = e.union(ellipse_reach(0.0, 0.0, rf, rf * FLOOR_SY));
+    e = e.union(reach(0.0, CY, r));
     if let Some(a) = o.actor() {
         e = e.union(actor_box(a));
     }
@@ -176,8 +177,9 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     film(p, t, o, true);
     lattice(p, t, o, true);
     // where it meets the floor: the far half of a bright seal
-    oval(p, 0.0, 0.0, rf, rf * FLOOR_SY, c[5], 0.8, Some(&|g: f64| js::sin(g) < 0.0));
-    p.glow(0.0, CY, r * BACK_GLOW, c[4], 0.14);
+    p.glowing(o.num("bubble_glow"), |p| oval(p, 0.0, 0.0, rf, rf * FLOOR_SY, c[5], 0.8, Some(&|g: f64| js::sin(g) < 0.0)));
+    // the bubble's own light round it has no pixel of its own to come from
+    p.glow(0.0, CY, r * BACK_GLOW, c[4], 0.14 * o.num("bubble_glow"));
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -189,10 +191,13 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     // the bubble lights the character from all round
     if let Some(a) = o.actor() {
         for [x, y] in shape_of(a).out {
-            p.light(x, y, c[5], o.num("body_glow"));
+            p.light(x, y, c[5], BODY_LIGHT * o.num("bubble_glow"));
         }
     }
+    let (bg, sg) = (o.num("bubble_glow"), o.num("sparkles_glow"));
     film(p, t, o, false);
+    let phi = (t / D) * (PI / mer);
+    p.glowing(bg, |p| {
     lattice(p, t, o, false);
     // the rim
     let sw = sheen(t, D);
@@ -209,9 +214,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         p.dot(js::cos(g) * (r - 1.0), CY + js::sin(g) * (r - 1.0), c[4], 0.35 + 0.3 * lit);
         j += 1.0;
     }
-    p.glow_ring(0.0, CY, r, RIM_GLOW, c[4], o.num("rim_glow"));
     // where the meridians cross the equator the lattice catches the light
-    let phi = (t / D) * (PI / mer);
     for k in 0..(2.0 * mer) as usize {
         let [x, y, z] = on_sphere(r, 0.0, phi + (k as f64 * PI) / mer);
         if z < r * 0.15 {
@@ -223,15 +226,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 p.blend(x + dx, y + dy, c[6], 0.7);
             }
         }
-        p.glow(x, y, 4.0, c[5], 0.3);
     }
     let [px0, py0, _] = on_sphere(r, PI / 2.0, 0.0);
-    sparkle(p, px0, py0, POLE_ARM[0] + js::round(POLE_ARM[1] + POLE_ARM[2] * js::sin((t / D) * TAU * 2.0)), WHITE, c[6], 0.45);
+    sparkle(p, px0, py0, POLE_ARM[0] + js::round(POLE_ARM[1] + POLE_ARM[2] * js::sin((t / D) * TAU * 2.0)), WHITE, c[6], 0.0);
     // two glints chase each other round the rim
     for off in [0.0, PI] {
         let g = (t / D) * TAU + off + 0.8;
-        sparkle(p, js::cos(g) * r, CY + js::sin(g) * r, 2.0, WHITE, c[6], 0.4);
+        sparkle(p, js::cos(g) * r, CY + js::sin(g) * r, 2.0, WHITE, c[6], 0.0);
     }
+    });
     // a bubble's shine
     let mut g = 3.55;
     while g < 4.2 {
@@ -246,13 +249,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     // the near half of the floor seal and a pool of light
     p.on(Layer::Back);
-    oval(p, 0.0, 0.0, rf, rf * FLOOR_SY, |g: f64| if js::sin(g) > 0.6 { WHITE } else { c[6] }, 1.0, Some(&|g: f64| js::sin(g) >= 0.0));
-    for i in -2..=2 {
-        p.glow(i as f64 * rf * FLOOR_STEP, 0.0, FLOOR_GLOW, c[4], 0.18);
-    }
+    p.glowing(bg, |p| oval(p, 0.0, 0.0, rf, rf * FLOOR_SY, |g: f64| if js::sin(g) > 0.6 { WHITE } else { c[6] }, 1.0, Some(&|g: f64| js::sin(g) >= 0.0)));
     // sparkles winking on its skin as it turns, motes rising inside
     p.on(Layer::Base);
-    cycle(t, D, o.num("sparkles") as usize, seed, |g: &Rng| g.range(0.35, 0.6), |age, life, rr, _| {
+    p.glowing(sg, |p| cycle(t, D, o.num("sparkles") as usize, seed, |g: &Rng| g.range(0.35, 0.6), |age, life, rr, _| {
         let lat = rr.range(SKIN_LAT[0], SKIN_LAT[1]);
         let lon = rr.range(0.0, TAU) + phi;
         let [x, y, z] = on_sphere(r, lat, lon);
@@ -261,9 +261,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             return;
         }
         let arm = SKIN_ARM[0] + SKIN_ARM[1] * k * rr.range(0.6, 1.0);
-        sparkle(p, x, y, arm, WHITE, c[6], 0.45 * k);
-    });
-    cycle(t, D, o.num("motes") as usize, seed + 1.0, |g: &Rng| g.range(1.2, 2.2), |age, life, rr, _| {
+        p.glowing(k, |p| sparkle(p, x, y, arm, WHITE, c[6], 0.0));
+    }));
+    p.glowing(sg, |p| cycle(t, D, o.num("motes") as usize, seed + 1.0, |g: &Rng| g.range(1.2, 2.2), |age, life, rr, _| {
         let x0 = rr.range(-0.7, 0.7) * r;
         let u = age / life;
         let x = x0 + js::sin(u * 6.0 + rr.range(0.0, 6.0)) * 2.0;
@@ -272,6 +272,5 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             return;
         }
         p.dot(x, y, if u < 0.5 { c[6] } else { c[5] }, js::sin(u * PI));
-        p.light(x, y, c[5], 0.4 * js::sin(u * PI));
-    });
+    }));
 }

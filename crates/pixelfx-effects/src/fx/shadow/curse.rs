@@ -1,7 +1,7 @@
 // The tint that floods the character and the gas round it are adapted from Sprite Fusion's open-source poison
 // aura (https://www.spritefusion.com/pixel-art-vfx/poison), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{attract, lit, puff_reach, ring_fast, unlight, vapour, PuffLight, Puffs, PuffsOpts, PK};
-use pixelfx::core::bounds::{self, box_reach, glow_reach, rect, Fly};
+use pixelfx::core::bounds::{self, box_reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -17,15 +17,17 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         // palette: VOID
-        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "bone": ["#170f26", "#4a3a6e", "#7f6ea6", "#b3a4d4", "#e2d8f6"], "gather": 1, "stamp_sparks": 22, "embers": 1, "haze": 1, "drip": 1, "tint": 0.6, "skull_glow": 0.25, "chunks": 24, "grit": 26, "dust": 7, "seed": 9 }"##,
+        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "bone": ["#170f26", "#4a3a6e", "#7f6ea6", "#b3a4d4", "#e2d8f6"], "gather": 1, "gathering_glow": 1, "stamp_sparks": 22, "embers": 1, "skull_glow": 1, "haze": 1, "drip": 1, "tint": 0.6, "curse_glow": 1, "chunks": 24, "grit": 26, "dust": 7, "seed": 9 }"##,
         controls: &[
             Control { key: "gather", label: "Gathering motes", group: "Gathering", help: "How many wisps and motes gather over the head before the skull lands.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control::glow("gathering_glow", "Gathering"),
             Control { key: "stamp_sparks", label: "Stamp sparks", group: "Skull", help: "Sparks thrown off when the skull stamps down.", kind: ControlKind::Count { min: 0, max: 50 } },
-            Control { key: "skull_glow", label: "Skull glow", group: "Skull", help: "Strength of the glow round the burning skull.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.05 } },
             Control { key: "embers", label: "Eye embers", group: "Skull", help: "How many embers and wisps rise off the burning eyes.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control::glow("skull_glow", "Skull"),
             Control { key: "haze", label: "Violet haze", group: "Curse", help: "How much violet haze swirls round the skull.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
             Control { key: "drip", label: "Curse drip", group: "Curse", help: "How much of the curse runs down into the head.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
             Control { key: "tint", label: "Body tint", group: "Curse", help: "How strongly the curse floods the body violet.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control::glow("curse_glow", "Curse"),
             Control { key: "chunks", label: "Bone chunks", group: "Break", help: "Chunks of bone that tumble when the skull breaks.", kind: ControlKind::Count { min: 0, max: 50 } },
             Control { key: "grit", label: "Grit", group: "Break", help: "Grit that rains down when the skull breaks.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "dust", label: "Dust puffs", group: "Break", help: "Dust that rises when the skull breaks.", kind: ControlKind::Count { min: 0, max: 16 } },
@@ -68,19 +70,16 @@ const CRACK: f64 = 1.72;
 const BREAK: f64 = 1.98;
 
 // the gathering: where the motes start (distance from the skull, squashed in y, speed round it) and the wisps
-// (distance, size); the light swirl (radius, growth, strength, growth) and its ring (radius, growth); the stamp's
-// lights (radius, white radius, then below the head: how far, radius, strength), sparks (speed from, to, life from,
-// to, lift) and soot (speed from, to, life from, to, size from, to, lift)
+// (distance, size); the ring (radius, growth); the stamp's light on the head (how far below it, radius, strength),
+// sparks (speed from, to, life from, to, lift) and soot (speed from, to, life from, to, size from, to, lift)
 const GATHER_D: Rg = (22.0, 44.0);
 const GATHER_FLAT: f64 = 0.8;
 const GATHER_V: f64 = 60.0;
 const WISP_D: Rg = (20.0, 34.0);
 const WISP_SIZE: Rg = (3.0, 5.5);
-const GATHER_GLOW: (f64, f64, f64, f64) = (14.0, 16.0, 0.2, 0.5);
 const GATHER_RING: Rg = (4.0, 30.0);
 // the pull inward outweighs the tangential speed, so what gathers stays within this much of where it starts
 const GATHER_SLACK: f64 = 12.0;
-const STAMP_LIGHT: Rg = (64.0, 30.0);
 const HEAD_LIGHT: (f64, f64, f64) = (12.0, 40.0, 0.6);
 const STAMP_SPARK: (f64, f64, f64, f64, f64) = (80.0, 160.0, 0.2, 0.5, 30.0);
 const STAMP_SOOT: (f64, f64, f64, f64, f64, f64, f64) = (20.0, 45.0, 0.6, 0.9, 2.5, 4.5, 10.0);
@@ -104,7 +103,8 @@ const HEAD: f64 = -38.0;
 // the break: chunks (start x, y; push on the sideways speed by how far out, from, to, and a spread; vertical speed;
 // gravity, drag, bounce; life; size), grit (x, y, sideways speed, vertical speed, life), dust (x, y, sideways speed,
 // vertical speed, life, size, delay), what a landed chunk kicks up (sideways speed, rise, life, size), the eyes' last
-// fire (sideways speed, rise, life, size) and the break's light (radius, strength)
+// fire (sideways speed, rise, life, size) and the break's light (radius, strength), which has no drawn source and
+// follows the skull's glow
 const CHUNK_AT: Rg = (8.5, 9.0);
 const CHUNK_PUSH: (f64, f64, f64) = (2.5, 6.0, 12.0);
 const CHUNK_VY: Rg = (-70.0, 10.0);
@@ -117,20 +117,19 @@ const LANDED: (f64, Rg, Rg, Rg) = (12.0, (4.0, 10.0), (0.35, 0.6), (1.5, 2.5));
 const FLAME_PUFF: (f64, f64, f64, f64) = (6.0, -30.0, 0.5, 2.6);
 const BREAK_LIGHT: Rg = (40.0, 0.5);
 // the skull's slam (the scale it falls from and sheds), squash, shake and bob, and the eyes' fire swelling as it
-// cracks; its sparkle's size and glow, the stamp's shock ring (radius, growth) and the tint's glow (radius, strength)
+// cracks; its sparkle's size and the stamp's shock ring (radius, growth)
 const SLAM: Rg = (1.7, 0.7);
 const SQUASH: f64 = 0.16;
 const SHAKE: f64 = 4.0;
 const BOB: f64 = 1.2;
 const EYE_BURN: f64 = 0.4;
 const SPARKLE: f64 = 14.0;
-const SKULL_GLOW: f64 = 26.0;
 const SHOCK: Rg = (10.0, 26.0);
-const TINT_GLOW: Rg = (30.0, 0.3);
 
-// the skull and the light round it, the gathering and the stamp's sparks and soot, what burns off it, the break's
-// chunks, grit and dust, and the cursed body when there's an actor
+// the skull, the gathering and the stamp's sparks and soot, what burns off it, the break's
+// chunks, grit and dust, the cursed body when there's an actor, and the light they throw
 fn extent(o: &Opts) -> Extent {
+    let (sg, cg) = (o.num("skull_glow"), o.num("curse_glow"));
     let (head, body) = match o.actor() {
         Some(a) => (a.y, Some((a.x, a.y, a.w, a.h))),
         None => (HEAD, None),
@@ -142,9 +141,12 @@ fn extent(o: &Opts) -> Extent {
     let shake = SHAKE * (BREAK - CRACK) + 1.0;
     let body_skull = rect([-hw - shake, hw + shake], [SY - hh - BOB - 1.0, SY + hh + BOB + 1.0]).union(skull.grow(SPARKLE + 4.0));
     let eyes = rect([EYES[0][0] - 2.0 * shake, EYES[1][0] + 2.0 * shake], [SY + EYES[0][1] - 9.0, SY + EYES[0][1] + 1.0]);
-    let lights = lit(skull, STAMP_LIGHT.0, 1.0).union(lit(Extent::point(0.0, head + HEAD_LIGHT.0), HEAD_LIGHT.1, HEAD_LIGHT.2)).union(lit(eyes, 8.0, 0.7)).union(glow_reach(0.0, SY, SKULL_GLOW, o.num("skull_glow")));
-    let rings = skull.grow(GATHER_RING.0 + GATHER_RING.1 + 1.0).union(Extent::point(0.0, SY + 2.0).grow(SHOCK.0 + SHOCK.1 + 3.0));
-    let gather = rect([-GATHER_D.1, GATHER_D.1], [SY - GATHER_D.1 * GATHER_FLAT, SY + GATHER_D.1 * GATHER_FLAT]).grow(GATHER_SLACK + 4.0);
+    // the light with no drawn source: the stamp's on the head and the break's flash
+    let lights = lit(Extent::point(0.0, head + HEAD_LIGHT.0), HEAD_LIGHT.1, HEAD_LIGHT.2 * sg).union(lit(skull, BREAK_LIGHT.0, BREAK_LIGHT.1 * sg));
+    let ring = skull.grow(GATHER_RING.0 + GATHER_RING.1 + 1.0);
+    let shock = Extent::point(0.0, SY + 2.0).grow(SHOCK.0 + SHOCK.1 + 3.0);
+    let gather = rect([-GATHER_D.1, GATHER_D.1], [SY - GATHER_D.1 * GATHER_FLAT, SY + GATHER_D.1 * GATHER_FLAT]).grow(GATHER_SLACK + 4.0).union(ring);
+    let gathering = gather;
     let stamp = fly([-6.0, 6.0], [SY - 6.0, SY + 6.0], [0.0; 2], [0.0; 2], STAMP_SPARK.3).polar([0.0, TAU], [STAMP_SPARK.0, STAMP_SPARK.1]).push([0.0; 2], [-STAMP_SPARK.4; 2]);
     let soot = fly([-8.0, 8.0], [SY - 6.0, SY + 6.0], [-STAMP_SOOT.1, STAMP_SOOT.1], [-STAMP_SOOT.1 * 0.6 - STAMP_SOOT.6, STAMP_SOOT.1 * 0.6 - STAMP_SOOT.6], STAMP_SOOT.3);
     let puffs = puff_reach(PK::SOOT, &soot, STAMP_SOOT.5);
@@ -153,7 +155,7 @@ fn extent(o: &Opts) -> Extent {
     let eye_x = [EYES[0][0] - EYE_SMOKE.0, EYES[1][0] + EYE_SMOKE.0];
     let embers = bounds::ember(&fly([EYES[0][0], EYES[1][0]], [SY + EYES[0][1] - EMBERS.3; 2], [-EMBERS.0, EMBERS.0], [-(EMBERS.1).1, -(EMBERS.1).0], (EMBERS.2).1), 1.0);
     let smoke = puff_reach(PK::SOOT, &fly(eye_x, [SY + EYES[0][1] - EMBERS.3; 2], [-EYE_SMOKE.1, EYE_SMOKE.1], [-(EYE_SMOKE.2).1, -(EYE_SMOKE.2).0], (EYE_SMOKE.3).1), (EYE_SMOKE.4).1);
-    let haze = vapour(&fly([-SMOKE_HAZE.0, SMOKE_HAZE.0], [SY - SMOKE_HAZE.1, SY + SMOKE_HAZE.1], [-SMOKE_HAZE.2, SMOKE_HAZE.2], [(SMOKE_HAZE.3).0, (SMOKE_HAZE.3).1], (SMOKE_HAZE.4).1), (SMOKE_HAZE.5).1, true);
+    let haze = vapour(&fly([-SMOKE_HAZE.0, SMOKE_HAZE.0], [SY - SMOKE_HAZE.1, SY + SMOKE_HAZE.1], [-SMOKE_HAZE.2, SMOKE_HAZE.2], [(SMOKE_HAZE.3).0, (SMOKE_HAZE.3).1], (SMOKE_HAZE.4).1), (SMOKE_HAZE.5).1, cg);
     let drip = bounds::mote(&fly([-DRIP.0, DRIP.0], [SY + DRIP_AT; 2], [-DRIP.1, DRIP.1], [(DRIP.2).0, (DRIP.2).1], (DRIP.3).1), 0.8).union(puff_reach(PK::SOOT, &fly([-DRIP_SOOT.0, DRIP_SOOT.0], [SY + DRIP_AT; 2], [-DRIP_SOOT.1, DRIP_SOOT.1], [(DRIP_SOOT.2).0, (DRIP_SOOT.2).1], (DRIP_SOOT.3).1), (DRIP_SOOT.4).1));
     let (sw, sh) = body.map_or((STAR_BOX.0, STAR_BOX.1 + head), |a| (a.2, a.3 - STAR_INSET + head));
     let stars = bounds::twinkle(&fly([-sw / 2.0, sw / 2.0], [head + STAR_INSET, sh], [0.0; 2], [STAR_RISE; 2], STAR_LIFE.1), STAR_SIZE.1);
@@ -164,10 +166,14 @@ fn extent(o: &Opts) -> Extent {
     let dust = puff_reach(PK::SOOT, &fly([-FALL_DUST.0, FALL_DUST.0], [SY + (FALL_DUST.1).0, SY + (FALL_DUST.1).1], [-FALL_DUST.2, FALL_DUST.2], [(FALL_DUST.3).0, (FALL_DUST.3).1], (FALL_DUST.4).1 + FALL_DUST.6), (FALL_DUST.5).1);
     let landed = puff_reach(PK::SOOT, &fly([-chunks.l, chunks.r], [-1.5; 2], [-LANDED.0, LANDED.0], [-(LANDED.1).1, -(LANDED.1).0], (LANDED.2).1), (LANDED.3).1);
     let flames = puff_reach(PK::FLAME, &fly([EYES[0][0], EYES[1][0]], [SY + EYES[0][1]; 2], [-FLAME_PUFF.0, FLAME_PUFF.0], [FLAME_PUFF.1; 2], FLAME_PUFF.2), FLAME_PUFF.3);
-    let light = lit(skull, BREAK_LIGHT.0, BREAK_LIGHT.1);
-    // the cursed body: its box, outlined, with a glow over its middle
-    let tint = body.map_or(Extent::ZERO, |(x, y, w, h)| box_reach(x - 1.0, y - 1.0, x + w + 1.0, y + h + 1.0).union(lit(Extent::point(0.0, y + h * 0.45), TINT_GLOW.0, TINT_GLOW.1)));
-    body_skull.union(eyes.grow(2.0)).union(lights).union(rings).union(gather).union(puffs).union(sparks).union(embers).union(smoke).union(haze).union(drip).union(stars).union(chunks).union(grit).union(dust).union(landed).union(flames).union(light).union(tint)
+    // the cursed body: its box, outlined
+    let tint = body.map_or(Extent::ZERO, |(x, y, w, h)| box_reach(x - 1.0, y - 1.0, x + w + 1.0, y + h + 1.0));
+    // what throws light: the skull and what it burns and throws off, what drifts off the curse and the body it floods
+    let skull_lit = body_skull.union(eyes.grow(2.0)).union(flames)
+        .union(sparks)
+        .union(embers);
+    let curse_lit = drip.union(stars).union(tint);
+    body_skull.union(eyes.grow(2.0)).union(lights).union(shock).union(gather).union(puffs).union(sparks).union(embers).union(smoke).union(haze).union(drip).union(stars).union(chunks).union(grit).union(dust).union(landed).union(flames).union(tint).union(skull_lit).union(gathering).union(curse_lit)
 }
 
 const SKULL: [&[u8]; 18] = [
@@ -228,7 +234,7 @@ fn cracks() -> Vec<Option<f64>> {
 
 // the skull at scale s (squashed by sq as it lands), shaken by (ox, oy)
 #[allow(clippy::too_many_arguments)]
-fn skull(p: &mut Painter, c: &[u32], k: &[u32], ck: &[Option<f64>], s: f64, sq: f64, ox: f64, oy: f64, white: bool, crack: f64) {
+fn skull(p: &mut Painter, c: &[u32], k: &[u32], ck: &[Option<f64>], s: f64, sq: f64, ox: f64, oy: f64, white: bool, crack: f64, glow: f64) {
     let pal = |ch: u8| -> u32 {
         match ch {
             b'k' => k[0],
@@ -247,7 +253,7 @@ fn skull(p: &mut Painter, c: &[u32], k: &[u32], ck: &[Option<f64>], s: f64, sq: 
     let cy = SY + oy;
     let hw = (SW / 2.0) * s + 1.0;
     let hh = (SH / 2.0) * s * sq + 1.0;
-    p.shade(cx - hw, cy - hh, cx + hw, cy + hh, |x, y, _| {
+    let tone = |x: f64, y: f64| -> u32 {
         let u = ((x - cx) / s + SW / 2.0).floor();
         let v = ((y - cy) / (s * sq) + SH / 2.0).floor();
         if !in_skull(u, v) {
@@ -263,6 +269,18 @@ fn skull(p: &mut Painter, c: &[u32], k: &[u32], ck: &[Option<f64>], s: f64, sq: 
             }
         }
         pal(ch)
+    };
+    // the bone throws light, the black of its outline and sockets none
+    let dark = |col: u32| col == k[0] || col == c[0];
+    p.glowing(glow, |p| {
+        p.shade(cx - hw, cy - hh, cx + hw, cy + hh, |x, y, _| {
+            let col = tone(x, y);
+            if dark(col) { 0 } else { col }
+        })
+    });
+    p.shade(cx - hw, cy - hh, cx + hw, cy + hh, |x, y, _| {
+        let col = tone(x, y);
+        if dark(col) { col } else { 0 }
     });
 }
 
@@ -286,7 +304,6 @@ fn eye_fire(p: &mut Painter, c: &[u32], x: f64, y: f64, t: f64, k: f64, i: usize
     // the pupil: a hard white point in the dark
     p.px(x, y, WHITE);
     p.px(x - 1.0, y, c[6]);
-    p.glow(x, y, 8.0, c[5], 0.5 * k);
 }
 
 struct Curse {
@@ -339,6 +356,16 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
 }
 
 impl Curse {
+    // what each particle kind throws, as a share of its group's glow: the skull's sparks and embers, the gathering's
+    // motes (the drip's once the skull has landed), the curse's haze and stars
+    fn set_glows(&mut self, o: &Opts) {
+        let (sg, gg, cg) = (o.num("skull_glow"), o.num("gathering_glow"), o.num("curse_glow"));
+        self.ps.glow[P::SPARK as usize] = sg;
+        self.ps.glow[P::EMBER as usize] = sg;
+        self.ps.glow[P::MOTE as usize] = if self.stamped { cg } else { gg };
+        self.ps.glow[P::VAPOUR as usize] = cg;
+        self.ps.glow[P::STAR as usize] = cg;
+    }
     fn light(&mut self, x: f64, y: f64, r: f64, c: u32, k: f64, life: f64) {
         self.lights.push(Light { x, y, r, color: c, k, life, max: life });
     }
@@ -378,8 +405,6 @@ impl Sim for Curse {
             self.stamped = true;
             self.ps.list.clear();
             self.puffs.list.clear();
-            self.light(0.0, SY, STAMP_LIGHT.0, c[5], 1.0, 0.35);
-            self.light(0.0, SY, STAMP_LIGHT.1, WHITE, 1.0, 0.1);
             self.light(0.0, self.head + HEAD_LIGHT.0, HEAD_LIGHT.1, c[4], HEAD_LIGHT.2, 0.5);
             for _ in 0..o.num("stamp_sparks") as usize {
                 let a = r.range(0.0, TAU);
@@ -548,6 +573,7 @@ impl Sim for Curse {
         self.ps.update(dt);
         self.puffs.update(dt);
         self.dust.update(dt);
+        self.set_glows(o);
     }
 
     fn has_draw_back(&self) -> bool {
@@ -572,56 +598,56 @@ impl Sim for Curse {
                 let pulse = 0.85 + 0.15 * js::sin(t * 9.0);
                 let pixels = a.pixels.as_deref().unwrap_or(&[]);
                 let (aw, ah) = (a.w as usize, a.h as usize);
-                for my in 0..ah {
-                    let u = my as f64 / a.h;
-                    if u > flood + 0.06 {
-                        break;
-                    }
-                    let edge = flood < 1.0 && (u - flood).abs() < 0.05;
-                    let band = flood >= 1.0 && (u - (((t - STAMP) * 1.3) % 1.4) + 0.2).abs() < 0.06;
-                    for mx in 0..aw {
-                        let c0 = pixels[my * aw + mx];
-                        if c0 == 0 {
-                            continue;
+                p.glowing(o.num("curse_glow"), |p| {
+                    for my in 0..ah {
+                        let u = my as f64 / a.h;
+                        if u > flood + 0.06 {
+                            break;
                         }
-                        let l = luma(c0);
-                        let cc = if l > 0.72 {
-                            c[6]
-                        } else if l > 0.5 {
-                            c[5]
-                        } else if l > 0.33 {
-                            c[4]
-                        } else if l > 0.18 {
-                            c[3]
-                        } else {
-                            c[2]
-                        };
-                        p.blend(
-                            a.x + mx as f64,
-                            a.y + my as f64,
-                            if edge { c[7] } else if band { c[6] } else { cc },
-                            if edge { 0.85 } else if band { 0.7 * kk } else { tint * kk * pulse },
-                        );
+                        let edge = flood < 1.0 && (u - flood).abs() < 0.05;
+                        let band = flood >= 1.0 && (u - (((t - STAMP) * 1.3) % 1.4) + 0.2).abs() < 0.06;
+                        for mx in 0..aw {
+                            let c0 = pixels[my * aw + mx];
+                            if c0 == 0 {
+                                continue;
+                            }
+                            let l = luma(c0);
+                            let cc = if l > 0.72 {
+                                c[6]
+                            } else if l > 0.5 {
+                                c[5]
+                            } else if l > 0.33 {
+                                c[4]
+                            } else if l > 0.18 {
+                                c[3]
+                            } else {
+                                c[2]
+                            };
+                            p.blend(
+                                a.x + mx as f64,
+                                a.y + my as f64,
+                                if edge { c[7] } else if band { c[6] } else { cc },
+                                if edge { 0.85 } else if band { 0.7 * kk } else { tint * kk * pulse },
+                            );
+                        }
                     }
-                }
-                // a crawling violet edge round the cursed body
-                let (c6, c4, h) = (c[6], c[4], a.h);
-                p.outline(
-                    &a.mask,
-                    a.x,
-                    a.y,
-                    |mx: f64, my: f64| if js::sin(my * 0.7 - t * 14.0 + mx * 0.3) > 0.2 { c6 } else { c4 },
-                    |_mx: f64, my: f64| if my / h <= flood { kk } else { 0.0 },
-                );
-                p.glow(0.0, a.y + a.h * 0.45, TINT_GLOW.0, c[4], TINT_GLOW.1 * kk * pulse);
+                    // a crawling violet edge round the cursed body
+                    let (c6, c4, h) = (c[6], c[4], a.h);
+                    p.outline(
+                        &a.mask,
+                        a.x,
+                        a.y,
+                        |mx: f64, my: f64| if js::sin(my * 0.7 - t * 14.0 + mx * 0.3) > 0.2 { c6 } else { c4 },
+                        |_mx: f64, my: f64| if my / h <= flood { kk } else { 0.0 },
+                    );
+                });
             }
         }
-        // the gathering: a dim swirl of light where the skull will be
+        // the gathering: a ring closing in on where the skull will be
         if t < STAMP {
             let q = t / STAMP;
-            p.glow(0.0, SY, GATHER_GLOW.0 + GATHER_GLOW.1 * q, c[5], GATHER_GLOW.2 + GATHER_GLOW.3 * q);
             if q > 0.15 {
-                ring_fast(p, 0.0, SY, GATHER_RING.0 + GATHER_RING.1 * (1.0 - ease::in_quad(q)), 1.0, if q > 0.7 { c[5] } else if q > 0.4 { c[4] } else { c[3] }, 1.0);
+                p.glowing(o.num("gathering_glow"), |p| ring_fast(p, 0.0, SY, GATHER_RING.0 + GATHER_RING.1 * (1.0 - ease::in_quad(q)), 1.0, if q > 0.7 { c[5] } else if q > 0.4 { c[4] } else { c[3] }, 1.0));
             }
         }
         // the skull: it slams down from big and pale, squashes, bobs while it burns, shakes as it cracks
@@ -633,17 +659,19 @@ impl Sim for Curse {
             let shake = if t > CRACK { (t - CRACK) * SHAKE } else { 0.0 };
             let ox = js::round(js::sin(t * 61.0) * shake);
             let oy = if land > 0.0 { js::round(js::sin(t * 3.4) * BOB) } else { 0.0 };
-            skull(p, c, k, &self.cracks, s, sq, ox, oy, t < STAMP + 0.067, smooth(CRACK, BREAK, t));
+            let sg = o.num("skull_glow");
+            skull(p, c, k, &self.cracks, s, sq, ox, oy, t < STAMP + 0.067, smooth(CRACK, BREAK, t), sg);
             let burn = smooth(STAMP + 0.1, STAMP + 0.25, t);
-            if u >= 1.0 {
-                for (i, [ex, ey]) in EYES.iter().enumerate() {
-                    eye_fire(p, c, ox + ex, SY + oy + ey, t, burn * (1.0 + EYE_BURN * smooth(CRACK, BREAK, t)), i);
+            p.glowing(sg, |p| {
+                if u >= 1.0 {
+                    for (i, [ex, ey]) in EYES.iter().enumerate() {
+                        eye_fire(p, c, ox + ex, SY + oy + ey, t, burn * (1.0 + EYE_BURN * smooth(CRACK, BREAK, t)), i);
+                    }
                 }
-            }
-            if u < 1.2 {
-                sparkle(p, 0.0, SY, SPARKLE * (1.0 - u / 1.2), c[7], c[5], 0.6);
-            }
-            p.glow(0.0, SY, SKULL_GLOW, c[4], o.num("skull_glow"));
+                if u < 1.2 {
+                    sparkle(p, 0.0, SY, SPARKLE * (1.0 - u / 1.2), c[7], c[5], 0.0);
+                }
+            });
         }
         // the stamp's shock ring
         let ru = (t - STAMP - 0.08) / 0.3;
@@ -652,11 +680,13 @@ impl Sim for Curse {
             ring_fast(p, 0.0, SY + 2.0, SHOCK.0 + SHOCK.1 * ease::out_cubic(ru), js::max(1.0, 2.5 * (1.0 - ru)), |v: f64, _: f64| if v > 0.5 { WHITE } else { c6 }, 1.2 - ru);
         }
         self.bits.draw(p);
-        self.puffs.draw(p, PK::FLAME, None);
+        // the eyes' last fire throws light with the skull's
+        p.glowing(o.num("skull_glow"), |p| self.puffs.draw(p, PK::FLAME, None));
         self.ps.draw(p, Some(Pass::Front));
+        // the lights with no drawn source follow the skull's glow
         for l in &self.lights {
             let q = l.life / l.max;
-            p.glow(l.x, l.y, l.r * (0.6 + 0.4 * q), l.color, l.k * q * q);
+            p.glow(l.x, l.y, l.r * (0.6 + 0.4 * q), l.color, l.k * q * q * o.num("skull_glow"));
         }
         // bone keeps its own colours under the glow (all but the stamp's white frame)
         if (STAMP + 0.067..BREAK).contains(&t) {

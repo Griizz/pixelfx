@@ -25,6 +25,8 @@ pub static EFFECT: Effect = Effect {
             "puddles": 5,
             "mist": 1,
             "haze": 1,
+            "rain_glow": 1,
+            "ground_glow": 1,
             "seed": 4
         }"##,
         steps: &[("density", Step::Num(0.05)), ("length", Step::Num(0.05)), ("slant", Step::Num(0.02)), ("mist", Step::Num(0.05)), ("haze", Step::Num(0.05))],
@@ -32,9 +34,11 @@ pub static EFFECT: Effect = Effect {
             Control { key: "density", label: "Rain density", group: "Rain", help: "How many drops fall at every depth.", kind: ControlKind::Num { min: 0.1, max: 2.5, step: 0.05 } },
             Control { key: "near", label: "Near drops", group: "Rain", help: "Long bright drops that splash close up.", kind: ControlKind::Count { min: 0, max: 120 } },
             Control { key: "length", label: "Streak length", group: "Rain", help: "How long the streaks of the nearer drops are.", kind: ControlKind::Num { min: 0.4, max: 2.0, step: 0.05 } },
+            Control::glow("rain_glow", "Rain"),
             Control { key: "slant", label: "Wind slant", group: "Wind", help: "How far the wind blows the rain: negative to the left, positive to the right.", kind: ControlKind::Num { min: -0.5, max: 0.5, step: 0.02 } },
             Control { key: "puddles", label: "Puddles", group: "Ground", help: "Puddles on the wet floor that drops ring.", kind: ControlKind::Count { min: 0, max: 10 } },
             Control { key: "mist", label: "Ground mist", group: "Ground", help: "Low mist drifting over the wet floor.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
+            Control::glow("ground_glow", "Ground"),
             Control { key: "haze", label: "Overcast haze", group: "Sky", help: "How thick the grey haze hanging in the sky is.", kind: ControlKind::Num { min: 0.0, max: 1.6, step: 0.05 } },
             Control { key: "palette", label: "Colours", group: "Colour", help: "Ramp of the rain and the night, dark to bright.", kind: ControlKind::Palette },
         ],
@@ -109,7 +113,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     {
         let mut q = clip(p, &EFFECT.meta);
         q.p.on(Layer::Back);
-        floor(&mut q, t, s, &c, &pp);
+        floor(&mut q, t, s, &c, &pp, o.num("ground_glow"));
         q.p.on(Layer::Base);
         for l in 0..3 {
             layer(&mut q, t, s, &c, &pp, l, o);
@@ -131,7 +135,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
 // one depth of rain: each slot falls a whole number of times a loop, somewhere new each time
 #[allow(clippy::too_many_arguments)]
 fn layer(q: &mut Clip, t: f64, s: f64, c: &[u32], pp: &[Pool], l: usize, o: &Opts) {
-    let (density, slant, lg) = (o.num("density"), o.num("slant"), o.num("length"));
+    let (density, slant, lg, rg) = (o.num("density"), o.num("slant"), o.num("length"), o.num("rain_glow"));
     let ly = &LAYERS[l];
     let sd = s * 11.0 + l as f64;
     let [c0, c1, c2] = ly.col.map(|i| c[i]);
@@ -140,7 +144,7 @@ fn layer(q: &mut Clip, t: f64, s: f64, c: &[u32], pp: &[Pool], l: usize, o: &Opt
     let g = field(s + 21.0, 256, 128, &[4, 8, 16]);
     let sweep = (256.0 * t) / D;
     let (ux, uy) = (ux(slant), uy(slant));
-    trips(t, D, n as usize, sd, ly.m[0], ly.m[1], |u, k, m, i| {
+    q.glowing(rg, |q| trips(t, D, n as usize, sd, ly.m[0], ly.m[1], |u, k, m, i| {
         let j = wrap(k, m);
         // gusts: sheets of heavier and lighter rain sweep across with the wind
         if l < 2 && rand!(sd, i, j, 7) > 0.35 + 1.3 * (sample(&g, (-166.0 + rand!(sd, i, j, 2) * 332.0) * 0.8 + sweep, 9.0 + l as f64 * 40.0) - 0.32) {
@@ -156,16 +160,21 @@ fn layer(q: &mut Clip, t: f64, s: f64, c: &[u32], pp: &[Pool], l: usize, o: &Opt
         // far drops thin out before they end; near ones are whole
         let a = if ly.z.is_some() { 1.0 } else { js::min(1.0, (1.0 - u) * 5.0) };
         if ly.len <= 2.0 {
-            q.dot(x, y, c2, a);
-            q.dot(x - ux, y - uy, c1, a * 0.8);
+            q.glowing(0.0, |q| {
+                q.dot(x, y, c2, a);
+                q.dot(x - ux, y - uy, c1, a * 0.8);
+            });
         } else {
-            q.line(x - ux * len, y - uy * len, x - ux * len * 0.45, y - uy * len * 0.45, c0, |v: f64| a * (0.35 + 0.65 * v));
-            q.line(x - ux * len * 0.45, y - uy * len * 0.45, x - ux, y - uy, c1, a);
-            q.dot(x, y, c2, a);
-        }
-        // near drops catch the light
-        if ly.near {
-            q.glow(x, y - 2.0, 4.0, c[5], 0.12);
+            q.glowing(0.0, |q| {
+                q.line(x - ux * len, y - uy * len, x - ux * len * 0.45, y - uy * len * 0.45, c0, |v: f64| a * (0.35 + 0.65 * v));
+                q.line(x - ux * len * 0.45, y - uy * len * 0.45, x - ux, y - uy, c1, a);
+            });
+            // near drops catch the light
+            if ly.near {
+                q.dot(x, y, c2, a);
+            } else {
+                q.glowing(0.0, |q| q.dot(x, y, c2, a));
+            }
         }
         let Some(lz) = ly.z else { return };
         // the drops before this one landed: a crown on the ground, or rings sliding apart along a puddle
@@ -184,12 +193,20 @@ fn layer(q: &mut Clip, t: f64, s: f64, c: &[u32], pp: &[Pool], l: usize, o: &Opt
             let size = ly.size[0] + ((z - lz[0]) / (lz[1] - lz[0])) * (ly.size[1] - ly.size[0]);
             let pool = if ly.near { pool_at(pp, xp, z) } else { None };
             if let Some(pool) = pool {
-                rings(q, xp, pool, age, c);
-            } else if crown(q, xp, z, age, size, SplashCol { hot: c[6], cool: c[4], white: WHITE }, rand!(sd, i, jp, 4)) && ly.near && age < 0.1 {
-                q.glow(xp, z - 1.0, 5.0, c[5], 0.3 * (1.0 - age / 0.1));
+                q.glowing(0.0, |q| {
+                    rings(q, xp, pool, age, c);
+                });
+            } else if ly.near && age < 0.1 {
+                q.glowing(1.0 - age / 0.1, |q| {
+                    crown(q, xp, z, age, size, SplashCol { hot: c[6], cool: c[4], white: WHITE }, rand!(sd, i, jp, 4));
+                });
+            } else {
+                q.glowing(0.0, |q| {
+                    crown(q, xp, z, age, size, SplashCol { hot: c[6], cool: c[4], white: WHITE }, rand!(sd, i, jp, 4));
+                });
             }
         }
-    });
+    }));
 }
 
 // a drop in a puddle: a bright point, then rings seen edge-on, so two short dashes sliding apart, twice
@@ -220,7 +237,7 @@ fn rings(q: &mut Clip, x: f64, pool: Pool, age: f64, c: &[u32]) {
 }
 
 // the wet floor: a clean wet edge (a lit lip over a dark line), a dark sheen, puddle strips holding the sky
-fn floor(q: &mut Clip, t: f64, _s: f64, c: &[u32], pp: &[Pool]) {
+fn floor(q: &mut Clip, t: f64, _s: f64, c: &[u32], pp: &[Pool], gl: f64) {
     pass(q.p, &EFFECT.meta, 0.0, 9.5, |x, y, out| {
         if y < 1.0 {
             out.c = c[4];
@@ -249,8 +266,7 @@ fn floor(q: &mut Clip, t: f64, _s: f64, c: &[u32], pp: &[Pool]) {
     // a glint that slides slowly along each puddle
     for (i, p) in pp.iter().enumerate() {
         let gx = js::round(p.x0 + 3.0 + (p.x1 - p.x0 - 6.0) * (0.5 + 0.5 * js::sin((PI * 2.0 * t) / D + i as f64 * 1.9)));
-        q.px(gx, p.y, c[6]);
-        q.glow(gx, p.y, 4.0, c[5], 0.2);
+        q.glowing(gl, |q| q.px(gx, p.y, c[6]));
     }
 }
 

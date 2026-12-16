@@ -6,7 +6,6 @@
 
 #![allow(dead_code)]
 
-use pixelfx::core::bounds::{glow_radius, reach};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::Arc;
@@ -217,7 +216,7 @@ impl Ghosts {
     }
 }
 
-/// A light that flares at t0 and dies over life, for loops: k falls with life².
+/// A light that flares at t0 and dies over life, for loops: k falls with life². It has no drawn source of its own.
 #[allow(clippy::too_many_arguments)]
 pub fn flash(p: &mut Painter, t: f64, t0: f64, x: f64, y: f64, r: f64, c: u32, k: f64, life: f64) {
     let a = t - t0;
@@ -233,10 +232,10 @@ pub fn since(t: f64, t0: f64, d: f64) -> f64 {
     (((t - t0) % d) + d) % d
 }
 
-/// An electric arc along a path: a dark halo, a bright body, a white-hot core while it's fresh, light along
-/// it. C: [halo, body, glow]; k: 1 fresh, falling to 0; w: weight. JS defaults: k 1, w 1.
+/// An electric arc along a path: a dark halo, a bright body and a white-hot core while it's fresh; the body and core
+/// light what is round them when drawn inside a `glowing` scope. C: [halo, body]; k: 1 fresh, falling to 0; w: weight.
 pub fn stroke_arc(p: &mut Painter, pts: &[[f64; 2]], c: &[u32], k: f64, w: f64) {
-    let (halo, body, glow) = (c[0], c[1], c[2]);
+    let (halo, body) = (c[0], c[1]);
     for pass in 0..3 {
         for i in 1..pts.len() {
             let [ax, ay] = pts[i - 1];
@@ -247,7 +246,8 @@ pub fn stroke_arc(p: &mut Painter, pts: &[[f64; 2]], c: &[u32], k: f64, w: f64) 
                 let x = ax + ((bx - ax) * d) / l;
                 let y = ay + ((by - ay) * d) / l;
                 if pass == 0 {
-                    p.circle(x, y, (if k > 0.6 { ARC_HALO } else { 1.1 }) * w, halo, 1.0);
+                    let r = (if k > 0.6 { ARC_HALO } else { 1.1 }) * w;
+                    p.glowing(0.0, |p| p.circle(x, y, r, halo, 1.0));
                 } else if pass == 1 {
                     p.circle(x, y, (if k > 0.6 { 0.9 } else { 0.6 }) * w, body, 1.0);
                 } else if k > 0.3 {
@@ -255,26 +255,16 @@ pub fn stroke_arc(p: &mut Painter, pts: &[[f64; 2]], c: &[u32], k: f64, w: f64) 
                 }
                 d += 0.5;
             }
-            if pass == 0 && i % 3 == 0 {
-                p.glow(ax, ay, ARC_GLOW * w, glow, ARC_GLOW_K * k);
-            }
         }
     }
 }
 
-/// The cells `glow_ring` round a circle of radius `big_r` with a falloff of width `r` covers.
-pub fn glow_ring_reach(x: f64, y: f64, big_r: f64, r: f64, k: f64) -> Extent {
-    reach(x, y, big_r + glow_radius(r, k))
-}
-
-/// What `stroke_arc` draws round a path: a halo of radius `ARC_HALO * w` when fresh, a glow of `ARC_GLOW * w` at `ARC_GLOW_K * k`.
+/// What `stroke_arc` draws round a path: a halo of radius `ARC_HALO * w` when fresh.
 const ARC_HALO: f64 = 1.6;
-const ARC_GLOW: f64 = 9.0;
-const ARC_GLOW_K: f64 = 0.45;
 
-/// How far `stroke_arc` of weight `w` and freshness at most `k` reaches past its path's points.
-pub fn arc_grow(w: f64, k: f64) -> f64 {
-    js::max(ARC_HALO * w, glow_radius(ARC_GLOW * w, ARC_GLOW_K * k)) + 0.5
+/// How far `stroke_arc` of weight `w` reaches past its path's points.
+pub fn arc_grow(w: f64) -> f64 {
+    ARC_HALO * w + 0.5
 }
 
 /// How far a `bolt` of chord `l` strays from its straight line: the offset of a midpoint is at most `jag` of its

@@ -1,5 +1,5 @@
 use super::lib_::{draw_word, shake, shake_reach, skewed, spell, word_reach, Word, WordItem, WordStyle};
-use pixelfx::core::bounds::{box_reach, ellipse_reach, glow_reach, mote, rect, spark, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, ellipse_reach, mote, reach, rect, spark, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -23,17 +23,25 @@ pub static EFFECT: Effect = Effect {
             "sparks": 26,
             "twinkle": 0.1,
             "whoosh": 10,
+            "counter_glow": 1,
+            "slam_glow": 1,
+            "motion_glow": 1,
+            "sparkle_glow": 1,
             "seed": 6
         }"##,
         controls: &[
             Control { key: "count", label: "Combo count", group: "Counter", help: "The number shown.", kind: ControlKind::Count { min: 1, max: 99 } },
+            Control::glow("counter_glow", "Counter"),
             Control { key: "hold", label: "Hold time", group: "Timing", help: "Seconds before the combo whooshes out.", kind: ControlKind::Num { min: 0.7, max: 1.1, step: 0.05 } },
             Control { key: "shake", label: "Slam shake", group: "Slam", help: "How hard the screen shakes when it lands.", kind: ControlKind::Num { min: 0.0, max: 6.0, step: 0.5 } },
             Control { key: "rays", label: "Slam spikes", group: "Slam", help: "Spikes of the white star behind the slam.", kind: ControlKind::Count { min: 0, max: 16 } },
             Control { key: "sparks", label: "Slam sparks", group: "Slam", help: "Sparks thrown out when it lands.", kind: ControlKind::Count { min: 1, max: 50 } },
+            Control::glow("slam_glow", "Slam"),
             Control { key: "lines", label: "Speed lines", group: "Motion", help: "Comic speed lines streaming behind it.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "whoosh", label: "Exit streaks", group: "Motion", help: "Streaks left behind as it whooshes out.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control::glow("motion_glow", "Motion"),
             Control { key: "twinkle", label: "Twinkle", group: "Sparkle", help: "Chance per frame of a sparkle popping off the count.", kind: ControlKind::Num { min: 0.0, max: 0.4, step: 0.02 } },
+            Control::glow("sparkle_glow", "Sparkle"),
             Control { key: "palette", label: "Colours", group: "Colour", help: "Text and glow ramp, dark to light.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -51,7 +59,7 @@ const BASE: f64 = 12.0;
 // stretch) and ring (start, growth, x radius, y radius), the words (smear in, smear out, beat pulse, lean of the
 // count and of the label), the timer bar (below the base, height), the slam sparks (spread, top speed, x, y, life,
 // y squash, lift), the sparkles off the count (rise y, x speed, rise speed, life, size), the exit streaks, the
-// lights (x, radius, strength), the glow (x, radius, base, flash, pulse) and the sparkle (x, y, arm)
+// glow of the count (extra light at the slam, on the beat) and the sparkle (x, y, arm)
 const LINE: [f64; 2] = [60.0, 100.0];
 const SPIKE: [f64; 4] = [14.0, 24.0, 1.3, 1.4];
 const RING: [f64; 4] = [20.0, 34.0, 1.5, 0.75];
@@ -62,8 +70,7 @@ const BAR: [f64; 2] = [5.0, 4.0];
 const SPARKS: [f64; 7] = [1.2, 300.0, 20.0, 8.0, 0.3, 0.6, 20.0];
 const TWINKLES: [f64; 5] = [30.0, 10.0, 20.0, 0.45, 1.6];
 const WHOOSH: [f64; 7] = [-50.0, 30.0, -14.0, 10.0, 320.0, 10.0, 0.14];
-const LIGHTS: [[f64; 3]; 2] = [[0.0, 70.0, 0.7], [-20.0, 34.0, 0.8]];
-const GLOW: [f64; 5] = [-20.0, 60.0, 0.2, 0.5, 0.25];
+const GLOW: [f64; 2] = [2.5, 1.25];
 const SPARKLE: [f64; 3] = [-2.0, -14.0, 6.0];
 
 // a burst of speed lines across the frame, re-thrown every frame like a comic panel; k fades them
@@ -99,7 +106,9 @@ struct ComboCounter {
     shadow: u32,
     seed: f64,
     ps: Particles,
-    lights: Lights,
+    counter_glow: f64,
+    slam_glow: f64,
+    sparkle_glow: f64,
     big: Word,
     lab: Word,
     w: f64,
@@ -120,8 +129,10 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
     let shadow = scale(c[0], 0.5);
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
-    let lights = Lights::new();
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
+    ps.glow[P::SPARK as usize] = o.num("slam_glow");
+    ps.glow[P::STAR as usize] = o.num("sparkle_glow");
+    ps.glow[P::MOTE as usize] = o.num("motion_glow");
     let big = spell(&format!("x{}", js::num_to_string(js::round(o.num("count")))), "big");
     let lab = spell(&o.text("label"), "big");
     let w = big.w * BS + 4.0 + lab.w * LS;
@@ -134,7 +145,9 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         shadow,
         seed: o.num("seed"),
         ps,
-        lights,
+        counter_glow: o.num("counter_glow"),
+        slam_glow: o.num("slam_glow"),
+        sparkle_glow: o.num("sparkle_glow"),
         big,
         lab,
         w,
@@ -193,21 +206,21 @@ fn extent(o: &Opts) -> Extent {
         }
     }
     let shake = shake_reach(o.num("shake"));
-    let mut e = moved.plus(shake).union(box_reach(-LINE[1], -LINE[0] / 2.0, LINE[1], LINE[0] / 2.0)).union(glow_reach(GLOW[0], 0.0, GLOW[1], GLOW[2] + GLOW[3] + GLOW[4]).plus(shake));
-    if o.num("rays") > 0.0 {
-        let (cx, l) = (x0 + big.w * BS / 2.0, SPIKE[1] * SPIKE[2]);
-        e = e.union(rect([cx - l * SPIKE[3], cx + l * SPIKE[3]], [-l, l]).grow(3.0));
-    }
-    e = e.union(glow_reach(x0 + w + SPARKLE[0], BASE + SPARKLE[1], 4.0 + 2.0 * SPARKLE[2], 0.5));
-    for [lx, lr, lk] in LIGHTS {
-        e = e.union(glow_reach(lx, 0.0, lr, lk));
-    }
+    let words = moved.plus(shake);
+    let mut e = words.union(box_reach(-LINE[1], -LINE[0] / 2.0, LINE[1], LINE[0] / 2.0)).union(words);
+    let (cx, l) = (x0 + big.w * BS / 2.0, SPIKE[1] * SPIKE[2]);
+    let slam = if o.num("rays") > 0.0 { rect([cx - l * SPIKE[3], cx + l * SPIKE[3]], [-l, l]).grow(3.0) } else { Extent::ZERO };
+    let slam = slam.union(ellipse_reach(0.0, 0.0, (RING[0] + RING[1]) * RING[2], (RING[0] + RING[1]) * RING[3])).plus(shake);
+    e = e.union(slam);
+    e = e.union(reach(x0 + w + SPARKLE[0], BASE + SPARKLE[1], SPARKLE[2] + 1.0));
     let sparks = Fly::at(0.0, 0.0, SPARKS[4]).x(-SPARKS[2], SPARKS[2]).y(-SPARKS[3], SPARKS[3]);
     for a in [[-SPARKS[0], SPARKS[0]], [PI - SPARKS[0], PI + SPARKS[0]]] {
-        e = e.union(skewed(sparks, a, [120.0, SPARKS[1]], 1.0, SPARKS[5], SPARKS[6], |f| spark(f, f64::INFINITY)));
+        let s = skewed(sparks, a, [120.0, SPARKS[1]], 1.0, SPARKS[5], SPARKS[6], |f| spark(f, f64::INFINITY));
+        e = e.union(s);
     }
-    e = e.union(twinkle(&Fly::over([x0, x0 + big.w * BS], [BASE - TWINKLES[0], BASE], [-TWINKLES[1], TWINKLES[1]], [-TWINKLES[2], -5.0], TWINKLES[3]), TWINKLES[4]));
-    e.union(mote(&Fly::over([WHOOSH[0], WHOOSH[1]], [WHOOSH[2], WHOOSH[3]], [220.0, WHOOSH[4]], [-WHOOSH[5], WHOOSH[5]], WHOOSH[6]), 1.0))
+    let tw = twinkle(&Fly::over([x0, x0 + big.w * BS], [BASE - TWINKLES[0], BASE], [-TWINKLES[1], TWINKLES[1]], [-TWINKLES[2], -5.0], TWINKLES[3]), TWINKLES[4]);
+    let wh = mote(&Fly::over([WHOOSH[0], WHOOSH[1]], [WHOOSH[2], WHOOSH[3]], [220.0, WHOOSH[4]], [-WHOOSH[5], WHOOSH[5]], WHOOSH[6]), 1.0);
+    e.union(tw).union(tw.union(reach(x0 + w + SPARKLE[0], BASE + SPARKLE[1], SPARKLE[2] + 1.0))).union(wh)
 }
 
 impl ComboCounter {
@@ -240,8 +253,6 @@ impl Sim for ComboCounter {
         let t = self.t;
         if !self.hit && t >= HIT {
             self.hit = true;
-            self.lights.add(LIGHTS[0][0], 0.0, LIGHTS[0][1], c[5], LIGHTS[0][2], 0.4);
-            self.lights.add(LIGHTS[1][0], 0.0, LIGHTS[1][1], WHITE, LIGHTS[1][2], 0.1);
             for _ in 0..self.sparks {
                 let an = r.range(-SPARKS[0], SPARKS[0]) + (if r.chance(0.3) { PI } else { 0.0 });
                 let sp = r.range(120.0, SPARKS[1]);
@@ -275,7 +286,6 @@ impl Sim for ComboCounter {
             }
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -296,20 +306,22 @@ impl Sim for ComboCounter {
         if (0.0..0.07).contains(&hk) {
             let cx = x0 + (big_w * BS) / 2.0;
             let kk = if hk < 0.035 { 1.0 } else { SPIKE[2] };
-            for &[an, l] in &self.spikes {
-                let ca = js::cos(an) * SPIKE[3];
-                let sa = js::sin(an);
-                if kk == 1.0 {
-                    p.beam(cx, 0.0, cx + ca * l, sa * l, 3.0, |u: f64, _: f64| if u < 0.5 { WHITE } else { c[6] }, 1.0);
-                } else {
-                    p.line(cx + ca * l * 0.5, sa * l * 0.5, cx + ca * l * kk, sa * l * kk, c[5], 1.0);
+            p.glowing(self.slam_glow, |p| {
+                for &[an, l] in &self.spikes {
+                    let ca = js::cos(an) * SPIKE[3];
+                    let sa = js::sin(an);
+                    if kk == 1.0 {
+                        p.beam(cx, 0.0, cx + ca * l, sa * l, 3.0, |u: f64, _: f64| if u < 0.5 { WHITE } else { c[6] }, 1.0);
+                    } else {
+                        p.line(cx + ca * l * 0.5, sa * l * 0.5, cx + ca * l * kk, sa * l * kk, c[5], 1.0);
+                    }
                 }
-            }
+            });
         }
         let rk = (t - HIT) / 0.32;
         if rk > 0.0 && rk < 1.0 {
             let r = RING[0] + RING[1] * ease::out_cubic(rk);
-            p.ellipse(sx, sy, r * RING[2], r * RING[3], if rk < 0.3 { WHITE } else { c[5] }, |d: f64, _: f64| if d > 1.0 - 1.5 / (r * RING[3]) { 1.25 - rk } else { 0.0 });
+            p.glowing(self.slam_glow * (1.0 - rk), |p| p.ellipse(sx, sy, r * RING[2], r * RING[3], if rk < 0.3 { WHITE } else { c[5] }, |d: f64, _: f64| if d > 1.0 - 1.5 / (r * RING[3]) { 1.25 - rk } else { 0.0 }));
         }
         self.ps.draw(p, None);
         // the words: smeared while they fly, white on the slam, a pulse on the beat, a drained timer underneath
@@ -333,7 +345,9 @@ impl Sim for ComboCounter {
         if a > 0.0 {
             let sh = seg(t, 0.62, 0.86);
             let items: Vec<WordItem> = self.layout(x + sx, pulse, stretch, flash, a).into_iter().map(|it| WordItem { y: it.y + sy, ..it }).collect();
-            draw_word(
+            // brighter at the slam and on the beat
+            let slam_flash = if (HIT..HIT + 0.15).contains(&t) { 1.0 - (t - HIT) / 0.15 } else { 0.0 };
+            p.glowing(self.counter_glow * (a + GLOW[0] * slam_flash + GLOW[1] * pulse), |p| draw_word(
                 p,
                 &items,
                 &WordStyle {
@@ -347,7 +361,7 @@ impl Sim for ComboCounter {
                     shine_y: Some(BASE - 28.0),
                     glint: Some(c[6]),
                 },
-            );
+            ));
             // the combo timer: a thin bar under the words, draining until it goes
             let bk = seg(t, HIT + 0.1, HIT + 0.2) * (if t > hold { 0.0 } else { 1.0 });
             if bk > 0.0 {
@@ -364,11 +378,9 @@ impl Sim for ComboCounter {
                 }
             }
         }
-        p.glow(sx + GLOW[0], 0.0, GLOW[1], c[4], GLOW[2] * a + (if (HIT..HIT + 0.15).contains(&t) { GLOW[3] * (1.0 - (t - HIT) / 0.15) } else { 0.0 }) + GLOW[4] * pulse);
         let g = (t - 0.86) / 0.22;
         if g > 0.0 && g < 1.0 {
-            sparkle(p, x0 + w + SPARKLE[0], BASE + SPARKLE[1], SPARKLE[2] * js::sin(g * PI), c[7], c[5], 0.5);
+            p.glowing(self.sparkle_glow, |p| sparkle(p, x0 + w + SPARKLE[0], BASE + SPARKLE[1], SPARKLE[2] * js::sin(g * PI), c[7], c[5], 0.0));
         }
-        self.lights.draw(p);
     }
 }

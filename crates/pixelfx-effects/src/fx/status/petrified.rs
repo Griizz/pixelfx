@@ -29,19 +29,25 @@ pub static EFFECT: Effect = Effect {
             "stars": 6,
             "smoke": 12,
             "dust": 6,
+            "creeping_stone_glow": 1,
+            "cracks_glow": 1,
+            "burst_glow": 1,
             "seed": 3
         }"##,
         controls: &[
             Control { key: "grit", label: "Creep grit", group: "Creeping stone", help: "Grit and dust spat per second by the creeping edge.", kind: ControlKind::Num { min: 0.0, max: 150.0, step: 5.0 } },
             Control { key: "pebbles", label: "Pebbles", group: "Creeping stone", help: "Pebbles dropping off the statue per second while it holds.", kind: ControlKind::Num { min: 0.0, max: 5.0, step: 0.2 } },
+            Control::glow("creeping_stone_glow", "Creeping stone"),
             Control { key: "cracks", label: "Cracks", group: "Cracks", help: "Cracks running out from the chest.", kind: ControlKind::Count { min: 1, max: 12 } },
             Control { key: "crack_len", label: "Crack length", group: "Cracks", help: "How far the cracks run.", kind: ControlKind::Num { min: 6.0, max: 24.0, step: 1.0 } },
             Control { key: "chips", label: "Crack chips", group: "Cracks", help: "Chips popped off the cracks per second.", kind: ControlKind::Num { min: 0.0, max: 30.0, step: 1.0 } },
+            Control::glow("cracks_glow", "Cracks"),
             Control { key: "chunks", label: "Chunks", group: "Burst", help: "Stone chunks tumbling out of the burst.", kind: ControlKind::Count { min: 1, max: 36 } },
             Control { key: "flakes", label: "Flakes", group: "Burst", help: "Pale flakes of stone skin.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "stars", label: "Glints", group: "Burst", help: "Glints twinkling in the dust.", kind: ControlKind::Count { min: 0, max: 12 } },
             Control { key: "smoke", label: "Dust cloud", group: "Burst", help: "Puffs of dust rolling along the floor.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "dust", label: "Rising dust", group: "Burst", help: "Larger puffs rising from the statue.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control::glow("burst_glow", "Burst"),
             Control { key: "palette", label: "Stone colours", group: "Colour", help: "Stone ramp, dark to light.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -74,10 +80,8 @@ const SHATTER: f64 = 2.2;
 // the crack's start on the chest, as parts of the body's width and height
 const OX: f64 = 0.55;
 const OY: f64 = 0.42;
-// the shudder before it breaks (px), the crack glow and the glow along the creeping edge (radius, strength)
+// the shudder before it breaks (px)
 const SHUDDER: f64 = 1.2;
-const CRACK_GLOW: (f64, f64) = (12.0, 0.25);
-const EDGE_GLOW: (f64, f64) = (5.0, 0.18);
 // the creeping edge spits grit (vx, vy, life; size when big), dust (offset out, vx, vy, life, size) and motes (vx, vy, life, size)
 const SPIT_VX: (f64, f64) = (15.0, 60.0);
 const SPIT_VY: (f64, f64) = (30.0, 90.0);
@@ -92,7 +96,8 @@ const SPIT_MOTE_VX: (f64, f64) = (40.0, 90.0);
 const SPIT_MOTE_VY: (f64, f64) = (20.0, 70.0);
 const SPIT_MOTE_LIFE: (f64, f64) = (0.15, 0.3);
 const SPIT_MOTE_SIZE: f64 = 0.5;
-// once set, the light (radius, strength) and the dust at its feet (across, up, vx, vy, life, size)
+// once set, the light (it has no pixels of its own, so the creeping stone's glow scales it: radius, strength) and the
+// dust at its feet (across, up, vx, vy, life, size)
 const SETTLE_GLOW: (f64, f64) = (34.0, 0.35);
 const SETTLE_X: f64 = 8.0;
 const SETTLE_UP: f64 = 2.0;
@@ -106,7 +111,8 @@ const PEBBLE_LIFE: (f64, f64) = (0.8, 1.2);
 const CHIP_VX: f64 = 40.0;
 const CHIP_VY: (f64, f64) = (30.0, 80.0);
 const CHIP_LIFE: (f64, f64) = (0.5, 0.9);
-// the burst's lights (radius, strength) both at 0.45 of the height
+// the burst's lights (no pixels of their own, so the burst's glow scales them: radius, strength) both at 0.45 of the
+// height
 const BURST_GLOW: [(f64, f64); 2] = [(46.0, 0.7), (30.0, 0.7)];
 const BURST_AT: f64 = 0.45;
 // chunks: speed, flatness of the fling out (down), extra lift, life, size, (gravity, drag, bounce)
@@ -157,7 +163,7 @@ const LAND_LIFE: (f64, f64) = (0.3, 0.6);
 const LAND_SIZE: (f64, f64) = (1.2, 2.2);
 const LAND_Y: f64 = -0.5;
 
-// the shuddering statue and its glows, the spit of the creeping edge, pebbles and chips, and the burst: chunks,
+// the shuddering statue and its lights, the spit of the creeping edge, pebbles and chips, and the burst: chunks,
 // grit, flakes, glints, the dust cloud and rising dust, and what the chunks and flakes kick up where they land
 fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
@@ -181,12 +187,16 @@ fn extent(o: &Opts) -> Extent {
     let pieces = bounds::bits(B::CHUNK, &chunk, CHUNK_PHYS.0, CHUNK_PHYS.1, CHUNK_PHYS.2, CHUNK_SIZE.1, CHUNK_SIZE.1.ceil() + 1.5)
         .union(bounds::shard(&flake, FLAKE_PHYS.0, FLAKE_PHYS.1, FLAKE_PHYS.2, FLAKE_SIZE.1));
     let land = Fly::at(0.0, LAND_Y, LAND_LIFE.1).x(-pieces.l, pieces.r).speed([-LAND_VX, LAND_VX], [-LAND_VY.1, -LAND_VY.0]);
-    sweep(actor_box(a), [-SHUDDER.ceil(), SHUDDER.ceil()], [0.0; 2])
-        .union(sweep(glow_reach(0.0, 0.0, EDGE_GLOW.0, EDGE_GLOW.1), x, y))
-        .union(glow_reach(cx, cy, CRACK_GLOW.0, CRACK_GLOW.1))
-        .union(glow_reach(0.0, a.y + a.h * 0.5, SETTLE_GLOW.0, SETTLE_GLOW.1))
-        .union(glow_reach(0.0, a.y + a.h * BURST_AT, BURST_GLOW[0].0, BURST_GLOW[0].1))
-        .union(glow_reach(0.0, a.y + a.h * BURST_AT, BURST_GLOW[1].0, BURST_GLOW[1].1))
+    let statue = sweep(actor_box(a), [-SHUDDER.ceil(), SHUDDER.ceil()], [0.0; 2]);
+    let g = [o.num("creeping_stone_glow"), o.num("cracks_glow"), o.num("burst_glow")];
+    statue
+        .union(statue)
+        .union(statue)
+        .union(bounds::mote(&spit_mote, SPIT_MOTE_SIZE))
+        .union(bounds::twinkle(&star, STAR_SIZE.1))
+        .union(glow_reach(0.0, a.y + a.h * 0.5, SETTLE_GLOW.0, SETTLE_GLOW.1 * g[0]))
+        .union(glow_reach(0.0, a.y + a.h * BURST_AT, BURST_GLOW[0].0, BURST_GLOW[0].1 * g[2]))
+        .union(glow_reach(0.0, a.y + a.h * BURST_AT, BURST_GLOW[1].0, BURST_GLOW[1].1 * g[2]))
         .union(bounds::grit(&spit, 0.0, SPIT_BIG))
         .union(bounds::dust(&spit_dust, SPIT_DUST_SIZE.1))
         .union(bounds::mote(&spit_mote, SPIT_MOTE_SIZE))
@@ -236,6 +246,8 @@ struct Knobs {
     stars: usize,
     smoke: usize,
     dust: usize,
+    // the glows of the creeping stone, the cracks and the burst
+    glow: [f64; 3],
 }
 
 struct Petrified {
@@ -287,7 +299,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let h = s.h;
     let seed = o.num("seed");
     let r = Rng::new(seed);
-    let ps = Particles::new(ParticlesOpts {
+    let mut ps = Particles::new(ParticlesOpts {
         rng: Some(r.clone()),
         ground: Some(Box::new(|_| 0.0)),
         sparks: Some(vec![c[7], c[6], c[5], c[4]]),
@@ -329,7 +341,10 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         stars: o.num("stars") as usize,
         smoke: o.num("smoke") as usize,
         dust: o.num("dust") as usize,
+        glow: [o.num("creeping_stone_glow"), o.num("cracks_glow"), o.num("burst_glow")],
     };
+    ps.glow[P::MOTE as usize] = k.glow[0];
+    ps.glow[P::STAR as usize] = k.glow[2];
     Box::new(Petrified { c, a, s, h, r, seed, ps, bits, lights, stone, cracks, ox, oy, t: 0.0, broke: false, settled: false, k })
 }
 
@@ -385,7 +400,7 @@ impl Sim for Petrified {
         }
         if !self.settled && t >= CREEP {
             self.settled = true;
-            self.lights.add(0.0, a.y + h * 0.5, SETTLE_GLOW.0, c[6], SETTLE_GLOW.1, 0.3);
+            self.lights.add(0.0, a.y + h * 0.5, SETTLE_GLOW.0, c[6], SETTLE_GLOW.1 * self.k.glow[0], 0.3);
             for _ in 0..8 {
                 let x = r.range(-SETTLE_X, SETTLE_X);
                 let y = -r.range(0.0, SETTLE_UP);
@@ -418,8 +433,8 @@ impl Sim for Petrified {
         }
         if !self.broke && t >= SHATTER {
             self.broke = true;
-            self.lights.add(0.0, a.y + h * BURST_AT, BURST_GLOW[0].0, c[6], BURST_GLOW[0].1, 0.5);
-            self.lights.add(0.0, a.y + h * BURST_AT, BURST_GLOW[1].0, WHITE, BURST_GLOW[1].1, 0.12);
+            self.lights.add(0.0, a.y + h * BURST_AT, BURST_GLOW[0].0, c[6], BURST_GLOW[0].1 * self.k.glow[2], 0.5);
+            self.lights.add(0.0, a.y + h * BURST_AT, BURST_GLOW[1].0, WHITE, BURST_GLOW[1].1 * self.k.glow[2], 0.12);
             // the statue bursts: chunks tumble out, grit sprays, dust rolls along the floor
             let cx = a.x + self.ox;
             let cy = a.y + self.oy;
@@ -559,57 +574,54 @@ impl Sim for Petrified {
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let t = self.t;
-        let (c, a, s, h) = (&self.c, &self.a, &self.s, self.h);
+        let (c, a) = (&self.c, &self.a);
         if t < SHATTER {
             // the shudder before it breaks
             let sh = if t >= CRACK { js::round(js::sin(t * 90.0) * js::min(1.0, (t - CRACK) / (SHATTER - CRACK)) * SHUDDER) } else { 0.0 };
             let white = t > SHATTER - 0.035;
-            for q in &self.stone {
-                let f = self.front(q.x);
-                let d = f - q.up;
-                if d < 0.0 {
-                    continue;
-                }
-                let x = a.x + q.x + sh;
-                let y = a.y + q.y;
-                // the crackling edge: bright, flickering
-                if d < 0.035 && t < CREEP {
-                    p.px(x, y, if rand!(q.x, q.y, (t * 24.0).floor()) < 0.5 { c[7] } else { c[6] });
-                } else if d < 0.07 && t < CREEP {
-                    p.px(x, y, c[5]);
-                } else {
-                    p.px(x, y, if white { WHITE } else { q.c });
-                }
-            }
-            if t < CREEP {
-                let mut mx = 0.0;
-                while mx < s.w {
-                    let my = ((1.0 - self.front(mx)) * h).floor();
-                    if s.on(mx, my) {
-                        p.glow(a.x + mx, a.y + my, EDGE_GLOW.0, c[6], EDGE_GLOW.1);
+            // (only the crackling edge throws light, the stone behind it does not)
+            p.glowing(self.k.glow[0], |p| {
+                for q in &self.stone {
+                    let f = self.front(q.x);
+                    let d = f - q.up;
+                    if d < 0.0 {
+                        continue;
                     }
-                    mx += 2.0;
+                    let x = a.x + q.x + sh;
+                    let y = a.y + q.y;
+                    // the crackling edge: bright, flickering
+                    if d < 0.035 && t < CREEP {
+                        p.px(x, y, if rand!(q.x, q.y, (t * 24.0).floor()) < 0.5 { c[7] } else { c[6] });
+                    } else if d < 0.07 && t < CREEP {
+                        p.px(x, y, c[5]);
+                    } else {
+                        p.glowing(0.0, |p| p.px(x, y, if white { WHITE } else { q.c }));
+                    }
                 }
-            }
+            });
             // the cracks running through it, fresh tips white
             if t >= CRACK {
                 let k = clamp((t - CRACK) / 0.3, 0.0, 1.0);
-                for pts in &self.cracks {
-                    let n = (pts.len() as f64 * k).floor();
-                    let mut i = 0.0;
-                    while i < n {
-                        let [x, y] = pts[i as usize];
-                        let px = (a.x + x).floor() + sh;
-                        let py = (a.y + y).floor();
-                        let fresh = i > n - 3.0;
-                        p.px(px, py, if fresh { WHITE } else { c[0] });
-                        if !fresh {
-                            p.px(px, py - 1.0, c[6]);
+                // (a crack's dark line throws no light, its bright lip and fresh tip do)
+                p.glowing(self.k.glow[1], |p| {
+                    for pts in &self.cracks {
+                        let n = (pts.len() as f64 * k).floor();
+                        let mut i = 0.0;
+                        while i < n {
+                            let [x, y] = pts[i as usize];
+                            let px = (a.x + x).floor() + sh;
+                            let py = (a.y + y).floor();
+                            let fresh = i > n - 3.0;
+                            if fresh {
+                                p.px(px, py, WHITE);
+                            } else {
+                                p.glowing(0.0, |p| p.px(px, py, c[0]));
+                                p.px(px, py - 1.0, c[6]);
+                            }
+                            i += 1.0;
                         }
-                        i += 1.0;
                     }
-                }
-                p.glow(a.x + self.ox, a.y + self.oy, CRACK_GLOW.0, c[6], CRACK_GLOW.1 * k);
+                });
             }
         }
         self.bits.draw(p);

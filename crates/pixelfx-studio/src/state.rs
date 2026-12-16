@@ -615,7 +615,7 @@ mod tests {
         assert_eq!(s.set_backdrop("none").unwrap().bg, "none");
         assert_eq!(s.set_seed(5000).unwrap().seed, Some(5000.0));
         assert_eq!(s.set_seed(0).unwrap().seed, Some(1.0));
-        assert_eq!(s.planes(), [Plane::Composite, Plane::Back, Plane::Base]);
+        assert_eq!(s.planes(), [Plane::Composite, Plane::Back, Plane::Base, Plane::EmitBack, Plane::EmitBase]);
     }
 
     #[test]
@@ -626,10 +626,10 @@ mod tests {
         s.set_plane(Plane::Back);
         built(&mut s, ready(3, false));
         // the effect still shows its layers while it is built again
-        assert_eq!(s.planes(), [Plane::Composite, Plane::Back, Plane::Base]);
+        assert_eq!(s.planes(), [Plane::Composite, Plane::Back, Plane::Base, Plane::EmitBack, Plane::EmitBase]);
         let r = s.apply(Update::Runner(done_on(3, 3, &["base"]))).expect("a render of the composite");
         assert_eq!((s.plane, r.planes), (Plane::Composite, vec![Plane::Composite]));
-        assert_eq!((s.backdrop.as_str(), s.planes()), ("dark", vec![Plane::Composite, Plane::Base]));
+        assert_eq!((s.backdrop.as_str(), s.planes()), ("dark", vec![Plane::Composite, Plane::Base, Plane::EmitBase]));
     }
 
     #[test]

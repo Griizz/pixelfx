@@ -283,7 +283,25 @@ fn read_controls(e: &Expr) -> Vec<ControlDef> {
     a.elems.iter().filter_map(control_def).collect()
 }
 
+/// `Control::glow("key", "Group")`: the Glow control's call form.
+fn glow_def(c: &syn::ExprCall) -> Option<ControlDef> {
+    let Expr::Path(f) = peel(&c.func) else { return None };
+    let mut names = f.path.segments.iter().rev().map(|s| s.ident.to_string());
+    if (names.next()?, names.next()?) != ("glow".to_string(), "Control".to_string()) {
+        return None;
+    }
+    let arg = |i: usize| match c.args.iter().nth(i).map(meta_value) {
+        Some(MetaValue::Str(t)) => Some(t),
+        _ => None,
+    };
+    let glow = pixelfx::core::fx::Control::glow("", "");
+    Some(ControlDef { key: arg(0)?, label: glow.label.into(), group: arg(1)?, help: glow.help.into(), kind: ControlKind::Glow })
+}
+
 fn control_def(e: &Expr) -> Option<ControlDef> {
+    if let Expr::Call(c) = peel(e) {
+        return glow_def(c);
+    }
     let Expr::Struct(s) = peel(e) else { return None };
     if last_ident(&s.path) != "Control" {
         return None;
@@ -308,6 +326,7 @@ fn control_kind(e: &Expr) -> Option<ControlKind> {
     match peel(e) {
         Expr::Path(p) => match last_ident(&p.path).as_str() {
             "Flag" => Some(ControlKind::Flag),
+            "Glow" => Some(ControlKind::Glow),
             "Color" => Some(ControlKind::Color),
             "Palette" => Some(ControlKind::Palette),
             _ => None,
@@ -372,6 +391,22 @@ mod tests {
         assert_eq!(kinds[6], &ControlKind::Num { min: -1.0, max: 1.0, step: 1.0 }, "negative and whole-number bounds");
         // the options and the meta field are still read beside it
         assert!(m.options.is_some() && m.meta_field("controls").is_some());
+    }
+
+    #[test]
+    fn a_glow_control_is_read_in_its_path_and_call_forms() {
+        let m = parse(&with_controls(
+            r#"controls: &[
+                Control { key: "a_glow", label: "Glow", group: "A", help: "", kind: ControlKind::Glow },
+                Control::glow("plasma_ball_glow", "Plasma ball"),
+                Control::glow("bad", 3),
+            ],"#,
+        ))
+        .unwrap();
+        let got: Vec<(&str, &str, &str, &ControlKind)> = m.controls.iter().map(|c| (c.key.as_str(), c.label.as_str(), c.group.as_str(), &c.kind)).collect();
+        assert_eq!(got, [("a_glow", "Glow", "A", &ControlKind::Glow), ("plasma_ball_glow", "Glow", "Plasma ball", &ControlKind::Glow)]);
+        assert_eq!(m.controls[1].help, pixelfx::core::fx::Control::glow("", "").help);
+        assert!(!m.controls[1].help.is_empty());
     }
 
     #[test]
@@ -449,7 +484,7 @@ mod tests {
     }
 
     /// Over every effect file: the meta and options parse, the options values re-scan, and the controls read are
-    /// exactly the `Control {` literals written, each over an option the file has.
+    /// exactly the `Control {` literals and `Control::glow(` calls written, each over an option the file has.
     #[test]
     fn all_244_files_parse_with_their_meta_options_and_controls() {
         let mut macro_files = 0;
@@ -465,9 +500,9 @@ mod tests {
             assert!(!o.values.is_empty());
             assert!(m.meta_field("name").is_some(), "{}", e.id);
             macro_files += usize::from(m.meta_macro);
-            let written = src.matches("Control {").count();
+            let written = src.matches("Control {").count() + src.matches("Control::glow(").count();
             assert!(!m.controls.is_empty(), "{}: no controls read", e.id);
-            assert_eq!(m.controls.len(), written, "{}: {} `Control {{` literals, {} read", e.id, written, m.controls.len());
+            assert_eq!(m.controls.len(), written, "{}: {} controls written, {} read", e.id, written, m.controls.len());
             for c in &m.controls {
                 assert!(o.values.iter().any(|v| v.path == c.key), "{}: control `{}` is not an option", e.id, c.key);
             }

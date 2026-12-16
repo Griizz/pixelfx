@@ -7,6 +7,7 @@ pub mod bake;
 pub mod chain;
 pub mod extent;
 pub mod color;
+pub mod emission;
 pub mod font;
 pub mod fx;
 pub mod js;

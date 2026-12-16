@@ -449,9 +449,9 @@ impl Target {
         }
         self.straw.retain(|s| s.age < s.life);
     }
-    /// Draw into a color buffer W x H with the floor under it at (X, Y).
+    /// Draw into the frame's colour (W x H) with the floor under it at (X, Y); what it paints emits nothing.
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(&self, c: &mut [u32], w: f64, h: f64, x: f64, y: f64, flip: bool) {
+    pub fn draw(&self, f: &mut Frame, w: f64, h: f64, x: f64, y: f64, flip: bool) {
         let tan = js::tan(self.theta);
         let sv = if self.shiver > 0.0 { if js::i32((self.clock * 30.0).floor()) & 1 != 0 { 1.0 } else { -1.0 } } else { 0.0 };
         let name = if self.flash_t > 0.0 { Some("flash") } else { self.skin };
@@ -469,16 +469,17 @@ impl Target {
                 let px = base + (if flip { -(xf - 19.0 + o) - 1.0 } else { xf - 19.0 + o });
                 let py = y - TH as f64 + r as f64;
                 if let Some(i) = pix(px, py, w, h) {
-                    c[i] = match sk {
+                    f.color[i] = match sk {
                         Some(s) => mix(col, s.1, s.2),
                         None => col,
                     };
+                    f.emit_put(i, 0.0);
                 }
             }
         }
     }
     #[allow(clippy::too_many_arguments)]
-    pub fn draw_straw(&self, c: &mut [u32], w: f64, h: f64, x: f64, y: f64, flip: bool) {
+    pub fn draw_straw(&self, f: &mut Frame, w: f64, h: f64, x: f64, y: f64, flip: bool) {
         for s in &self.straw {
             let col = STRAW[js::min(4.0, ((s.age / s.life) * 5.0).floor()) as usize];
             let lx = js::round(s.x);
@@ -488,7 +489,8 @@ impl Target {
                 let px = x + (if flip { -(lx + i) - 1.0 } else { lx + i });
                 let py = y + ly;
                 if let Some(j) = pix(px, py, w, h) {
-                    c[j] = col;
+                    f.color[j] = col;
+                    f.emit_put(j, 0.0);
                 }
             }
         }
@@ -853,14 +855,14 @@ impl ActInstance {
         let draw_targets = |s: &Self, f: &mut Frame| {
             if show_targets {
                 for g in &s.targets {
-                    g.draw(&mut f.color, w, h, fxx, fyy, flip);
+                    g.draw(f, w, h, fxx, fyy, flip);
                 }
             }
         };
         let draw_straw = |s: &Self, f: &mut Frame| {
             if show_targets {
                 for g in &s.targets {
-                    g.draw_straw(&mut f.color, w, h, fxx, fyy, flip);
+                    g.draw_straw(f, w, h, fxx, fyy, flip);
                 }
             }
         };
@@ -874,6 +876,7 @@ impl ActInstance {
                     let px = if flip { fxx - lx - i - 1.0 } else { fxx + lx + i };
                     if let Some(j) = pix(px, py, w, h) {
                         f.color[j] = c;
+                        f.emit_put(j, 0.0);
                     }
                 }
             }
@@ -901,6 +904,7 @@ impl ActInstance {
             let py = by + r.ys[i] as f64;
             if let Some(j) = pix(px, py, w, h) {
                 f.color[j] = color;
+                f.emit_put(j, 0.0);
                 // he stays crisp in front of his own after-images
                 if has_ghosts {
                     f.light[j] = 0;
@@ -987,6 +991,7 @@ impl ActInstance {
         }
         fb.color.copy_from_slice(&fa.color);
         fb.light.copy_from_slice(&fa.light);
+        fb.copy_emit_from(&fa);
         fb.mark_all();
         let tt = if meta.loop_ { if self.t < 0.0 { 0.0 } else { self.t % d } } else { clamp(self.t, 0.0, d) };
         let alpha = if active { actor_alpha_of(self.effect, tt, &self.fx.options) } else { 1.0 };
@@ -1014,8 +1019,8 @@ impl ActInstance {
             let r0 = sy - fyy + 38.0;
             c >= 0.0 && r0 >= 0.0 && c < 24.0 && r0 < 38.0 && rest_tab.mask[(r0 * 24.0 + c) as usize] == 1
         };
-        // copy into the color (light = false) or light (light = true) buffer
-        let copy = |f: &mut Frame, light: bool, sx: f64, sy: f64, s: u32| {
+        // copy into the color (light = false) or light (light = true) buffer; `e` is the emission strength of the colour
+        let copy = |f: &mut Frame, light: bool, sx: f64, sy: f64, s: u32, e: f32| {
             let (dx, dy) = shift_of(sy - fyy);
             let px = sx + (if flip { -dx } else { dx });
             let py = sy + dy;
@@ -1026,11 +1031,13 @@ impl ActInstance {
                 f.light[i] = 0xff00_0000 | (ch(16) << 16) | (ch(8) << 8) | ch(0);
             } else if s >> 24 == 255 || f.color[i] == 0 {
                 f.color[i] = s;
+                f.emit_put(i, e);
             } else {
                 let k = (s >> 24) as f64 / 255.0;
                 let d = f.color[i];
                 let ch = |n: u32| js::round(((s >> n) & 255) as f64 * k + ((d >> n) & 255) as f64 * (1.0 - k)) as u32;
                 f.color[i] = ((s >> 24).max(d >> 24) << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0);
+                f.emit_blend(i, e, k as f32);
             }
         };
         let wi = frame.w;
@@ -1041,7 +1048,7 @@ impl ActInstance {
             for sx in 0..wi {
                 let c = fa.color[sy * wi + sx];
                 if c != 0 {
-                    copy(frame, false, sx as f64, sy as f64, c);
+                    copy(frame, false, sx as f64, sy as f64, c, fa.emit_at(sy * wi + sx));
                 }
             }
         }
@@ -1078,10 +1085,10 @@ impl ActInstance {
                 let j = sy * wi + sx;
                 let (sxf, syf) = (sx as f64, sy as f64);
                 if fb.color[j] != 0 && fb.color[j] != fa.color[j] && !rest(sxf, syf) {
-                    copy(frame, false, sxf, syf, fb.color[j]);
+                    copy(frame, false, sxf, syf, fb.color[j], fb.emit_at(j));
                 }
                 if fb.light[j] & 0xffffff != 0 {
-                    copy(frame, true, sxf, syf, fb.light[j]);
+                    copy(frame, true, sxf, syf, fb.light[j], 0.0);
                 }
             }
         }
@@ -1981,5 +1988,52 @@ mod tests {
             assert_eq!(f.color.iter().filter(|&&c| c == FRONT).count(), 1);
             assert_eq!(at(&f, 20.0 + dx, -30.0 + dy), FRONT, "dx {dx}, dy {dy}");
         }
+    }
+    const GLOW: u32 = 0xff12_3456;
+    /// A glowing slab where the body stands, behind it.
+    fn glow_behind(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.glowing(1.0, |p| p.rect(-12.0, -38.0, 24.0, 38.0, GLOW, 1.0));
+    }
+    /// A glowing pixel beside the body, and a plain one next to it.
+    fn glow_beside(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.glowing(1.0, |p| p.px(20.0, -30.0, GLOW));
+        p.px(21.0, -30.0, GLOW);
+    }
+    static GLOW_BEHIND: Effect = effect(None, Some(glow_behind), 1.0, false, Some(|| Act::DEFAULT));
+    static GLOW_BEHIND_ON_BODY: Effect = effect(None, Some(glow_behind), 1.0, false, Some(|| Act { on_body: true, ..Act::DEFAULT }));
+    static GLOW_BESIDE: Effect = effect(Some(glow_beside), None, 1.0, false, Some(|| Act { on_body: true, poses: Some(vec![key(0.0, pose! { lean: 6, crouch: 2 })]), ..Act::DEFAULT }));
+
+    #[test]
+    fn the_body_painted_over_what_an_effect_made_glow_does_not_glow() {
+        for fx in [&GLOW_BEHIND, &GLOW_BEHIND_ON_BODY] {
+            let mut a = create_act(fx, &at_feet());
+            let mut f = frame();
+            a.draw(&mut f, ActDraw { body: true, target: false });
+            let e = f.emission(Layer::Base).expect("the slab emits");
+            let (mut slab, mut body) = (0, 0);
+            for (&c, &e) in f.color.iter().zip(e) {
+                if c == GLOW {
+                    assert_eq!(e, 1.0);
+                    slab += 1;
+                } else if c != 0 {
+                    assert_eq!(e, 0.0, "{c:08x} is the body");
+                    body += 1;
+                }
+            }
+            assert!(slab > 0 && body > 100, "{slab} slab and {body} body pixels");
+        }
+    }
+
+    #[test]
+    fn what_an_effect_makes_glow_beside_the_body_carries_its_emission_with_it() {
+        let mut a = create_act(&GLOW_BESIDE, &at_feet());
+        let mut f = frame();
+        a.draw(&mut f, ActDraw { body: true, target: false });
+        // lean 6 and crouch 2 carry both pixels 6 across and 2 down
+        let i = |x: f64, y: f64| (FEET[1] + y) as usize * W + (FEET[0] + x) as usize;
+        let e = f.emission(Layer::Base).expect("one pixel emits");
+        assert_eq!((at(&f, 26.0, -28.0), e[i(26.0, -28.0)]), (GLOW, 1.0));
+        assert_eq!((at(&f, 27.0, -28.0), e[i(27.0, -28.0)]), (GLOW, 0.0));
+        assert_eq!(e.iter().filter(|&&s| s > 0.0).count(), 1);
     }
 }

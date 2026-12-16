@@ -28,6 +28,9 @@ pub static EFFECT: Effect = Effect {
             "embers": 8,
             "smoke_puffs": 34,
             "smoke_size": 1,
+            "flash_glow": 1,
+            "ball_glow": 1,
+            "sparks_glow": 1,
             "seed": 4
         }"##,
         steps: &[("elevation", Step::Num(0.02)), ("flash_size", Step::Num(0.1)), ("smoke_size", Step::Num(0.1))],
@@ -35,10 +38,13 @@ pub static EFFECT: Effect = Effect {
             Control { key: "height", label: "Muzzle height", group: "Cannon", help: "How high the muzzle sits above the floor.", kind: ControlKind::Num { min: 4.0, max: 40.0, step: 1.0 } },
             Control { key: "elevation", label: "Barrel elevation", group: "Cannon", help: "Upward tilt of the barrel, in radians.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
             Control { key: "flash_size", label: "Flash size", group: "Muzzle flash", help: "Scale of the white flash and tongue of flame.", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.1 } },
+            Control::glow("flash_glow", "Muzzle flash"),
             Control { key: "ball_speed", label: "Ball speed", group: "Cannonball", help: "How fast the ball leaves the muzzle.", kind: ControlKind::Num { min: 150.0, max: 500.0, step: 10.0 } },
             Control { key: "iron", label: "Iron colours", group: "Cannonball", help: "Ramp of the ball.", kind: ControlKind::Palette },
+            Control::glow("ball_glow", "Cannonball"),
             Control { key: "sparks", label: "Sparks", group: "Sparks", help: "Burning wadding and sparks thrown out with the shot.", kind: ControlKind::Count { min: 0, max: 50 } },
             Control { key: "embers", label: "Embers", group: "Sparks", help: "Slow embers drifting off.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "smoke_puffs", label: "Smoke puffs", group: "Gunsmoke", help: "Puffs in the cloud rolling out of the bore.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "smoke_size", label: "Smoke size", group: "Gunsmoke", help: "How far each puff swells.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.1 } },
             Control { key: "smoke", label: "Smoke colours", group: "Gunsmoke", help: "Ramp of the gunsmoke.", kind: ControlKind::Palette },
@@ -64,7 +70,8 @@ const F1: f64 = 1.0 / 30.0;
 const BALL_AT: f64 = 4.0;
 const BALL_R: f64 = 3.2;
 const BALL_G: f64 = 260.0;
-const BALL_GLOW: [f64; 2] = [6.0, 0.45];
+// the ball glows while the flash still burns on it
+const BALL_HOT: f64 = 0.5;
 const WISP_FROM: [f64; 2] = [24.0, 8.0];
 const WISP_UNTIL: f64 = 0.6;
 const WISP_V: f64 = 0.04;
@@ -108,8 +115,7 @@ const SIDE: [f64; 7] = [2.0, 0.4, 0.45, 0.2, 8.0, 7.0, 1.6];
 // (x, y off the muzzle, radius): the white ball and its ring
 const FLASH_BALL: [f64; 3] = [7.0, -1.0, 6.5];
 const FLASH_RING: f64 = 7.5;
-// (x, row off the muzzle, radius, strength) of the two lights, then the floor's glow (x, radius, strength)
-const LIGHTS: [[f64; 4]; 2] = [[12.0, -2.0, 44.0, 1.0], [6.0, 0.0, 18.0, 0.9]];
+// the floor's glow (x, radius, strength), lit by the flash
 const FLOOR_GLOW: [f64; 3] = [14.0, 22.0, 0.25];
 const POP_AT: f64 = 0.008;
 const POP_TAU: f64 = 0.06;
@@ -119,10 +125,12 @@ const POP_TAU: f64 = 0.06;
 fn extent(o: &Opts) -> Extent {
     let (h, flash, speed) = (o.num("height"), o.num("flash_size"), o.num("ball_speed"));
     let (my, ang) = (-h, -o.num("elevation"));
+    let fg = o.num("flash_glow");
     let (right, top) = (SIZE_W - ORIGIN_X - 3.0, -ORIGIN_Y + 3.0);
-    let ball = |x: f64, y: f64| reach(x, y, BALL_R).union(glow_reach(x, y, BALL_GLOW[0], BALL_GLOW[1]));
+    let ball = |x: f64, y: f64| reach(x, y, BALL_R);
     let (mut x, mut y, vx, mut vy) = (BALL_AT, my, js::cos(ang) * speed, js::sin(ang) * speed);
     let mut e = ball(x, y);
+    let mut hot = e;
     // the stretch the wisps come from: where, how fast the ball is going there
     let (mut wx, mut wy, mut wvy) = ([f64::MAX, f64::MIN], [f64::MAX, f64::MIN], [f64::MAX, f64::MIN]);
     let mut t = 0.0;
@@ -135,6 +143,9 @@ fn extent(o: &Opts) -> Extent {
             break;
         }
         e = e.union(ball(x, y));
+        if t < BALL_HOT {
+            hot = hot.union(ball(x, y));
+        }
         if x > WISP_FROM[0] && x < right - WISP_FROM[1] && t < WISP_UNTIL {
             (wx, wy, wvy) = ([wx[0].min(x), wx[1].max(x)], [wy[0].min(y), wy[1].max(y)], [wvy[0].min(vy), wvy[1].max(vy)]);
         }
@@ -155,11 +166,14 @@ fn extent(o: &Opts) -> Extent {
     }
     let shot = |at: f64, life: f64, a: [f64; 2], v: [f64; 2]| Fly::at(at, my, life).polar([ang + a[0], ang + a[1]], v);
     if o.num("sparks") > 0.0 {
-        e = e.union(bounds::spark(&shot(SPARK_AT, SPARK_LIFE[1], SPARK_A, SPARK_V), 0.0));
+        let sparks = bounds::spark(&shot(SPARK_AT, SPARK_LIFE[1], SPARK_A, SPARK_V), 0.0);
+        e = e.union(sparks);
     }
-    e = e.union(bounds::spark(&shot(SPARK_AT, WAD_LIFE[1], WAD_A, WAD_V), 0.0));
+    let wad = bounds::spark(&shot(SPARK_AT, WAD_LIFE[1], WAD_A, WAD_V), 0.0);
+    e = e.union(wad);
     if o.num("embers") > 0.0 {
-        e = e.union(bounds::ember(&shot(EMBER_AT, EMBER_LIFE[1], EMBER_A, EMBER_V), EMBER_SIZE));
+        let embers = bounds::ember(&shot(EMBER_AT, EMBER_LIFE[1], EMBER_A, EMBER_V), EMBER_SIZE);
+        e = e.union(embers);
     }
     if o.num("smoke_puffs") > 0.0 {
         let gas = Puffs {
@@ -177,17 +191,13 @@ fn extent(o: &Opts) -> Extent {
     }
     let (k, af, flat) = (FLASH_BIG * flash, [ang; 2], [0.0; 2]);
     let lobe = |off: f64, a: [f64; 2], len: f64, wid: f64| lobe_reach(FLASH_AT, my, af, off, a, len, wid);
-    e = e.union(lobe(0.0, flat, MAIN_LOBE[0] * k, MAIN_LOBE[1] * k)).union(lobe(TONGUE[0], flat, (TONGUE[1] + TONGUE[2]) * k, TONGUE[3] * k));
+    let mut flash = lobe(0.0, flat, MAIN_LOBE[0] * k, MAIN_LOBE[1] * k).union(lobe(TONGUE[0], flat, (TONGUE[1] + TONGUE[2]) * k, TONGUE[3] * k));
     let (lo, hi) = (SIDE[1], SIDE[1] + 2.0 * SIDE[2] + SIDE[3]);
     for a in [[lo, hi], [-hi, -lo]] {
-        e = e.union(lobe(SIDE[0], a, (SIDE[4] + SIDE[5]) * k, SIDE[6] * k));
+        flash = flash.union(lobe(SIDE[0], a, (SIDE[4] + SIDE[5]) * k, SIDE[6] * k));
     }
-    e = e.union(reach(FLASH_BALL[0], my + FLASH_BALL[1], FLASH_BALL[2].max(FLASH_RING)));
-    for [x, row, r, k] in LIGHTS {
-        e = e.union(glow_reach(x, my + row, r, k));
-    }
-    e = e.union(glow_reach(FLOOR_GLOW[0], 0.0, FLOOR_GLOW[1], FLOOR_GLOW[2] * js::exp(-POP_AT / POP_TAU)));
-    e
+    flash = flash.union(reach(FLASH_BALL[0], my + FLASH_BALL[1], FLASH_BALL[2].max(FLASH_RING)));
+    e.union(flash).union(hot).union(glow_reach(FLOOR_GLOW[0], 0.0, FLOOR_GLOW[1], FLOOR_GLOW[2] * js::exp(-POP_AT / POP_TAU) * fg))
 }
 
 
@@ -210,7 +220,8 @@ struct Cannonball {
     r: Rng,
     ps: Particles,
     smoke: Smoke,
-    lights: Lights,
+    flash_glow: f64,
+    ball_glow: f64,
     right: f64,
     top: f64,
     ball: Ball,
@@ -230,15 +241,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let r = Rng::new(o.num("seed"));
     let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![f[7], f[6], f[4], f[3]]), ..Default::default() });
     let mut smoke = Smoke::new(r.clone());
-    let mut lights = Lights::new();
     let ca = js::cos(ang);
     let sa = js::sin(ang);
     let right = SIZE_W - ORIGIN_X - 3.0;
     let top = -ORIGIN_Y + 3.0;
     let ball = Ball { x: BALL_AT, y: my, vx: ca * o.num("ball_speed"), vy: sa * o.num("ball_speed"), out: false };
     let jit: Vec<f64> = (0..16).map(|_| r.next()).collect();
-    lights.add(LIGHTS[0][0], my + LIGHTS[0][1], LIGHTS[0][2], hex("#ffb060"), LIGHTS[0][3], 0.35);
-    lights.add(LIGHTS[1][0], my + LIGHTS[1][1], LIGHTS[1][2], WHITE, LIGHTS[1][3], 0.08);
+    ps.glow[P::SPARK as usize] = o.num("sparks_glow");
+    ps.glow[P::EMBER as usize] = o.num("sparks_glow");
     // burning wadding and sparks thrown out with the shot
     for _ in 0..o.num("sparks") as usize {
         let a = ang + r.range(SPARK_A[0], SPARK_A[1]);
@@ -282,7 +292,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             delay: r.range(0.0, 0.05),
         });
     }
-    Box::new(Cannonball { f, sm, ir, h, ang, flash, my, r, ps, smoke, lights, right, top, ball, jit, t: 0.0, wisp: 0.0 })
+    Box::new(Cannonball { f, sm, ir, h, ang, flash, my, r, ps, smoke, flash_glow: o.num("flash_glow"), ball_glow: o.num("ball_glow"), right, top, ball, jit, t: 0.0, wisp: 0.0 })
 }
 
 impl Sim for Cannonball {
@@ -328,7 +338,6 @@ impl Sim for Cannonball {
         }
         self.ps.update(dt);
         self.smoke.update(dt);
-        self.lights.update(dt);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (f, sm, ir, my, t) = (&self.f, &self.sm, &self.ir, self.my, self.t);
@@ -343,13 +352,15 @@ impl Sim for Cannonball {
         // the ball: dark iron, a lit crescent, a hot glint where the flash still burns on it
         if !self.ball.out {
             let (x, y) = (self.ball.x, self.ball.y);
-            p.circle(x, y, BALL_R, ir[0], 1.0);
-            p.circle(x, y, 2.6, ir[1], 1.0);
-            p.circle(x - 0.7, y - 0.7, 1.8, ir[2], 1.0);
-            p.px(x - 1.0, y - 1.5, ir[3]);
-            p.px(x - 2.0, y - 1.0, ir[3]);
-            p.px(x + 1.5, y + 1.0, if t < 0.3 { f[5] } else { ir[2] });
-            p.glow(x, y, BALL_GLOW[0], f[4], BALL_GLOW[1] * clamp01(1.0 - t / 0.5));
+            // the iron is dark and throws no light; the glint where the flash burns on it does, for a while
+            p.glowing(0.0, |p| {
+                p.circle(x, y, BALL_R, ir[0], 1.0);
+                p.circle(x, y, 2.6, ir[1], 1.0);
+                p.circle(x - 0.7, y - 0.7, 1.8, ir[2], 1.0);
+                p.px(x - 1.0, y - 1.5, ir[3]);
+                p.px(x - 2.0, y - 1.0, ir[3]);
+            });
+            p.glowing(self.ball_glow * clamp01(1.0 - t / BALL_HOT), |p| p.px(x + 1.5, y + 1.0, if t < 0.3 { f[5] } else { ir[2] }));
         }
         // the flash: a white ball with a tongue of flame for a frame, then a cooler, bigger burst as the gas spills
         if t < 3.0 * F1 {
@@ -388,13 +399,15 @@ impl Sim for Cannonball {
             } else {
                 [f[5], f[4], f[3], f[1]]
             };
-            flash(p, FLASH_AT, my, self.ang, &l, &cols, fr);
-            if fr == 1.0 {
-                p.circle(FLASH_BALL[0], my + FLASH_BALL[1], FLASH_BALL[2], WHITE, 1.0);
-                p.ring(FLASH_BALL[0], my + FLASH_BALL[1], FLASH_RING, 1.0, f[7], 1.0);
-            }
+            p.glowing(self.flash_glow, |p| {
+                flash(p, FLASH_AT, my, self.ang, &l, &cols, fr);
+                if fr == 1.0 {
+                    p.circle(FLASH_BALL[0], my + FLASH_BALL[1], FLASH_BALL[2], WHITE, 1.0);
+                    p.ring(FLASH_BALL[0], my + FLASH_BALL[1], FLASH_RING, 1.0, f[7], 1.0);
+                }
+            });
         }
-        self.lights.draw(p);
-        p.glow(FLOOR_GLOW[0], 0.0, FLOOR_GLOW[1], f[4], FLOOR_GLOW[2] * pop);
+        // the floor has no drawn source: it stays a raw light at the flash's strength
+        p.glow(FLOOR_GLOW[0], 0.0, FLOOR_GLOW[1], f[4], FLOOR_GLOW[2] * pop * self.flash_glow);
     }
 }

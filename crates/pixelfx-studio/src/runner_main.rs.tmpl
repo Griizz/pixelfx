@@ -5,6 +5,7 @@ mod protocol;
 mod effect;
 @LIB_MOD@
 
+use pixelfx::core::emission::layer_emit;
 use pixelfx::core::fx::{composite_layers, resolve_options, Bg, CanvasSpec, Opts};
 use pixelfx::core::js::Json;
 use pixelfx::core::js;
@@ -37,6 +38,21 @@ fn plane_of(l: Layer) -> Plane {
         Layer::Front => Plane::Front,
         Layer::Light => Plane::Light,
     }
+}
+
+/// The colour layer whose emission an `Emit*` plane shows.
+fn emit_layer(p: Plane) -> Option<Layer> {
+    match p {
+        Plane::EmitBack => Some(Layer::Back),
+        Plane::EmitBase => Some(Layer::Base),
+        Plane::EmitFront => Some(Layer::Front),
+        _ => None,
+    }
+}
+
+/// Emission bytes as grey strength, opaque where something emits.
+fn grey(emit: &[u8]) -> Vec<u8> {
+    emit.iter().flat_map(|&b| [b, b, b, if b > 0 { 255 } else { 0 }]).collect()
 }
 
 fn ready() -> Ready {
@@ -96,12 +112,15 @@ fn render(req: &RenderRequest, opts: &Option<Opts>, out: &mut BufWriter<StdoutLo
             let [x0, y0, x1, y1] = hull.unwrap_or([r.x, r.y, r.x + r.w, r.y + r.h]);
             hull = Some([x0.min(r.x), y0.min(r.y), x1.max(r.x + r.w), y1.max(r.y + r.h)]);
         }
-        let layers = req.planes.iter().any(|p| *p != Plane::Composite).then(|| bake.rgba());
+        let layers = req.planes.iter().any(|p| *p != Plane::Composite && emit_layer(*p).is_none()).then(|| bake.rgba());
         for &p in &req.planes {
             if p == Plane::Composite {
                 let mut buf = vec![0u8; w * h * 4];
                 composite_layers(bake.frame(), &mut buf, bg.as_deref().map_or(Bg::None, Bg::Buf), &Layer::ALL);
                 write_plane(out, req.id, i as u32, p, w as u32, h as u32, &buf)?;
+            } else if let Some(l) = emit_layer(p) {
+                let px = layer_emit(bake.frame(), l).map_or_else(|| vec![0u8; w * h * 4], |e| grey(&e));
+                write_plane(out, req.id, i as u32, p, w as u32, h as u32, &px)?;
             } else if let Some((_, px)) = layers.as_ref().and_then(|ls| ls.iter().find(|(l, _)| plane_of(*l) == p)) {
                 write_plane(out, req.id, i as u32, p, w as u32, h as u32, px)?;
             } else {

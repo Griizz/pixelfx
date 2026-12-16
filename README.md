@@ -70,13 +70,27 @@ pixelfx render ice/frost-nova --sheet
 ```
 
 That writes a transparent sprite sheet per layer, all on one frame grid: `frost-nova.back.png` (scorch, stains,
-shadows), `.base.png` (the effect), `.front.png` (smoke, dust, sparks) and `.light.png` (glow), only the ones the
-effect uses, plus an Aseprite-style `frost-nova.json` (frame rects, durations, and `meta.pixelfx` with fps, loop,
-columns, the pivot and `layers`). Draw every effect's `back` before your characters, every `base` after them, then
-every `front`, then every `light` with additive blending. Phaser's atlas loader and the Aseprite importers for Godot
-and Unity read the JSON; point them at each layer's image. `layers.png` shows the layers apart and put together.
+shadows), `.base.png` (the effect), `.front.png` (smoke, dust, sparks) and, only when the effect draws raw lights,
+`.light.png`, only the ones the effect uses, plus an Aseprite-style `frost-nova.json` (frame rects, durations, and
+`meta.pixelfx` with fps, loop, columns, the pivot and `layers`: name, image, `blend`, and `emit`). Draw every effect's
+`back` before your characters, every `base` after them, then every `front`, then every `light` with additive
+blending (`blend: "add"`). Phaser's atlas loader and the Aseprite importers for Godot and Unity read the JSON; point
+them at each layer's image.
 
-For simpler games one sheet is enough: `--flat` bakes everything into `frost-nova.png` (glow as color with alpha).
+**Glow is a second image, not baked light.** A colour layer with something that glows also gets a grey
+`frost-nova.<layer>.emit.png` (listed as `emit` in the layer's JSON entry), on the same frame grid and crop as its
+colour sheet: a byte per pixel for how strongly that pixel emits light (255 is `EMIT_MAX`, 2.0, the Glow control's
+top; 0 is none). Layers that never emit have none. The sheets themselves hold no bloom: your game adds it. In Godot,
+that is `rendering/viewport/hdr_2d` on, a `WorldEnvironment` with glow enabled, and the plugin's shader, which brightens
+each pixel in its own hue by its emission so the built-in glow blooms it. Engines without such a pass can ignore the
+emission sheets and draw the colour sheets as they are.
+The previews (CLI, Studio, gallery) model Godot's glow assuming the game shows one art pixel as 4 screen pixels
+(`GLOW_ZOOM`). A game at a lower zoom gets a wider glow in art pixels than the preview, one at a higher zoom a
+narrower one. Studio will read the zoom from the project's settings; until then it is fixed at 4.
+`layers.png` shows the layers apart, each emitting layer's emission, and everything put together (its LAYERED and
+ONE SHEET rows, like the contact sheets, include the bloom the previews add).
+
+For simpler games one sheet is enough: `--flat` bakes everything into `frost-nova.png` (no emission sheet; the preview bloom is baked in, and the canvas grows to hold it).
 `pixelfx sheets` exports the whole library to `sheets/` (`--flat` there too).
 
 Any effect takes a `palette` (a dark-to-bright ramp of hex colors), so a fire can burn blue and a heal can glow
@@ -244,8 +258,8 @@ test it before it goes live. The [quickstart](https://docs.patch.gg/quickstart) 
 - **Two kinds of effect, no images.** Pure effects are a `draw(p, t, o)`, the frame at `t` seconds from `t` alone, so
   loops tile with no seam. Simulated effects are a `create(o)` that returns a `Sim` stepping real particles, debris
   and lights at 120 Hz, so sparks bounce and smoke rolls the same at any frame rate.
-- **Two buffers.** `color` takes pixels: opaque, dithered or truly translucent. `light` takes additive glow, added on
-  top. Hot things look hot because of the light buffer.
+- **Two buffers.** `color` takes pixels: opaque, dithered or truly translucent. `light` takes raw additive lights, added
+  on top. What glows is marked per pixel (its emission) and blooms in the game or in the previews.
 - **Seeded everything.** Every random number comes from the effect's seed and the math is bit-exact on every
   platform, so frame 40 is the same every time, natively and in the browser.
 - **Local space.** Effects draw around their own origin; the painter places, mirrors and rotates them. Directional

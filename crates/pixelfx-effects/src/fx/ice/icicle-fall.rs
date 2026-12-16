@@ -18,16 +18,19 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "length": 36, "width": 12, "force": 1, "shards": 52, "dust": 10, "flurry": 12, "glints": 6, "ring": 34, "seed": 4 }"##,
+        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "length": 36, "width": 12, "force": 1, "shards": 52, "dust": 10, "flurry": 12, "glints": 6, "ring": 34, "icicle_glow": 1, "impact_glow": 1, "debris_glow": 1, "seed": 4 }"##,
         controls: &[
             Control { key: "length", label: "Icicle length", group: "Icicle", help: "How long the icicle is.", kind: ControlKind::Num { min: 20.0, max: 56.0, step: 1.0 } },
             Control { key: "width", label: "Icicle width", group: "Icicle", help: "How thick the icicle is at the root.", kind: ControlKind::Num { min: 6.0, max: 18.0, step: 0.5 } },
+            Control::glow("icicle_glow", "Icicle"),
             Control { key: "force", label: "Burst force", group: "Impact", help: "How hard the pieces are flung when it lands.", kind: ControlKind::Num { min: 0.5, max: 1.3, step: 0.05 } },
             Control { key: "ring", label: "Frost ring reach", group: "Impact", help: "How far the ring of frost rolls out along the floor.", kind: ControlKind::Num { min: 15.0, max: 60.0, step: 1.0 } },
+            Control::glow("impact_glow", "Impact"),
             Control { key: "shards", label: "Ice shards", group: "Debris", help: "Shards flung up by the impact.", kind: ControlKind::Count { min: 0, max: 100 } },
             Control { key: "dust", label: "Ice dust", group: "Debris", help: "Puffs of ice dust rolling out.", kind: ControlKind::Count { min: 0, max: 20 } },
             Control { key: "flurry", label: "Snow flurry", group: "Debris", help: "Flakes of snow thrown up.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "glints", label: "Glints", group: "Debris", help: "Glints that wink in the burst.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control::glow("debris_glow", "Debris"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -43,7 +46,7 @@ const SNAP: f64 = 0.6;
 const FREE: f64 = SNAP + 0.04;
 // the rime along the root (`RIME_X` to each side, `RIME_H` tall); the icicle's shade `ICICLE_PAD` wider than it, its
 // tremble `TREMBLE_JIT` (scale, base); the speed lines `SPEED_X` off the axis, `SPEED_K` of the speed long (at most
-// `SPEED_L`); the glows along the icicle and at the root
+// `SPEED_L`)
 const RIME_X: i32 = 18;
 const RIME_H: (f64, f64) = (0.6, 1.8);
 const ICICLE_PAD: f64 = 4.0;
@@ -51,15 +54,13 @@ const TREMBLE_JIT: (f64, f64) = (1.4, 0.4);
 const SPEED_X: f64 = 4.0;
 const SPEED_K: f64 = 0.07;
 const SPEED_L: f64 = 30.0;
-const GLOWS: [f64; 2] = [20.0, 18.0];
 // the tremble's flakes: off the root, speed, life, size
 const TREMBLE_X: f64 = 6.0;
 const TREMBLE_Y: f64 = 3.0;
 const TREMBLE_VX: f64 = 8.0;
 const TREMBLE_VY: [f64; 2] = [5.0, 20.0];
 const TREMBLE_LIFE: [f64; 2] = [0.6, 1.1];
-// the snap: lights; seven shards (start, speed, lift, life, size, physics), vapour, flakes
-const SNAP_LIGHTS: [(f64, f64); 2] = [(4.0, 24.0), (4.0, 32.0)];
+// the snap: seven shards (start, speed, lift, life, size, physics), vapour, flakes
 const SNAP_SHARD_X: f64 = 4.0;
 const SNAP_SHARD_V: [f64; 2] = [30.0, 110.0];
 const SNAP_LIFT: f64 = 20.0;
@@ -81,8 +82,7 @@ const SHED_LEN: f64 = 0.6;
 const SHED_VX: f64 = 10.0;
 const SHED_VY: [f64; 2] = [10.0, 40.0];
 const SHED_LIFE: [f64; 2] = [0.2, 0.35];
-// the landing: lights; shards and chunks (fan, speed, start across and up, physics, life, size); ice dust; flurry; glints
-const LAND_LIGHTS: [(f64, f64); 2] = [(-16.0, 46.0), (-16.0, 58.0)];
+// the landing: shards and chunks (fan, speed, start across and up, physics, life, size); ice dust; flurry; glints
 const BURST_FAN: f64 = 1.25;
 const BURST_V: [f64; 2] = [60.0, 230.0];
 const BURST_X: f64 = 3.0;
@@ -123,7 +123,6 @@ const PANE_VY: [f64; 2] = [70.0, 200.0];
 const PANE_LOW: f64 = 0.4;
 const PANE_PHYS: (f64, f64, f64) = (0.9, 0.6, 0.35);
 const PANE_LIFE: [f64; 2] = [1.0, 1.4];
-const PANE_GLOW: f64 = 5.0;
 const RING_SY: f64 = 0.18;
 const RING_START: f64 = 6.0;
 const LAND_VX: f64 = 15.0;
@@ -149,7 +148,7 @@ const PANE_BRITTLE: f64 = 2.0;
 const SPARK_ARM: f64 = 10.0;
 const OVERSHOOT: f64 = 1.2;
 
-// the rime, the icicle over its whole fall with its streaks and glows, the lights and the landing sparkle, the shadow,
+// the rime, the icicle over its whole fall with its streaks, the landing sparkle, the light it throws, the shadow,
 // frost and ring along the floor, and everything the break throws: the snap's shards, vapour and flakes, the motes
 // shed on the way down, the landing's shards, chunks, dust, flurry and glints, the pieces (their centres flown by the
 // engine, plus the most a piece reaches from its centre) with the puffs and splinters they shed, and the twinkles off
@@ -161,17 +160,13 @@ fn extent(o: &Opts) -> Extent {
     let mut e = Extent::new(RIME_X as f64 + 2.0, -ROOT + 1.0 + rime + 1.0, RIME_X as f64 + 2.0, 0.0);
     e = e.union(box_reach(-hw, ROOT - 1.0, hw, 1.0));
     e = e.union(Extent::new(SPEED_X + 1.0, -ROOT + SPEED_K * SPEED_K * GRAVITY / 2.0 + 1.0, SPEED_X + 1.0, 0.0));
-    e = e.union(reach(0.5, ROOT + len / 2.0, GLOWS[0])).union(reach(0.5, -len / 2.0, GLOWS[0])).union(reach(0.0, ROOT, GLOWS[1]));
-    for (y, r) in SNAP_LIGHTS {
-        e = e.union(reach(0.0, ROOT + y, r));
-    }
-    for (y, r) in LAND_LIGHTS {
-        e = e.union(reach(0.0, y, r));
-    }
-    e = e.union(reach(0.5, -3.0, sparkle_r(SPARK_ARM * OVERSHOOT)));
+    let icicle = e;
+    let sparkle = reach(0.5, -3.0, sparkle_r(SPARK_ARM * OVERSHOOT));
+    e = e.union(sparkle);
     e = e.union(Extent::new(SHADOW_X + 1.0, 0.0, SHADOW_X + 1.0, 2.0));
     e = e.union(Extent::new(FROST_X as f64 + 2.0, js::round(FROST_UP.0 + FROST_UP.1) + 1.0, FROST_X as f64 + 2.0, js::round(FROST_DOWN.0 + FROST_DOWN.1) + 1.0));
-    e = e.union(ellipse_reach(0.0, 0.5, RING_START + ring, (RING_START + ring) * RING_SY).grow(0.5));
+    let ring_box = ellipse_reach(0.0, 0.5, RING_START + ring, (RING_START + ring) * RING_SY).grow(0.5);
+    e = e.union(ring_box);
     // what the snap and the fall throw
     let (sp, sq, sb) = (SNAP_SHARD_PHYS.0, SNAP_SHARD_PHYS.1, SNAP_SHARD_PHYS.2);
     let snap = Fly::at(0.0, ROOT + 2.0, SNAP_SHARD_LIFE[1]).x(-SNAP_SHARD_X, SNAP_SHARD_X).polar([0.0, TAU], SNAP_SHARD_V).push([0.0; 2], [-SNAP_LIFT; 2]);
@@ -192,7 +187,8 @@ fn extent(o: &Opts) -> Extent {
     let flurry = Fly::at(0.0, 0.0, FLURRY_LIFE[1]).x(-FLURRY_X, FLURRY_X).y(-FLURRY_Y[1], -FLURRY_Y[0]).speed([-FLURRY_VX, FLURRY_VX], [-FLURRY_VY[1], -FLURRY_VY[0]]);
     e = e.union(flake(&flurry));
     let glints = Fly::at(0.0, 0.0, GLINT_LIFE[1]).x(-GLINT_X, GLINT_X).y(-GLINT_Y[1], -GLINT_Y[0]).speed([-GLINT_VX, GLINT_VX], [-GLINT_VY[1], -GLINT_VY[0]]);
-    e = e.union(twinkle(&glints, GLINT_SIZE[1]));
+    let glints = twinkle(&glints, GLINT_SIZE[1]);
+    e = e.union(glints);
     // the pieces: their centres, the most a piece reaches from its centre (the longest slice, tilted), the puffs and
     // splinters they shed from anywhere on that flight
     let vx = PANE_VX[1] * force + PANE_SPREAD;
@@ -204,13 +200,18 @@ fn extent(o: &Opts) -> Extent {
     };
     let (centres, events, splinters) = pane_centres(&launch, PANE_PHYS, 0.0, Some(PANE_CRUMBLE[1]), PANE_BRITTLE, shed);
     let slice = SPLIT[0] * len + 2.0 * SPLIT_JIT + wd * js::tan(SPLIT_TILT);
-    e = e.union(centres.grow(centroid_reach(js::hypot(slice, wd)) + PANE_GLOW + 1.0));
+    let pieces = centres.grow(centroid_reach(js::hypot(slice, wd)) + 1.0);
+    e = e.union(pieces);
     let land = Fly::at(0.0, -1.0, LAND_LIFE[1]).speed([-LAND_VX, LAND_VX], [-LAND_VY[1], -LAND_VY[0]]);
     e = e.union(events.plus(dust(&land, LAND_SIZE[1] * HAZE)));
     debris = debris.union(shard(&snap, sp, sq, sb, SNAP_SHARD_S[1])).union(splinters);
     e = e.union(debris);
     let wink = Fly::at(0.0, -1.0, WINK_LIFE[1]).speed([0.0; 2], [-WINK_RISE; 2]);
-    e.union(debris.plus(twinkle(&wink, WINK_SIZE[1])))
+    let winks = debris.plus(twinkle(&wink, WINK_SIZE[1]));
+    e = e.union(winks);
+    e = e.union(icicle);
+    e = e.union(ring_box.union(sparkle));
+    e.union(pieces.union(glints).union(winks))
 }
 /// The haze of a vapour puff reaches `1.8 r` (`Particles::draw`): `dust` of a size grown by it.
 const HAZE: f64 = 1.8;
@@ -307,7 +308,7 @@ struct Icicle {
     r: Rng,
     ps: Particles,
     bits: Bits,
-    lights: Lights,
+    glow: [f64; 3],
     panes: Panes,
     rime: Vec<Rime>,
     t: f64,
@@ -327,7 +328,11 @@ struct Icicle {
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[4]]), haze: Some(c[5]), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[4]]), haze: Some(c[5]), ..Default::default() });
+    let glow = [o.num("icicle_glow"), o.num("impact_glow"), o.num("debris_glow")];
+    // the glints and the haze are the debris'
+    ps.glow[P::STAR as usize] = glow[2];
+    ps.glow[P::VAPOUR as usize] = glow[2];
     let bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     let panes = Panes::new(Some(Box::new(|_| 0.0)));
     let seed = o.num("seed");
@@ -342,7 +347,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             stub: if h < 0.3 && x.abs() > 7.0 { 2.0 + js::round(rand!(x, 5) * 5.0 * (1.0 - d * 0.5)) } else { 0.0 },
         });
     }
-    Box::new(Icicle { c, r, ps, bits, lights: Lights::new(), panes, rime, t: 0.0, snapped: false, landed: false, dripped: false, len: o.num("length"), wd: o.num("width"), force: o.num("force"), ring: o.num("ring"), shards: o.num("shards") as usize, dust: o.num("dust") as usize, flurry: o.num("flurry") as usize, glints: o.num("glints") as usize })
+    Box::new(Icicle { c, r, ps, bits, glow, panes, rime, t: 0.0, snapped: false, landed: false, dripped: false, len: o.num("length"), wd: o.num("width"), force: o.num("force"), ring: o.num("ring"), shards: o.num("shards") as usize, dust: o.num("dust") as usize, flurry: o.num("flurry") as usize, glints: o.num("glints") as usize })
 }
 
 impl Icicle {
@@ -371,8 +376,6 @@ impl Sim for Icicle {
         }
         if !self.snapped && t >= SNAP {
             self.snapped = true;
-            self.lights.add(0.0, ROOT + SNAP_LIGHTS[0].0, SNAP_LIGHTS[0].1, WHITE, 0.6, 0.1);
-            self.lights.add(0.0, ROOT + SNAP_LIGHTS[1].0, SNAP_LIGHTS[1].1, c[5], 0.4, 0.3);
             for _ in 0..7 {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(SNAP_SHARD_V[0], SNAP_SHARD_V[1]);
@@ -407,8 +410,6 @@ impl Sim for Icicle {
         if !self.landed && t >= imp {
             self.landed = true;
             let tp = -len;
-            self.lights.add(0.0, LAND_LIGHTS[0].0, LAND_LIGHTS[0].1, WHITE, 0.85, 0.12);
-            self.lights.add(0.0, LAND_LIGHTS[1].0, LAND_LIGHTS[1].1, c[4], 0.5, 0.5);
             let mut parts = vec![vec![[-wd / 2.0, tp], [wd / 2.0, tp], [0.5, 0.0]]];
             for v in SPLIT {
                 parts = parts
@@ -507,7 +508,6 @@ impl Sim for Icicle {
             PaneEv::Crumble => splinter(bits, r, c, q.x, 0.0, q.vx, 3),
             PaneEv::Skid { .. } => {}
         });
-        self.lights.update(dt);
         end_by(t, DUR, &mut [ps, bits, &mut self.panes]);
     }
     fn has_draw_back(&self) -> bool {
@@ -556,7 +556,7 @@ impl Sim for Icicle {
             }
             let k = seg(t, imp, imp + 0.35);
             if k < 1.0 {
-                band(p, 0.0, 0.5, RING_START + self.ring * ease::out_cubic(k), RING_SY, js::max(1.0, 4.0 * (1.0 - k)), 1.1 - k, &[c[3], c[4], c[5], c[6]], |a| js::sin(a) < 0.0, false);
+                p.glowing(self.glow[1], |p| band(p, 0.0, 0.5, RING_START + self.ring * ease::out_cubic(k), RING_SY, js::max(1.0, 4.0 * (1.0 - k)), 1.1 - k, &[c[3], c[4], c[5], c[6]], |a| js::sin(a) < 0.0, false));
             }
         }
         p.on(Layer::Base);
@@ -567,42 +567,45 @@ impl Sim for Icicle {
         let imp = impact(self.len);
         let (len, wd) = (self.len, self.wd);
         let ra = 1.0 - smooth(DUR - 0.7, DUR - 0.2, t);
-        for rm in &self.rime {
-            let mut j = 0.0;
-            while j < rm.h + 1.0 {
-                p.dot(rm.x, ROOT - 1.0 - j, if j == rm.h { WHITE } else if j == rm.h - 1.0 { c[6] } else if j == 0.0 { c[3] } else { c[5] }, ra);
-                j += 1.0;
-            }
-            let mut j = 0.0;
-            while j < rm.stub {
-                p.dot(rm.x, ROOT + j, if j == rm.stub - 1.0 { WHITE } else if j == 0.0 { c[5] } else { c[4] }, ra);
-                j += 1.0;
-            }
-            if rm.stub > 4.0 {
-                p.dot(rm.x + 1.0, ROOT, c[3], ra);
-            }
-        }
-        if self.snapped {
-            let mut x = -wd / 2.0 + 1.0;
-            while x <= wd / 2.0 - 1.0 {
-                let l = 1.0 + js::round(rand!(x, 77) * 2.5);
+        p.glowing(self.glow[0] * ra, |p| {
+            for rm in &self.rime {
                 let mut j = 0.0;
-                while j < l {
-                    p.dot(x, ROOT + j, if j == l - 1.0 { if t < SNAP + 0.15 { WHITE } else { c[6] } } else if x < 0.0 { c[5] } else { c[3] }, ra);
+                while j < rm.h + 1.0 {
+                    p.dot(rm.x, ROOT - 1.0 - j, if j == rm.h { WHITE } else if j == rm.h - 1.0 { c[6] } else if j == 0.0 { c[3] } else { c[5] }, ra);
                     j += 1.0;
                 }
-                x += 1.0;
+                let mut j = 0.0;
+                while j < rm.stub {
+                    p.dot(rm.x, ROOT + j, if j == rm.stub - 1.0 { WHITE } else if j == 0.0 { c[5] } else { c[4] }, ra);
+                    j += 1.0;
+                }
+                if rm.stub > 4.0 {
+                    p.dot(rm.x + 1.0, ROOT, c[3], ra);
+                }
             }
-        }
-        p.glow(0.0, ROOT, GLOWS[1], c[4], 0.3 * ra);
+            if self.snapped {
+                let mut x = -wd / 2.0 + 1.0;
+                while x <= wd / 2.0 - 1.0 {
+                    let l = 1.0 + js::round(rand!(x, 77) * 2.5);
+                    let mut j = 0.0;
+                    while j < l {
+                        p.dot(x, ROOT + j, if j == l - 1.0 { if t < SNAP + 0.15 { WHITE } else { c[6] } } else if x < 0.0 { c[5] } else { c[3] }, ra);
+                        j += 1.0;
+                    }
+                    x += 1.0;
+                }
+            }
+        });
         if t >= imp {
             let k = seg(t, imp, imp + 0.35);
-            if k < 1.0 {
-                band(p, 0.0, 0.5, RING_START + self.ring * ease::out_cubic(k), RING_SY, js::max(1.0, 4.0 * (1.0 - k)), 1.1 - k, &[c[3], c[4], c[5], c[6]], |a| js::sin(a) >= 0.0, k < 0.15);
-            }
-            if t < imp + 0.22 {
-                sparkle(p, 0.5, -3.0, SPARK_ARM * ease::out_back(js::min(1.0, (t - imp) / 0.05)) * (1.0 - (t - imp) / 0.22), c[6], c[4], 0.7);
-            }
+            p.glowing(self.glow[1], |p| {
+                if k < 1.0 {
+                    band(p, 0.0, 0.5, RING_START + self.ring * ease::out_cubic(k), RING_SY, js::max(1.0, 4.0 * (1.0 - k)), 1.1 - k, &[c[3], c[4], c[5], c[6]], |a| js::sin(a) >= 0.0, k < 0.15);
+                }
+                if t < imp + 0.22 {
+                    sparkle(p, 0.5, -3.0, SPARK_ARM * ease::out_back(js::min(1.0, (t - imp) / 0.05)) * (1.0 - (t - imp) / 0.22), c[6], c[4], 0.0);
+                }
+            });
         }
         if t < imp {
             let tp = self.top();
@@ -618,11 +621,12 @@ impl Sim for Icicle {
                 }
             }
             let gl = (t - 0.04) / 0.3;
-            icicle(p, c, jx + 0.5, tp, len, wd, &IcicleOpts { tilt: 0.0, cut: 0.0, white: t >= imp - 0.025 || (SNAP..SNAP + 0.03).contains(&t), glint: if (0.0..=1.0).contains(&gl) { gl } else { -1.0 } });
-            if self.snapped && t < SNAP + 0.12 {
-                p.line(-wd / 2.0 - 1.0, ROOT + 1.0, wd / 2.0 + 1.0, ROOT + 1.0, WHITE, 1.0);
-            }
-            p.glow(0.5, tp + len * 0.5, GLOWS[0], c[4], 0.28);
+            p.glowing(self.glow[0], |p| {
+                icicle(p, c, jx + 0.5, tp, len, wd, &IcicleOpts { tilt: 0.0, cut: 0.0, white: t >= imp - 0.025 || (SNAP..SNAP + 0.03).contains(&t), glint: if (0.0..=1.0).contains(&gl) { gl } else { -1.0 } });
+                if self.snapped && t < SNAP + 0.12 {
+                    p.line(-wd / 2.0 - 1.0, ROOT + 1.0, wd / 2.0 + 1.0, ROOT + 1.0, WHITE, 1.0);
+                }
+            });
             if t < DRIP {
                 let s = seg(t, 0.0, DRIP);
                 p.dot(0.5, ROOT + len + 1.0, c[6], s);
@@ -631,9 +635,8 @@ impl Sim for Icicle {
                 }
             }
         }
-        self.panes.draw(p, c);
+        p.glowing(self.glow[2], |p| self.panes.draw(p, c));
         self.bits.draw(p);
         self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
     }
 }

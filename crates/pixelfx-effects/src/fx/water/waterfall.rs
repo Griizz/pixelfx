@@ -2,7 +2,6 @@
 // open-source bubbles (https://www.spritefusion.com/pixel-art-vfx/bubbles), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{bead, bead_reach, billow, rg, ring, ring_reach, rock, RingOpts};
 use pixelfx::core::bounds::{box_reach, glow_reach, reach, rect, sweep};
-use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -28,22 +27,28 @@ pub static EFFECT: Effect = Effect {
             "haze": 34,
             "mist": 5,
             "rings": 3,
-            "glow": 1,
+            "fall_glow": 1,
+            "foam_glow": 1,
+            "spray_glow": 1,
+            "pool_glow": 1,
             "seed": 5
         }"##,
-        steps: &[("glow", Step::Num(0.1))],
+        steps: &[],
         controls: &[
             Control { key: "height", label: "Fall height", group: "Fall", help: "How far the water drops.", kind: ControlKind::Num { min: 40.0, max: 100.0, step: 1.0 } },
             Control { key: "width", label: "Fall width", group: "Fall", help: "Half the width of the sheet of water.", kind: ControlKind::Num { min: 6.0, max: 26.0, step: 1.0 } },
             Control { key: "ledge", label: "Rock ledge", group: "Fall", help: "Show the rock outcrop the river pours from.", kind: ControlKind::Flag },
             Control { key: "strands", label: "Loose strands", group: "Fall", help: "Strands peeling off the edges and falling free.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control::glow("fall_glow", "Fall"),
             Control { key: "churn", label: "Foam billows", group: "Foam", help: "Billows of foam rolling out of the churn at the foot.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control::glow("foam_glow", "Foam"),
             Control { key: "beads", label: "Thrown spray", group: "Spray", help: "Beads of spray thrown clear into the pool.", kind: ControlKind::Count { min: 0, max: 50 } },
             Control { key: "haze", label: "Fine spray", group: "Spray", help: "Fine spray hanging in the air off the foot.", kind: ControlKind::Count { min: 0, max: 100 } },
             Control { key: "mist", label: "Mist", group: "Spray", help: "Puffs of mist drifting along the pool.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control::glow("spray_glow", "Spray"),
             Control { key: "rings", label: "Pool rings", group: "Pool", help: "Rings spreading across the pool.", kind: ControlKind::Count { min: 0, max: 6 } },
-            Control { key: "glow", label: "Glow", group: "Light", help: "Strength of the light down the sheet and on the water.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
-            Control { key: "palette", label: "Water colours", group: "Light", help: "Ramp of the water, dark to bright.", kind: ControlKind::Palette },
+            Control::glow("pool_glow", "Pool"),
+            Control { key: "palette", label: "Water colours", group: "Colour", help: "Ramp of the water, dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
     },
@@ -75,16 +80,6 @@ const STRAND_LEN: [f64; 2] = [2.0, 6.0];
 const OUTCROP: [f64; 4] = [29.0, 21.0, 15.0, 10.0];
 const SHADOW: [f64; 3] = [26.0, 18.0, 20.0];
 const RIVER: [f64; 2] = [3.0, 6.0];
-// lights (radius, strength): along the curl and round it, a glint's; down the sheet (and where it starts and stops
-// above the foot), over the foot (y, radius, base, swing) and on the water (y, radius, strength)
-const CURL_LIGHT: (f64, f64) = (6.0, 0.18);
-const CURL_GLOW: (f64, f64) = (34.0, 0.2);
-const CURL_GLINT: (f64, f64) = (6.0, 0.4);
-const GLINT_LIGHT: (f64, f64) = (5.0, 0.35);
-const LINE_LIGHT: (f64, f64) = (26.0, 0.12);
-const LINE_FROM: f64 = 6.0;
-const LINE_TO: f64 = 8.0;
-const HEART: (f64, f64, f64, f64) = (-5.0, 40.0, 0.32, 0.05);
 const FLOOR: (f64, f64, f64) = (4.0, 50.0, 0.14);
 // the foam: how far past `width` it spreads, the box it is shaded in (above, below); the churn (spread of `width`,
 // how far it rolls out and up, how high it starts, its size)
@@ -136,21 +131,22 @@ const HAZE_SWAY: f64 = 1.2;
 // the pool, the sheet (widest at the foot), the river, the curl and its lights, the foam and churn, the outcrop, the
 // strands, the thrown beads and where they land, the mist, spray and glints, and the lights
 fn extent(o: &Opts) -> Extent {
-    let (h, w, gl) = (o.num("height"), o.num("width"), o.num("glow"));
+    let (h, w) = (o.num("height"), o.num("width"));
+    let fg = o.num("fall_glow");
     let (rings, strands, beads, haze) = (o.num("rings"), o.num("strands"), o.num("beads"), o.num("haze"));
     let [rx, ry] = POOL;
     let mut e = rect([-rx, rx], [POOL_Y - ry - 1.0, POOL_Y + ry]);
     let half = w + SPREAD + WOB[0] + WOB[1];
-    e = e.union(rect([-half, half], [-h + 2.0, 0.0]).grow(1.0));
-    e = e.union(box_reach(-w - RIVER[0], -h - RIVER[1], w + RIVER[0], -h));
-    e = e.union(rect([-w, w], [-h - 1.0, -h + 1.0]).grow(1.0));
-    e = e.union(sweep(glow_reach(0.0, 0.0, CURL_LIGHT.0, CURL_LIGHT.1), [-w, w], [-h, -h]));
-    e = e.union(glow_reach(0.0, -h, CURL_GLOW.0, CURL_GLOW.1));
+    let mut fall = rect([-half, half], [-h + 2.0, 0.0]).grow(1.0);
+    fall = fall.union(box_reach(-w - RIVER[0], -h - RIVER[1], w + RIVER[0], -h));
+    fall = fall.union(rect([-w, w], [-h - 1.0, -h + 1.0]).grow(1.0));
+    e = e.union(fall);
     // the foam, and the churn rolling out of it
     let foam = w + FOAM_PAD;
-    e = e.union(box_reach(-foam, -FOAM_BOX[0], foam, FOAM_BOX[1]));
     let roll = CHURN_SPREAD * w + CHURN_SP[1];
-    e = e.union(rect([-roll, roll], [-CHURN_Y[1] - CHURN_UP[1], -CHURN_Y[0]]).plus(reach(0.0, 0.0, CHURN_R[1])));
+    let mut foamed = box_reach(-foam, -FOAM_BOX[0], foam, FOAM_BOX[1]);
+    foamed = foamed.union(rect([-roll, roll], [-CHURN_Y[1] - CHURN_UP[1], -CHURN_Y[0]]).plus(reach(0.0, 0.0, CHURN_R[1])));
+    e = e.union(foamed);
     if o.flag("ledge") {
         e = e.union(rect([-w - OUTCROP[0], w + OUTCROP[1] + 1.0], [-h - OUTCROP[2], -h + OUTCROP[3] + 1.0]));
         e = e.union(box_reach(-w - SHADOW[0], -h, w + SHADOW[1], -h + SHADOW[2]));
@@ -168,10 +164,12 @@ fn extent(o: &Opts) -> Extent {
         let apex = BEAD_FROM + BEAD_VY[1] * BEAD_VY[1] / (2.0 * G);
         let fast = js::hypot(BEAD_VX[1], BEAD_VY[1] + G * tl);
         e = e.union(rect([-across, across], [-apex, land]).plus(bead_reach(0.0, 0.0, fast)));
-        e = e.union(sweep(ring_reach(0.0, 0.0, SPLASH[0] + SPLASH[1] * SPLASH_LIFE, SY, 0.0, 0.0), [-across, across], [BEAD_Z[0] * SY, land]));
+        let splash = sweep(ring_reach(0.0, 0.0, SPLASH[0] + SPLASH[1] * SPLASH_LIFE, SY, 0.0), [-across, across], [BEAD_Z[0] * SY, land]);
+        e = e.union(splash);
     }
     if rings > 0.0 {
-        e = e.union(ring_reach(0.0, RING_Y, w + RING[0] + RING[1], SY, 0.0, 1.0));
+        let pool = ring_reach(0.0, RING_Y, w + RING[0] + RING[1], SY, 0.0);
+        e = e.union(pool);
     }
     // the mist (always two puffs behind), to the size it swells to
     let drift = MIST_X[1] + MIST_DRIFT[1];
@@ -180,16 +178,13 @@ fn extent(o: &Opts) -> Extent {
         let across = w + HAZE_AT[1] + HAZE_DRIFT[1] + HAZE_SWAY;
         e = e.union(rect([-across, across], [-HAZE_Y[1] - HAZE_RISE[1], -HAZE_Y[0]]).grow(1.0));
     }
-    // the glints, low by the foot and high on the sheet, each with a light and arms of 2
-    let glint = glow_reach(0.0, 0.0, GLINT_LIGHT.0, GLINT_LIGHT.1);
+    // the glints, low by the foot and high on the sheet, each with arms of 2
     let pad = w + GLINT_PAD;
-    e = e.union(rect([-pad, pad], [-GLINT_LOW[1] - GLINT_LOW_DRIFT, -GLINT_LOW[0]]).plus(glint));
     let spread = GLINT_SPREAD * (w + SPREAD);
-    e = e.union(rect([-spread, spread], [-h + GLINT_HIGH[0], -GLINT_HIGH[1] + GLINT_RISE]).plus(glint));
-    // the lights
-    e = e.union(sweep(glow_reach(0.0, 0.0, LINE_LIGHT.0, LINE_LIGHT.1 * gl), [0.0; 2], [-h + LINE_FROM, -LINE_TO]));
-    e = e.union(glow_reach(0.0, HEART.0, HEART.1, (HEART.2 + HEART.3) * gl));
-    e.union(glow_reach(0.0, FLOOR.0, FLOOR.1, FLOOR.2 * gl))
+    let glints = rect([-pad, pad], [-GLINT_LOW[1] - GLINT_LOW_DRIFT, -GLINT_LOW[0]]).plus(reach(0.0, 0.0, 2.0)).union(rect([-spread, spread], [-h + GLINT_HIGH[0], -GLINT_HIGH[1] + GLINT_RISE]).plus(reach(0.0, 0.0, 2.0)));
+    e = e.union(glints);
+    // the light on the water round the foot
+    e.union(glow_reach(0.0, FLOOR.0, FLOOR.1, FLOOR.2 * fg))
 }
 
 // half the sheet's width at depth d below the lip: it spreads a little as it falls
@@ -495,23 +490,23 @@ fn curl(p: &mut Painter, c: &[u32], ph: f64, h: f64, w: f64, s: f64) {
         p.px(x, -h + 1.0, if g > 0.2 { c[6] } else { c[5] });
         x += 1.0;
     }
-    p.glow_line(-w, -h, w, -h, CURL_LIGHT.0, c[6], CURL_LIGHT.1);
-    p.glow(0.0, -h, CURL_GLOW.0, c[5], CURL_GLOW.1);
     // glints run along it
     cycle(ph * D, D, 4, s + 5.0, 0.36, |age, life, r, _| {
         let k = js::sin((PI * age) / life);
         let x = r.range(-w, w);
-        if k > 0.5 {
-            for [dx, dy] in DIRS {
-                p.px(x + dx, -h + dy, c[6]);
+        p.glowing(k, |p| {
+            p.px(x, -h, WHITE);
+            if k > 0.5 {
+                for [dx, dy] in DIRS {
+                    p.px(x + dx, -h + dy, c[6]);
+                }
             }
-        }
-        p.glow(x, -h, CURL_GLINT.0, c[5], CURL_GLINT.1 * k);
+        });
     });
 }
 
 // the pool: dark see-through water, a lit far rim, caustic light swimming in it, the falls' reflection
-fn pool(p: &mut Painter, c: &[u32], ph: f64, w: f64, s: f64) {
+fn pool(p: &mut Painter, c: &[u32], ph: f64, w: f64, s: f64, pg: f64) {
     let [rx, ry] = POOL;
     let cy = POOL_Y;
     let tt = ph * TAU;
@@ -540,7 +535,7 @@ fn pool(p: &mut Painter, c: &[u32], ph: f64, w: f64, s: f64) {
                 let ww = y * 0.55 + 1.8 * cx1;
                 let f = (js::max(0.0, 1.0 - (js::sin(u) + js::sin(ww)).abs() * 2.6) + 0.6 * js::max(0.0, 1.0 - js::sin(cx2 + y * 0.3).abs() * 3.0)) * (1.0 - d);
                 if f > 0.5 {
-                    p.light(x, y, c[5], 0.18 * f);
+                    p.light(x, y, c[5], 0.18 * f * pg);
                 }
             }
             xx += 1.0;
@@ -640,7 +635,7 @@ fn foam(p: &mut Painter, c: &[u32], t: f64, ph: f64, w: f64, s: f64, churn: usiz
 }
 
 // mist: soft puffs rolled out of the churn that drift sideways along the pool, swell and thin, with a cool light
-fn mist(p: &mut Painter, c: &[u32], t: f64, s: f64, n: usize, seed: f64) {
+fn mist(p: &mut Painter, c: &[u32], t: f64, s: f64, n: usize, seed: f64, haze: f64) {
     cycle(t, D, n, s + seed, |g: &Rng| g.range(MIST_LIFE[0], MIST_LIFE[1]), |age, life, r, _| {
         let k = age / life;
         let side = r.sign();
@@ -651,7 +646,7 @@ fn mist(p: &mut Painter, c: &[u32], t: f64, s: f64, n: usize, seed: f64) {
         let a = rg(r, MIST_A) * js::min(1.0, k / 0.12) * js::pow(1.0 - k, 1.7);
         p.disc(x, y, rad, c[6], move |d: f64, _: f64| a * (1.0 - d * d));
         if a > 0.05 {
-            p.glow(x, y, rad * MIST_GLOW.0, c[4], MIST_GLOW.1 * a);
+            p.glow(x, y, rad * MIST_GLOW.0, c[4], MIST_GLOW.1 * a * haze);
         }
     });
 }
@@ -662,13 +657,16 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let w = o.num("width");
     let s = o.num("seed");
     let (nr, nm) = (o.num("rings") as usize, o.num("mist") as usize);
-    pool(p, &c, ph, w, s);
-    for i in 0..nr {
-        let f = (ph + i as f64 / nr as f64) % 1.0;
-        ring(p, 0.0, RING_Y, w + RING[0] + f * RING[1], SY, 0.95 * js::pow(1.0 - f, 1.5), &c, &RingOpts { n: 1.0, half: -1.0, seed: i as f64 + 1.0, ..RingOpts::DEFAULT });
-    }
+    let (pg, sg) = (o.num("pool_glow"), o.num("spray_glow"));
+    pool(p, &c, ph, w, s, pg);
+    p.glowing(pg, |p| {
+        for i in 0..nr {
+            let f = (ph + i as f64 / nr as f64) % 1.0;
+            ring(p, 0.0, RING_Y, w + RING[0] + f * RING[1], SY, 0.95 * js::pow(1.0 - f, 1.5), &c, &RingOpts { n: 1.0, half: -1.0, seed: i as f64 + 1.0, ..RingOpts::DEFAULT });
+        }
+    });
     p.on(Layer::Front);
-    mist(p, &c, t, s, nm + 2, 20.0);
+    mist(p, &c, t, s, nm + 2, 20.0, sg);
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -677,51 +675,56 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let h = o.num("height");
     let w = o.num("width");
     let s = o.num("seed");
-    let (nr, nm, gl) = (o.num("rings") as usize, o.num("mist") as usize, o.num("glow"));
-    let tt = ph * TAU;
-    for i in 0..nr {
-        let f = (ph + i as f64 / nr as f64) % 1.0;
-        ring(
-            p,
-            0.0,
-            RING_Y,
-            w + RING[0] + f * RING[1],
-            SY,
-            0.95 * js::pow(1.0 - f, 1.5),
-            &c,
-            &RingOpts { n: 1.0, half: 1.0, seed: i as f64 + 1.0, glint: if f < 0.4 { 1.0 - f * 2.5 } else { 0.0 }, ..RingOpts::DEFAULT },
-        );
-    }
+    let (nr, nm) = (o.num("rings") as usize, o.num("mist") as usize);
+    let (fg, fm, pg, sg) = (o.num("fall_glow"), o.num("foam_glow"), o.num("pool_glow"), o.num("spray_glow"));
+    p.glowing(pg, |p| {
+        for i in 0..nr {
+            let f = (ph + i as f64 / nr as f64) % 1.0;
+            ring(
+                p,
+                0.0,
+                RING_Y,
+                w + RING[0] + f * RING[1],
+                SY,
+                0.95 * js::pow(1.0 - f, 1.5),
+                &c,
+                &RingOpts { n: 1.0, half: 1.0, seed: i as f64 + 1.0, glint: if f < 0.4 { 1.0 - f * 2.5 } else { 0.0 }, ..RingOpts::DEFAULT },
+            );
+        }
+    });
     river(p, &c, ph, h, w, s);
     if o.flag("ledge") {
         outcrop(p, &c, ph, h, w, s);
     }
-    sheet(p, &c, ph, h, w, s, o.num("strands") as usize);
-    curl(p, &c, ph, h, w, s);
-    foam(p, &c, t, ph, w, s, o.num("churn") as usize, o.num("beads") as usize);
+    p.glowing(fg, |p| {
+        sheet(p, &c, ph, h, w, s, o.num("strands") as usize);
+        curl(p, &c, ph, h, w, s);
+    });
+    p.glowing(fm, |p| foam(p, &c, t, ph, w, s, o.num("churn") as usize, o.num("beads") as usize));
     p.on(Layer::Front);
-    mist(p, &c, t, s, nm, 21.0);
+    mist(p, &c, t, s, nm, 21.0, sg);
     p.on(Layer::Base);
     // glints wink on the falling water and in the spray
-    cycle(t, D, 12, s + 50.0, |g: &Rng| g.range(0.2, 0.4), |age, life, r, _| {
+    p.glowing(fg, |p| cycle(t, D, 12, s + 50.0, |g: &Rng| g.range(0.2, 0.4), |age, life, r, _| {
         let k = js::sin((PI * age) / life);
         let low = r.next() < 0.45;
         let d = if low { h - rg(r, GLINT_LOW) } else { r.range(GLINT_HIGH[0], h - GLINT_HIGH[1]) };
         let x = if low { r.range(-w - GLINT_PAD, w + GLINT_PAD) } else { r.range(-GLINT_SPREAD, GLINT_SPREAD) * half_w(w, d, h) };
         let y = -h + d - (age / life) * (if low { GLINT_LOW_DRIFT } else { -GLINT_RISE });
-        p.px(x, y, WHITE);
-        if k > 0.55 {
-            for [dx, dy] in DIRS {
-                p.px(x + dx, y + dy, c[6]);
+        p.glowing(k, |p| {
+            p.px(x, y, WHITE);
+            if k > 0.55 {
+                for [dx, dy] in DIRS {
+                    p.px(x + dx, y + dy, c[6]);
+                }
             }
-        }
-        if k > 0.85 && r.next() < 0.5 {
-            for [dx, dy] in [[2.0, 0.0], [-2.0, 0.0], [0.0, 2.0], [0.0, -2.0]] {
-                p.px(x + dx, y + dy, c[5]);
+            if k > 0.85 && r.next() < 0.5 {
+                for [dx, dy] in [[2.0, 0.0], [-2.0, 0.0], [0.0, 2.0], [0.0, -2.0]] {
+                    p.px(x + dx, y + dy, c[5]);
+                }
             }
-        }
-        p.glow(x, y, GLINT_LIGHT.0, c[5], GLINT_LIGHT.1 * k);
-    });
+        });
+    }));
     // fine spray hangs in the air off the foot, drifting up and out
     p.on(Layer::Front);
     cycle(t, D, o.num("haze") as usize, s + 51.0, |g: &Rng| g.range(HAZE_LIFE[0], HAZE_LIFE[1]), |age, life, r, _| {
@@ -734,8 +737,6 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
         p.px(x, y, if k < 0.4 && r.next() < 0.5 { WHITE } else { c[6] });
     });
-    // light: down the sheet, a pool of it where the water lands, on the water around
-    p.glow_line(0.0, -h + LINE_FROM, 0.0, -LINE_TO, LINE_LIGHT.0, c[4], LINE_LIGHT.1 * gl);
-    p.glow(0.0, HEART.0, HEART.1, c[5], (HEART.2 + HEART.3 * js::sin(tt * 2.0)) * gl);
-    p.glow(0.0, FLOOR.0, FLOOR.1, c[3], FLOOR.2 * gl);
+    // light on the water round the foot
+    p.glow(0.0, FLOOR.0, FLOOR.1, c[3], FLOOR.2 * fg);
 }

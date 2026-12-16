@@ -163,6 +163,7 @@ impl ControlInfo {
         match &def.kind {
             ControlKind::Num { min, max, step } => (c.kind, c.min, c.max, c.step) = ("number", Some(*min), Some(*max), Some(*step)),
             ControlKind::Count { min, max } => (c.kind, c.min, c.max) = ("count", Some(f64::from(*min)), Some(f64::from(*max))),
+            ControlKind::Glow => (c.kind, c.min, c.max, c.step) = ("glow", Some(0.0), Some(2.0), Some(0.1)),
             ControlKind::Flag => c.kind = "flag",
             ControlKind::Color => c.kind = "color",
             ControlKind::Palette => c.kind = "palette",
@@ -461,7 +462,7 @@ pub fn definitions() -> Vec<HostToolDef> {
         tool(
             FRAMES,
             "Studio frames",
-            &format!("Pictures of frames of the open effect, rendered with its current options: this is how you look at your work. Waits for a pending build first. Default: the frame shown, composited on the backdrop. `frames` picks frames (0-based), `spread` N frames evenly over the clip, `planes` the composite and/or single layers (a layer shows its pixels alone, on the checker). Pixels are enlarged by `zoom` (default: about {DEFAULT_SIDE} px on the long side). At most {MAX_IMAGES} pictures (frames times planes), {MAX_SIDE} px per side and {} megapixels per call; a larger zoom is lowered and the text says so.", MAX_PIXELS / 1_000_000),
+            &format!("Pictures of frames of the open effect, rendered with its current options: this is how you look at your work. Waits for a pending build first. Default: the frame shown, composited on the backdrop. `frames` picks frames (0-based), `spread` N frames evenly over the clip, `planes` the composite and/or single layers (a layer shows its pixels alone, on the checker; `emit-<layer>` shows how strongly that layer's pixels glow, as grey, white the strongest). Pixels are enlarged by `zoom` (default: about {DEFAULT_SIDE} px on the long side). At most {MAX_IMAGES} pictures (frames times planes), {MAX_SIDE} px per side and {} megapixels per call; a larger zoom is lowered and the text says so.", MAX_PIXELS / 1_000_000),
             json!({"type":"object","properties":{
                 "frames":{"type":"array","items":{"type":"integer","minimum":0},"description":"Frame indices, 0-based."},
                 "spread":{"type":"integer","minimum":1,"description":"Instead of `frames`: this many frames evenly spaced over the clip, the first and the last included."},

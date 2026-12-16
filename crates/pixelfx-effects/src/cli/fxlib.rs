@@ -1,13 +1,14 @@
 //! Shared by the subcommands (port of tools/lib/fxlib.mjs): find effects, lay frames out, write PNG, GIF and
 //! MP4, plus the JS argument and path semantics the tools relied on.
 
-use super::png::encode_png;
+use super::png::{encode_png, encode_png_gray};
 use pixelfx::core::act::act_timing;
 use pixelfx::core::bake::{holds, Bake};
+use pixelfx::core::emission::{layer_emit, BLOOM_MARGIN};
 use pixelfx::core::fx::{clamp_u8, composite_layers, Bg, Effect, Frame};
 use pixelfx::core::js::{self, Json};
 use pixelfx::core::painter::Layer;
-use pixelfx::core::render::{Crop, Rendered};
+use pixelfx::core::render::{render_frames, Crop, RenderOpts, Rendered};
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
@@ -481,14 +482,24 @@ pub fn sheet_grid(n: usize, w: usize, h: usize) -> (usize, usize) {
 /// whole canvas.
 pub fn sprite_sheet(id: &str, fx: &Effect, r: &Rendered, name: &str, fit: bool) -> (Vec<u8>, Json) {
     let (fps, n) = (r.fps, r.frames.len());
-    let crop = if fit { Crop::fit(r.w, r.h, r.pivot, r.frames.iter().map(|f| f.clear.as_slice())) } else { Crop::whole(r.w, r.h) };
+    // `pivot` leaves the margin out; the crop and the sheet's pivot work in canvas pixels
+    let origin = [r.pivot[0] + r.margin as f64, r.pivot[1] + r.margin as f64];
+    let crop = if fit { Crop::fit(r.w, r.h, origin, r.frames.iter().map(|f| f.clear.as_slice())) } else { Crop::whole(r.w, r.h) };
     let (w, h) = (crop.w, crop.h);
     let (cols, rows) = sheet_grid(n, w, h);
     let mut img = Canvas::new(cols * w, rows * h, [0, 0, 0, 0]);
     for (i, f) in r.frames.iter().enumerate() {
         img.paste(&crop.rgba(&f.clear, r.w), w, h, ((i % cols) * w) as i64, ((i / cols) * h) as i64);
     }
-    (img.png(), sheet_json(id, fx, w, h, fps, n, name, &format!("{name}.png"), crop.pivot(r.pivot), None))
+    (img.png(), sheet_json(id, fx, w, h, fps, n, name, &format!("{name}.png"), crop.pivot(origin), None))
+}
+
+/// A flat sheet of `fx` as `opts` render it: the canvas grows by `BLOOM_MARGIN` on every side so the bloom the sheet
+/// holds isn't cut at the canvas edge, and the crop then keeps what is drawn. Also gives the frames it was cut from.
+pub fn flat_sheet(id: &str, fx: &'static Effect, opts: &RenderOpts, name: &str) -> (Rendered, Vec<u8>, Json) {
+    let r = render_frames(fx, &RenderOpts { margin: Some(BLOOM_MARGIN), ..opts.clone() });
+    let (png, json) = sprite_sheet(id, fx, &r, name, true);
+    (r, png, json)
 }
 
 /// The JSON of a sprite sheet whose image is `image`; `layers` goes in as `meta.pixelfx.layers`.
@@ -539,60 +550,124 @@ fn sheet_json(id: &str, fx: &Effect, w: usize, h: usize, fps: f64, n: usize, nam
     obj(vec![("frames", Json::Arr(frames)), ("meta", meta)])
 }
 
-/// `[{ name, image: "<prefix>.<layer>.png", blend }, …]`: the layer sheets of an effect in draw order.
-pub fn layers_json(prefix: &str, layers: &[Layer]) -> Json {
-    let one = |l: &Layer| {
-        let blend = if *l == Layer::Light { "add" } else { "normal" };
-        obj(vec![("name", Json::Str(l.name().into())), ("image", Json::Str(format!("{prefix}.{}.png", l.name()))), ("blend", Json::Str(blend.into()))])
+/// A layer that has a sheet and whether it also has an emission sheet.
+pub type SheetLayer = (Layer, bool);
+
+/// `[{ name, image: "<prefix>.<layer>.png", blend, emit? }, …]`: the layer sheets of an effect in draw order. `emit` is
+/// `"<prefix>.<layer>.emit.png"`, on the layers that emit light in any frame.
+pub fn layers_json(prefix: &str, layers: &[SheetLayer]) -> Json {
+    let one = |&(l, emits): &SheetLayer| {
+        let blend = if l == Layer::Light { "add" } else { "normal" };
+        let mut o = vec![("name", Json::Str(l.name().into())), ("image", Json::Str(format!("{prefix}.{}.png", l.name()))), ("blend", Json::Str(blend.into()))];
+        if emits {
+            o.push(("emit", Json::Str(format!("{prefix}.{}.emit.png", l.name()))));
+        }
+        obj(o)
     };
     Json::Arr(layers.iter().map(one).collect())
 }
 
-/// One encoded image per layer: `(layer, PNG bytes)`.
-pub type LayerImages = Vec<(Layer, Vec<u8>)>;
+/// The sheets of one layer: its colour PNG, and when it emits in any frame its emission as a grey PNG on the same grid
+/// and crop.
+pub struct LayerSheet {
+    pub layer: Layer,
+    pub png: Vec<u8>,
+    pub emit: Option<Vec<u8>>,
+}
+
+impl LayerSheet {
+    pub fn listed(&self) -> SheetLayer {
+        (self.layer, self.emit.is_some())
+    }
+}
+
+/// `src` (`sw` x `sh` grey bytes) into `dst` (`dw` wide) with its top-left at (x, y).
+fn put_grey(dst: &mut [u8], dw: usize, src: &[u8], sw: usize, x: usize, y: usize) {
+    for (yy, row) in src.chunks_exact(sw).enumerate() {
+        dst[(y + yy) * dw + x..][..sw].copy_from_slice(row);
+    }
+}
+
+/// The part of a `sw`-wide grey buffer `crop` keeps.
+pub fn crop_grey(crop: &Crop, src: &[u8], sw: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(crop.w * crop.h);
+    for y in crop.y..crop.y + crop.h {
+        out.extend_from_slice(&src[y * sw + crop.x..y * sw + crop.x + crop.w]);
+    }
+    out
+}
 
 /// A sprite sheet per layer, all on the same frame grid, plus the JSON of the set (its image: the Base sheet). The
 /// layers are the ones the bake drew on, in `Layer::ALL` order; a layer drawn in no frame has no sheet. Every cell is
-/// the union of the drawn pixels of all frames and layers plus 1 px (`Crop::fit`), the pivot moving with it.
-pub fn layer_sheets(id: &str, fx: &Effect, mut bake: Bake, name: &str) -> (LayerImages, Json) {
+/// the union of the drawn pixels of all frames and layers plus 1 px (`Crop::fit`), the pivot moving with it. A colour
+/// layer that emits light in any frame also gets an emission sheet, grey, with the cells of its colour sheet.
+pub fn layer_sheets(id: &str, fx: &Effect, mut bake: Bake, name: &str) -> (Vec<LayerSheet>, Json) {
     let ((bw, bh), fps, n, origin) = (bake.size(), bake.fps(), bake.frames(), bake.origin());
-    let frames: Vec<_> = bake.by_ref().collect();
-    let crop = Crop::fit(bw, bh, origin, frames.iter().flatten().map(|(_, rgba)| rgba.as_slice()));
+    let mut frames = Vec::with_capacity(n);
+    while bake.step() {
+        let emit = Layer::ALL.map(|l| layer_emit(bake.frame(), l));
+        frames.push((bake.rgba(), emit));
+    }
+    let crop = Crop::fit(bw, bh, origin, frames.iter().flat_map(|(f, _)| f).map(|(_, rgba)| rgba.as_slice()));
     let (w, h) = (crop.w, crop.h);
     let (cols, rows) = sheet_grid(n, w, h);
     let mut imgs: [Option<Canvas>; 4] = Default::default();
-    for (i, frame) in frames.iter().enumerate() {
+    let mut emits: [Option<Vec<u8>>; 4] = Default::default();
+    for (i, (frame, emit)) in frames.iter().enumerate() {
+        let (x, y) = ((i % cols) * w, (i / cols) * h);
         for (l, rgba) in frame {
             let k = Layer::ALL.iter().position(|a| a == l).unwrap();
-            imgs[k].get_or_insert_with(|| Canvas::new(cols * w, rows * h, [0, 0, 0, 0])).put(&crop.rgba(rgba, bw), w, h, (i % cols) * w, (i / cols) * h);
+            imgs[k].get_or_insert_with(|| Canvas::new(cols * w, rows * h, [0, 0, 0, 0])).put(&crop.rgba(rgba, bw), w, h, x, y);
+        }
+        for (k, e) in emit.iter().enumerate() {
+            if let Some(e) = e {
+                put_grey(emits[k].get_or_insert_with(|| vec![0; cols * w * rows * h]), cols * w, &crop_grey(&crop, e, bw), w, x, y);
+            }
         }
     }
-    let sheets: Vec<(Layer, Canvas)> = Layer::ALL.into_iter().zip(imgs).filter_map(|(l, img)| img.map(|img| (l, img))).collect();
-    let layers: Vec<Layer> = sheets.iter().map(|(l, _)| *l).collect();
-    let main = layers.iter().find(|&&l| l == Layer::Base).or(layers.first()).map_or("", |l| l.name());
+    let sheets: Vec<LayerSheet> = Layer::ALL
+        .into_iter()
+        .zip(imgs)
+        .zip(emits)
+        .filter_map(|((layer, img), emit)| {
+            let img = img?;
+            Some(LayerSheet { layer, png: img.png(), emit: emit.map(|e| encode_png_gray(cols * w, rows * h, &e)) })
+        })
+        .collect();
+    let layers: Vec<SheetLayer> = sheets.iter().map(LayerSheet::listed).collect();
+    let main = layers.iter().find(|(l, _)| *l == Layer::Base).or(layers.first()).map_or("", |(l, _)| l.name());
     let json = sheet_json(id, fx, w, h, fps, n, name, &format!("{name}.{main}.png"), crop.pivot(origin), Some(layers_json(name, &layers)));
-    (sheets.into_iter().map(|(l, img)| (l, img.png())).collect(), json)
+    (sheets, json)
 }
 
-/// Removes the `<stem>.<layer>.png` of every layer not in `written`, so an earlier run's sheet does not sit next to a
-/// JSON that no longer lists it.
-pub fn remove_stale_layers(stem: &str, written: &[Layer]) {
-    for l in Layer::ALL.into_iter().filter(|l| !written.contains(l)) {
-        let _ = std::fs::remove_file(format!("{stem}.{}.png", l.name()));
+/// Removes the `<stem>.<layer>.png` of every layer not in `written`, and the `<stem>.<layer>.emit.png` of every layer
+/// without an emission sheet there, so an earlier run's sheet does not sit next to a JSON that no longer lists it.
+pub fn remove_stale_layers(stem: &str, written: &[SheetLayer]) {
+    for l in Layer::ALL {
+        let now = written.iter().find(|(w, _)| *w == l);
+        if now.is_none() {
+            let _ = std::fs::remove_file(format!("{stem}.{}.png", l.name()));
+        }
+        if !now.is_some_and(|&(_, emits)| emits) {
+            let _ = std::fs::remove_file(format!("{stem}.{}.emit.png", l.name()));
+        }
     }
 }
 
-/// Each layer an effect drew on apart, then all put together, then the one sheet, over picked frames. Returns a
-/// PNG. The layer rows come from the whole bake, so the picked frames are kept until it ends.
+/// Each layer an effect drew on apart, then each emitting layer's emission (grey), then all put together, then the one
+/// sheet, over picked frames. The put-together rows are the composites, bloom included. Returns a PNG. The layer rows
+/// come from the whole bake, so the picked frames are kept until it ends.
 pub fn layers_preview(id: &str, mut bake: Bake, flat: &Rendered, bg: Option<&[u32]>, max: f64, zoom: Option<f64>) -> Vec<u8> {
     let (w, h) = bake.size();
     let idx = pick_frames(bake.frames(), max);
     let mut drawn = [false; 4];
+    let mut emitting = [false; 4];
     let mut picked: Vec<Frame> = Vec::with_capacity(idx.len());
     let mut fi = 0;
     while bake.step() {
-        for (seen, l) in drawn.iter_mut().zip(Layer::ALL) {
+        for ((seen, emits), l) in drawn.iter_mut().zip(&mut emitting).zip(Layer::ALL) {
             *seen = *seen || holds(bake.frame(), l);
+            *emits = *emits || layer_emit(bake.frame(), l).is_some();
         }
         while picked.len() < idx.len() && idx[picked.len()] == fi {
             picked.push(bake.frame().clone());
@@ -600,15 +675,23 @@ pub fn layers_preview(id: &str, mut bake: Bake, flat: &Rendered, bg: Option<&[u3
         fi += 1;
     }
     let layers: Vec<Layer> = Layer::ALL.into_iter().zip(drawn).filter(|&(_, d)| d).map(|(l, _)| l).collect();
+    let emits: Vec<Layer> = Layer::ALL.into_iter().zip(emitting).filter(|&(_, e)| e).map(|(l, _)| l).collect();
     let cols = idx.len();
-    let k = size(zoom.unwrap_or_else(|| js::max(1.0, js::min(6.0, ((1600.0 - 88.0) / cols as f64 / (w as f64 + 8.0)).floor()))));
+    let left = 104;
+    let k = size(zoom.unwrap_or_else(|| js::max(1.0, js::min(6.0, ((1600.0 - left as f64 - 8.0) / cols as f64 / (w as f64 + 8.0)).floor()))));
     let (cw, ch) = (w * k, h * k);
-    let rows: Vec<(String, Option<&[Layer]>)> = layers
+    enum Row<'a> {
+        Layer(&'a [Layer]),
+        Emission(Layer),
+        Flat,
+    }
+    let rows: Vec<(String, Row)> = layers
         .iter()
-        .map(|l| (l.name().to_uppercase(), Some(std::slice::from_ref(l))))
-        .chain([("LAYERED".into(), Some(&Layer::ALL[..])), ("ONE SHEET".into(), None)])
+        .map(|l| (l.name().to_uppercase(), Row::Layer(std::slice::from_ref(l))))
+        .chain(emits.iter().map(|&l| (format!("{} EMIT", l.name().to_uppercase()), Row::Emission(l))))
+        .chain([("LAYERED".into(), Row::Layer(&Layer::ALL[..])), ("ONE SHEET".into(), Row::Flat)])
         .collect();
-    let mut img = Canvas::new(80 + cols * (cw + 8), 46 + rows.len() * (ch + 8), [12, 11, 16, 255]);
+    let mut img = Canvas::new(left + cols * (cw + 8), 46 + rows.len() * (ch + 8), [12, 11, 16, 255]);
     let names: Vec<String> = layers.iter().map(|l| l.name().to_uppercase()).collect();
     img.text(&format!("{id}  LAYERS  {}", names.join(" ")), 8, 8, 3, LABEL);
     for (r, (label, _)) in rows.iter().enumerate() {
@@ -617,17 +700,32 @@ pub fn layers_preview(id: &str, mut bake: Bake, flat: &Rendered, bg: Option<&[u3
     let bg = bg.map_or(Bg::None, Bg::Buf);
     let mut rgba = vec![0u8; w * h * 4];
     for (j, (&want, frame)) in idx.iter().zip(&picked).enumerate() {
-        let x = 80 + j * (cw + 8);
+        let x = left + j * (cw + 8);
         img.text(&format!("{want}  {}", js::to_fixed(flat.frames[want].t, 2)), x as i64, 30, 2, [140, 134, 160]);
-        for (r, (_, show)) in rows.iter().enumerate() {
-            let cell: &[u8] = match show {
-                Some(show) => composite_layers(frame, &mut rgba, bg, show),
-                None => &flat.frames[want].color,
+        for (r, (_, row)) in rows.iter().enumerate() {
+            let grey;
+            let cell: &[u8] = match row {
+                Row::Layer(show) => composite_layers(frame, &mut rgba, bg, show),
+                Row::Emission(l) => {
+                    grey = grey_rgba(layer_emit(frame, *l).as_deref(), w * h);
+                    &grey
+                }
+                Row::Flat => &flat.frames[want].color,
             };
             img.paste(&upscale(cell, w, h, k), cw, ch, x as i64, (46 + r * (ch + 8)) as i64);
         }
     }
     img.png()
+}
+
+/// `n` grey bytes (none: black) as opaque RGBA.
+fn grey_rgba(grey: Option<&[u8]>, n: usize) -> Vec<u8> {
+    let mut out = vec![0u8; n * 4];
+    for (i, px) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let v = grey.map_or(0, |g| g[i]);
+        *px = [v, v, v, 255];
+    }
+    out
 }
 
 /// Animated preview through ffmpeg (GIF or MP4), scaled k times. Ok(false) if ffmpeg is missing.
@@ -700,5 +798,67 @@ mod tests {
         let title = contact_title("fire/torch", fx, &r);
         assert!(title.starts_with("fire/torch  7x5  "), "{title}");
         assert!(title.contains("0F @12"), "{title}");
+    }
+
+    #[test]
+    fn a_flat_sheet_keeps_the_bloom_of_an_emitter_at_the_edge_of_the_canvas() {
+        use super::super::png::decode_png;
+        use pixelfx::core::fx::{CanvasSpec, Geometry, Meta, Opts};
+        use pixelfx::core::painter::Painter;
+        fn draw(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+            p.glowing(1.0, |p| {
+                for j in 0..9 {
+                    for i in 0..9 {
+                        p.px(f64::from(i) + 0.5, f64::from(j) + 0.5, 0xff00_00ff);
+                    }
+                }
+            });
+        }
+        static EDGE: Effect = Effect {
+            meta: Meta { name: "edge", duration: 0.0, canvas: CanvasSpec::Fixed(|_| Geometry { size: [9.0, 9.0], origin: [0.0, 0.0] }), ..Meta::DEFAULT },
+            draw: Some(draw),
+            ..Effect::EMPTY
+        };
+        let (_, png, _) = flat_sheet("t/edge", &EDGE, &RenderOpts { bg: Some("none".into()), ..Default::default() }, "edge");
+        let (w, h, _) = decode_png(&png).unwrap();
+        assert!(w > 9 + 8 && h > 9 + 8, "the bloom reaches past the 9 x 9 canvas, got {w}x{h}");
+    }
+
+    #[test]
+    fn an_emitting_layer_has_a_grey_sheet_on_the_grid_of_its_colour_sheet_and_the_json_names_it() {
+        use super::super::png::decode_png;
+        let fx = load_effect("fire/torch").unwrap();
+        let (sheets, json) = layer_sheets("fire/torch", fx, Bake::new(fx, &Default::default()), "torch");
+        let emitting: Vec<_> = sheets.iter().filter(|s| s.emit.is_some()).collect();
+        assert!(!emitting.is_empty(), "a torch glows");
+        let listed = json.get("meta").and_then(|m| m.get("pixelfx")).and_then(|p| p.get("layers")).unwrap();
+        for s in &sheets {
+            let entry = listed.as_array().unwrap().iter().find(|l| l.get("name") == Some(&Json::Str(s.layer.name().into()))).unwrap();
+            assert_eq!(entry.get("emit").is_some(), s.emit.is_some(), "{}", s.layer.name());
+            if let Some(e) = &s.emit {
+                assert_eq!(entry.get("emit"), Some(&Json::Str(format!("torch.{}.emit.png", s.layer.name()))));
+                let (colour, emit) = (decode_png(&s.png).unwrap(), decode_png(e).unwrap());
+                assert_eq!((colour.0, colour.1), (emit.0, emit.1), "same size, so same cells");
+                let (ep, cp) = (emit.2.as_chunks::<4>().0, colour.2.as_chunks::<4>().0);
+                assert!(ep.iter().any(|p| p[0] > 0), "something emits");
+                assert!(ep.iter().zip(cp).all(|(e, c)| e[0] == 0 || c[3] > 0), "only coloured pixels emit");
+            }
+        }
+        assert!(sheets.iter().all(|s| s.layer != Layer::Light || s.emit.is_none()), "raw lights never emit");
+    }
+
+    #[test]
+    fn stale_sheets_of_layers_and_emission_are_removed_and_current_ones_stay() {
+        let dir = std::env::temp_dir().join(format!("pixelfx-stale-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let stem = dir.join("t").to_string_lossy().into_owned();
+        let names = ["t.base.png", "t.base.emit.png", "t.front.png", "t.front.emit.png", "t.light.png"];
+        for n in names {
+            std::fs::write(dir.join(n), b"x").unwrap();
+        }
+        remove_stale_layers(&stem, &[(Layer::Base, true), (Layer::Front, false)]);
+        let left: Vec<bool> = names.iter().map(|n| dir.join(n).exists()).collect();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(left, [true, true, true, false, false]);
     }
 }

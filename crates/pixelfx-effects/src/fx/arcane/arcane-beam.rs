@@ -10,19 +10,16 @@ use pixelfx::core::*;
 const D: f64 = 1.2;
 const HX: f64 = 15.0;
 const HY: f64 = -24.0;
-// what reaches: the body's wobble and edge, its glow (per width, plus, strength), the source's rays, glow and the
-// energy drawn in, the end's rays (spread per ray, length), rings (radius, growth) and glow, the sparks thrown off
-// (angle, speed, lift, life, gravity, drag, tail), the glints, the vapour, the motes and the floor glows
+// what reaches: the body's wobble and edge, the source's rays and the energy drawn in, the end's rays (spread per ray,
+// length) and rings (radius, growth), the sparks thrown off (angle, speed, lift, life, gravity, drag, tail), the glints,
+// the vapour, the motes and the floor glows
 const WOBBLE: f64 = 0.12;
 const EDGE: f64 = 1.3;
-const BODY_GLOW: (f64, f64, f64) = (2.2, 4.0, 0.2);
 const SRC_RAY: (f64, f64) = (7.0, 3.0);
-const SRC_GLOW: (f64, f64) = (32.0, 0.8);
 const DRAW_IN: (f64, f64) = (16.0, 3.0);
 const END_FAN: f64 = 0.36;
 const END_RAY: (f64, f64) = (8.0, 8.0);
 const RING: (f64, f64) = (3.0, 15.0);
-const END_GLOW: (f64, f64) = (40.0, 0.9);
 const SPARK_ANGLE: [f64; 2] = [-1.7, 0.45];
 const SPARK_V: [f64; 2] = [70.0, 260.0];
 const SPARK_LIFT: f64 = 30.0;
@@ -52,19 +49,22 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         // palette: PAL.arcane
-        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "length": 168, "width": 6, "strands": 3, "pulses": 4, "flare": 4.2, "end_flare": 5, "rays": 7, "rings": 3, "sparks": 220, "vapour": 7, "motes": 16, "seed": 10 }"##,
+        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "length": 168, "width": 6, "strands": 3, "pulses": 4, "motes": 16, "beam_glow": 1, "flare": 4.2, "source_glow": 1, "end_flare": 5, "rays": 7, "rings": 3, "sparks": 220, "vapour": 7, "end_glow": 1, "seed": 10 }"##,
         controls: &[
             Control { key: "length", label: "Beam length", group: "Beam", help: "How far the beam reaches.", kind: ControlKind::Num { min: 60.0, max: 200.0, step: 1.0 } },
             Control { key: "width", label: "Beam width", group: "Beam", help: "How thick the beam is.", kind: ControlKind::Num { min: 3.0, max: 9.0, step: 0.5 } },
             Control { key: "strands", label: "Strands", group: "Beam", help: "Strands twisting round the beam.", kind: ControlKind::Count { min: 0, max: 6 } },
             Control { key: "pulses", label: "Pulses", group: "Beam", help: "Bright pulses running down the beam each loop.", kind: ControlKind::Count { min: 1, max: 8 } },
+            Control { key: "motes", label: "Motes", group: "Beam", help: "Motes shed along the beam.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control::glow("beam_glow", "Beam"),
             Control { key: "flare", label: "Source flare", group: "Source", help: "Radius of the flare at the hand.", kind: ControlKind::Num { min: 2.0, max: 8.0, step: 0.1 } },
+            Control::glow("source_glow", "Source"),
             Control { key: "end_flare", label: "End flare", group: "End", help: "Radius of the flare at the far end.", kind: ControlKind::Num { min: 2.0, max: 9.0, step: 0.1 } },
             Control { key: "rays", label: "End rays", group: "End", help: "Rays spraying back from the end flare.", kind: ControlKind::Count { min: 0, max: 12 } },
             Control { key: "rings", label: "Shock rings", group: "End", help: "Rings shocking out from the end each loop.", kind: ControlKind::Count { min: 0, max: 6 } },
             Control { key: "sparks", label: "Sparks", group: "End", help: "Sparks thrown off the end.", kind: ControlKind::Count { min: 0, max: 400 } },
             Control { key: "vapour", label: "Vapour", group: "End", help: "Violet vapour lifting off the end.", kind: ControlKind::Count { min: 0, max: 20 } },
-            Control { key: "motes", label: "Motes", group: "Beam", help: "Motes shed along the beam.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control::glow("end_glow", "End"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -98,41 +98,46 @@ pub fn act() -> Act {
     }
 }
 
-// the body at its widest, its glow along it, the source flare, rays, glow and the energy drawn in, the end's flare,
-// rays, rings and glow, the sparks (a flight under gravity and drag, cut off at the floor), the glints, vapour, motes
-// and the glows on the floor
+// the body at its widest, the source flare, rays and the energy drawn in, the end's flare, rays and rings, the sparks
+// (a flight under gravity and drag, cut off at the floor), the glints, vapour, motes, the light they throw and the
+// glows on the floor
 fn extent(o: &Opts) -> Extent {
     let (len, wid) = (o.num("length"), o.num("width"));
     let (rays, rings, sparks) = (o.num("rays"), o.num("rings"), o.num("sparks"));
     let ex = HX + len;
     let w = wid * (1.0 + WOBBLE);
-    let g = w * BODY_GLOW.0 + BODY_GLOW.1;
-    let mut e = cell_box(HX, HY - w * EDGE, ex, HY + w * EDGE).union(glow_reach(HX, HY, g, BODY_GLOW.2)).union(glow_reach(ex, HY, g, BODY_GLOW.2));
-    e = e.union(ray_reach(HX, HY, [-PI, PI], SRC_RAY.0 + SRC_RAY.1, 1.0)).union(reach(HX, HY, o.num("flare") + 0.6 + 1.5)).union(glow_reach(HX, HY, SRC_GLOW.0, SRC_GLOW.1));
-    e = e.union(reach(HX, HY, DRAW_IN.0 + DRAW_IN.1));
+    let body = cell_box(HX, HY - w * EDGE, ex, HY + w * EDGE);
+    let mut beam = body;
+    let mut source = ray_reach(HX, HY, [-PI, PI], SRC_RAY.0 + SRC_RAY.1, 1.0).union(reach(HX, HY, o.num("flare") + 0.6 + 1.5));
+    source = source.union(reach(HX, HY, DRAW_IN.0 + DRAW_IN.1));
+    let mut end = reach(ex, HY, o.num("end_flare") + 0.8 + 1.5);
     if rays > 0.0 {
         let half = (rays - 1.0) / 2.0 * END_FAN;
-        e = e.union(ray_reach(ex, HY, [PI - half, PI + half], END_RAY.0 + END_RAY.1, 1.0));
+        end = end.union(ray_reach(ex, HY, [PI - half, PI + half], END_RAY.0 + END_RAY.1, 1.0));
     }
     if rings > 0.0 {
-        e = e.union(reach(ex, HY, RING.0 + RING.1));
+        end = end.union(reach(ex, HY, RING.0 + RING.1));
     }
-    e = e.union(reach(ex, HY, o.num("end_flare") + 0.8 + 1.5)).union(glow_reach(ex, HY, END_GLOW.0, END_GLOW.1));
     if sparks > 0.0 {
         let f = Fly::at(ex, HY, SPARK_LIFE[1]).polar([PI * 1.5 + SPARK_ANGLE[0], PI * 1.5 + SPARK_ANGLE[1]], SPARK_V).push([0.0; 2], [-SPARK_LIFT; 2]);
         let flight = fly_box(ex, HY, f.vx, f.vy, SPARK_G, SPARK_DRAG, f.life).intersect(Extent::new(f64::MAX, f64::MAX, f64::MAX, -1.0));
-        e = e.union(flight.grow(SPARK_TAIL + 0.5));
+        end = end.union(flight.grow(SPARK_TAIL + 0.5));
     }
-    e = e.union(cell_box(ex + GLINT_X[0], HY + GLINT_Y[0], ex + GLINT_X[1], HY + GLINT_Y[1]).grow(4.0));
+    end = end.union(cell_box(ex + GLINT_X[0], HY + GLINT_Y[0], ex + GLINT_X[1], HY + GLINT_Y[1]).grow(4.0));
+    let mut e = body.union(source).union(end);
     if o.num("vapour") > 0.0 {
         let r = VAPOUR_R[1] * 1.5;
         e = e.union(cell_box(ex + VAPOUR_X[0] - VAPOUR_DRIFT - r, HY - 4.0 - VAPOUR_RISE[1] - r, ex + VAPOUR_X[1] + r, HY - 4.0 + r));
     }
     if o.num("motes") > 0.0 {
         // a streak of at most 1 cell and a glow of 3
-        e = e.union(cell_box(HX + 10.0, HY - wid - 1.0 - MOTE_OFF[1], ex, HY + wid + 1.0 + MOTE_OFF[1]).grow(4.0));
+        let motes = cell_box(HX + 10.0, HY - wid - 1.0 - MOTE_OFF[1], ex, HY + wid + 1.0 + MOTE_OFF[1]).grow(4.0);
+        e = e.union(motes);
+        beam = beam.union(motes);
     }
-    e.union(glow_reach(ex, -1.0, FLOOR_END.0, FLOOR_END.1)).union(glow_reach(HX + len / 2.0, -1.0, FLOOR_MID.0, FLOOR_MID.1))
+    // the floor pools have no source drawn there: they stay glows, at the strength of the group that lights them
+    e = e.union(beam).union(source).union(end);
+    e.union(glow_reach(ex, -1.0, FLOOR_END.0, FLOOR_END.1 * o.num("end_glow"))).union(glow_reach(HX + len / 2.0, -1.0, FLOOR_MID.0, FLOOR_MID.1 * o.num("beam_glow")))
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -144,8 +149,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let ex = HX + len;
     // the body, built across from a white core out to a dithered violet edge, wobbling and pulsing as it goes
     let lvs = [WHITE, c[6], c[5], c[4], c[3], c[2]];
+    let (beam_g, source_g, end_g) = (o.num("beam_glow"), o.num("source_glow"), o.num("end_glow"));
     let mut d = 0.0;
-    while d <= len {
+    p.glowing(beam_g, |p| while d <= len {
         let x = HX + d;
         let w = wid * (1.0 + WOBBLE * js::sin(d * 0.35 - ph * TAU * 8.0)) * js::min(1.0, (d + 3.0) / 7.0);
         let pulse = if fract(d * 0.025 - ph * pulses) < 0.07 { 1.0 } else { 0.0 };
@@ -180,53 +186,51 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 p.dot(x, HY + off, if js::cos(a) > 0.55 { WHITE } else { c[6] }, 1.0);
             }
         }
-        if (js::i32(js::round(d * 2.0)) & 11) == 0 {
-            p.glow(x, HY, w * BODY_GLOW.0 + BODY_GLOW.1, c[5], BODY_GLOW.2);
-        }
         d += 0.5;
-    }
+    });
 
     // the source: a flickering flare with spinning rays at the hand
     let fr = o.num("flare") + js::sin(ph * TAU * 10.0) * 0.6;
     let c6 = c[6];
-    for i in 0..4 {
-        let a = ph * TAU * 2.5 + (i as f64 * TAU) / 4.0;
-        let l = SRC_RAY.0 + SRC_RAY.1 * js::sin(ph * TAU * 6.0 + i as f64);
-        p.line(HX, HY, HX + js::cos(a) * l, HY + js::sin(a) * l, |u: f64| if u < 0.5 { WHITE } else { c6 }, |u: f64| if u < 0.6 { 1.0 } else { 1.6 - u });
-    }
-    p.circle(HX, HY, fr + 1.5, c[4], 1.0);
-    p.circle(HX, HY, fr, c[6], 1.0);
-    p.circle(HX, HY, fr * 0.6, WHITE, 1.0);
-    p.glow(HX, HY, SRC_GLOW.0, c[5], SRC_GLOW.1);
-    // energy drawn into the hand
-    cycle(t, D, 10, s * 3.0 + 1.0, 0.18, |age, life, r, _| {
-        let a = r.range(0.0, TAU);
-        let dd = DRAW_IN.0 * (1.0 - age / life) + DRAW_IN.1;
-        let x = HX + js::cos(a) * dd;
-        let y = HY + js::sin(a) * dd;
-        p.dot(x, y, if age / life > 0.6 { WHITE } else { c[6] }, 1.0);
+    p.glowing(source_g, |p| {
+        for i in 0..4 {
+            let a = ph * TAU * 2.5 + (i as f64 * TAU) / 4.0;
+            let l = SRC_RAY.0 + SRC_RAY.1 * js::sin(ph * TAU * 6.0 + i as f64);
+            p.line(HX, HY, HX + js::cos(a) * l, HY + js::sin(a) * l, |u: f64| if u < 0.5 { WHITE } else { c6 }, |u: f64| if u < 0.6 { 1.0 } else { 1.6 - u });
+        }
+        p.circle(HX, HY, fr + 1.5, c[4], 1.0);
+        p.circle(HX, HY, fr, c[6], 1.0);
+        p.circle(HX, HY, fr * 0.6, WHITE, 1.0);
+        // energy drawn into the hand
+        cycle(t, D, 10, s * 3.0 + 1.0, 0.18, |age, life, r, _| {
+            let a = r.range(0.0, TAU);
+            let dd = DRAW_IN.0 * (1.0 - age / life) + DRAW_IN.1;
+            let x = HX + js::cos(a) * dd;
+            let y = HY + js::sin(a) * dd;
+            p.dot(x, y, if age / life > 0.6 { WHITE } else { c[6] }, 1.0);
+        });
     });
 
     // the end: a hot flare spraying rays, rings shocking out, sparks thrown back and falling
     let ir = o.num("end_flare") + js::sin(ph * TAU * 12.0) * 0.8;
-    for i in 0..rays {
-        let a = PI + (i as f64 - (rays as f64 - 1.0) / 2.0) * END_FAN;
-        let l = END_RAY.0 + END_RAY.1 * loop_noise(ph, 4.0, s * 7.0 + i as f64).abs();
-        let cc = if i % 2 != 0 { c[5] } else { c[6] };
-        p.line(ex, HY, ex + js::cos(a) * l, HY + js::sin(a) * l, |u: f64| if u < 0.4 { WHITE } else { cc }, |u: f64| if u < 0.6 { 1.0 } else { 1.6 - u });
-    }
-    for k in 0..rings as usize {
-        let q = fract(ph * rings + k as f64 / rings);
-        p.ring(ex, HY, RING.0 + RING.1 * ease::out_cubic(q), js::max(1.0, 2.0 * (1.0 - q)), if q < 0.25 { WHITE } else { c[5] }, 1.1 - q);
-    }
-    p.circle(ex, HY, ir + 1.5, c[4], 1.0);
-    p.circle(ex, HY, ir, c[6], 1.0);
-    p.circle(ex, HY, ir * 0.55, WHITE, 1.0);
-    p.glow(ex, HY, END_GLOW.0, c[5], END_GLOW.1);
-    p.glow(ex, HY, 12.0, WHITE, 0.6);
+    p.glowing(end_g, |p| {
+        for i in 0..rays {
+            let a = PI + (i as f64 - (rays as f64 - 1.0) / 2.0) * END_FAN;
+            let l = END_RAY.0 + END_RAY.1 * loop_noise(ph, 4.0, s * 7.0 + i as f64).abs();
+            let cc = if i % 2 != 0 { c[5] } else { c[6] };
+            p.line(ex, HY, ex + js::cos(a) * l, HY + js::sin(a) * l, |u: f64| if u < 0.4 { WHITE } else { cc }, |u: f64| if u < 0.6 { 1.0 } else { 1.6 - u });
+        }
+        for k in 0..rings as usize {
+            let q = fract(ph * rings + k as f64 / rings);
+            p.ring(ex, HY, RING.0 + RING.1 * ease::out_cubic(q), js::max(1.0, 2.0 * (1.0 - q)), if q < 0.25 { WHITE } else { c[5] }, 1.1 - q);
+        }
+        p.circle(ex, HY, ir + 1.5, c[4], 1.0);
+        p.circle(ex, HY, ir, c[6], 1.0);
+        p.circle(ex, HY, ir * 0.55, WHITE, 1.0);
+    });
     p.on(Layer::Front);
     // a fountain of sparks thrown up and back off the end, arcing down
-    cycle(t, D, o.num("sparks") as usize, s * 3.0 + 2.0, |g: &Rng| g.range(SPARK_LIFE[0], SPARK_LIFE[1]), |age, life, r, _| {
+    p.glowing(end_g, |p| cycle(t, D, o.num("sparks") as usize, s * 3.0 + 2.0, |g: &Rng| g.range(SPARK_LIFE[0], SPARK_LIFE[1]), |age, life, r, _| {
         let a = PI * 1.5 + r.range(SPARK_ANGLE[0], SPARK_ANGLE[1]);
         let sp = r.range(SPARK_V[0], SPARK_V[1]);
         let vx = js::cos(a) * sp;
@@ -249,15 +253,14 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let len = js::min(SPARK_TAIL, 1.0 + sp2 * 0.022);
         let c4 = c[4];
         p.line(x - (ux / sp2) * len, y - (uy / sp2) * len, x, y, |u: f64| if u > 0.5 { head } else { c4 }, 1.0);
-        p.glow(x, y, 3.0, head, 0.45 * k);
-    });
+    }));
     p.on(Layer::Base);
-    cycle(t, D, 6, s * 3.0 + 3.0, 0.3, |age, life, r, _| {
+    p.glowing(end_g, |p| cycle(t, D, 6, s * 3.0 + 3.0, 0.3, |age, life, r, _| {
         let k = js::sin((age / life) * PI);
         let x = ex + r.range(GLINT_X[0], GLINT_X[1]);
         let y = HY + r.range(GLINT_Y[0], GLINT_Y[1]);
-        sparkle(p, x, y, 1.0 + 2.5 * k, c[6], c[5], 0.4 * k);
-    });
+        sparkle(p, x, y, 1.0 + 2.5 * k, c[6], c[5], 0.0);
+    }));
     p.on(Layer::Front);
     // violet vapour lifting off the end
     cycle(t, D, o.num("vapour") as usize, s * 3.0 + 5.0, |g: &Rng| g.range(0.8, 1.2), |age, life, r, _| {
@@ -269,14 +272,14 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     });
     p.on(Layer::Base);
     // motes shed along the beam
-    cycle(t, D, o.num("motes") as usize, s * 3.0 + 4.0, |g: &Rng| g.range(0.3, 0.6), |age, life, r, _| {
+    p.glowing(beam_g, |p| cycle(t, D, o.num("motes") as usize, s * 3.0 + 4.0, |g: &Rng| g.range(0.3, 0.6), |age, life, r, _| {
         let q = age / life;
         let x = HX + r.range(10.0, len - 10.0) + q * 20.0;
         let sg = r.sign();
         let y = HY + sg * (wid + 1.0 + q * r.range(MOTE_OFF[0], MOTE_OFF[1]));
-        mote(p, x, y, 40.0, (y - HY) * 1.5, if r.chance(0.5) { c[6] } else { c[5] }, 0.6, 1.0 - q, 0.3);
-    });
-    // the floor beneath catches the light
-    p.glow(ex, -1.0, FLOOR_END.0, c[5], FLOOR_END.1);
-    p.glow(HX + len / 2.0, -1.0, FLOOR_MID.0, c[4], FLOOR_MID.1);
+        mote(p, x, y, 40.0, (y - HY) * 1.5, if r.chance(0.5) { c[6] } else { c[5] }, 0.6, 1.0 - q);
+    }));
+    // the floor beneath catches the light: no source is drawn there, so it stays a glow at its group's strength
+    p.glow(ex, -1.0, FLOOR_END.0, c[5], FLOOR_END.1 * end_g);
+    p.glow(HX + len / 2.0, -1.0, FLOOR_MID.0, c[4], FLOOR_MID.1 * beam_g);
 }

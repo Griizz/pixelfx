@@ -15,11 +15,14 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#2a1712", "#5e2c1c", "#a4502a", "#e8893a", "#ffc764", "#fff0b4", "#ffffff"], "stone": "#4a3f69", "reach": 104, "cracks": 10, "sparks": 56, "rocks": 20, "grit": 110, "cloud": 28, "bank": 10, "flakes": 26, "seed": 5 }"##,
+        options: r##"{ "palette": ["#2a1712", "#5e2c1c", "#a4502a", "#e8893a", "#ffc764", "#fff0b4", "#ffffff"], "stone": "#4a3f69", "reach": 104, "cracks": 10, "sparks": 56, "rocks": 20, "grit": 110, "cloud": 28, "bank": 10, "flakes": 26, "shock_glow": 1, "floor_glow": 1, "sparks_glow": 1, "seed": 5 }"##,
         controls: &[
             Control { key: "reach", label: "Shock reach", group: "Shock waves", help: "How far the crescent shock waves race along the floor.", kind: ControlKind::Num { min: 40.0, max: 130.0, step: 2.0 } },
+            Control::glow("shock_glow", "Shock waves"),
             Control { key: "cracks", label: "Floor cracks", group: "Floor", help: "Cracks splitting the floor.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control::glow("floor_glow", "Floor"),
             Control { key: "sparks", label: "Sparks", group: "Sparks", help: "Sparks flying off the stone.", kind: ControlKind::Count { min: 0, max: 120 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "rocks", label: "Rocks", group: "Debris", help: "Rocks that erupt, bounce and settle.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "grit", label: "Grit", group: "Debris", help: "A fan of floor bits.", kind: ControlKind::Count { min: 0, max: 250 } },
             Control { key: "cloud", label: "Dust column", group: "Dust", help: "Puffs of the tall dust cloud.", kind: ControlKind::Count { min: 0, max: 60 } },
@@ -36,29 +39,24 @@ pub static EFFECT: Effect = Effect {
 
 const D: f64 = 3.2;
 const WAVE: f64 = 0.6; // seconds for the shock fronts to run out
-// the crater's cells across and depth; the cracks and the glow they give off at most (`4 + 4 h`)
+// the crater's cells across and depth, and the cracks
 const CRATER_X: (i32, i32) = (-12, 11);
 const CRATER_DEEP: f64 = 2.6;
 const CRACKS: CrackOpts = CrackOpts { len: [22.0, 58.0], dive: 0.55, max_y: 22.0, forks: 0.7, x0: [2.0, 9.0] };
-const CRACK_GLOW: f64 = 8.0;
-// a front's height (`CREST_H.0 + CREST_H.1` at most) and thickness; the ring band's squash; the glow of a front is
-// `FRONT_GLOW.0 + FRONT_GLOW.1 h` at `FRONT_GLOW_Y h` up
+// a front's height (`CREST_H.0 + CREST_H.1` at most) and thickness; the ring band's squash
 const CREST_H: (f64, f64) = (6.0, 28.0);
 const CREST_W: (f64, f64) = (1.5, 5.0);
 const BAND_SY: f64 = 0.16;
 const BAND_TH: f64 = 4.0;
-const FRONT_GLOW: (f64, f64) = (8.0, 0.7);
-const FRONT_GLOW_Y: f64 = 0.3;
-// the flash: the long flat rays, the star's two beats of (scale, thickness) round a heart, the floor's ellipse, its
-// glow along the floor (half length, radius) and under the dent, the lights
+// the flash: the long flat rays, the star's two beats of (scale, thickness) round a heart, the floor's ellipse, the
+// light along the floor (half length, radius) and the light that outlasts the flash (y, radius)
 const BURST_FLAT: [f64; 2] = [34.0, 40.0];
 const BURST_W: f64 = 1.9;
 const BURST_BEATS: [(f64, f64); 2] = [(1.0, 1.0), (1.25, 0.5)];
 const BURST_HEART: f64 = 2.4;
 const FLASH: (f64, f64) = (30.0, 4.5);
 const FLOOR_GLOW: (f64, f64) = (80.0, 10.0);
-const DENT_GLOW: f64 = 46.0;
-const LIGHTS: [(f64, f64); 2] = [(-12.0, 96.0), (-4.0, 50.0)];
+const LIGHT: (f64, f64) = (-12.0, 96.0);
 // sparks: `LOW_SPARKS` skitter along the floor at `LOW_FAN` off it, the rest fly up at `-PI / 2 ± HIGH_FAN`
 const LOW_SPARKS: usize = 14;
 const LOW_FAN: [f64; 2] = [0.04, 0.6];
@@ -147,27 +145,26 @@ fn front_at(reach: f64, u: f64) -> f64 {
 const FRONT_SPARK_U: f64 = 0.45;
 const FRONT_STEPS: usize = 16;
 
-// the crater and cracks, the fronts (out to the `reach` option) and their glow, the flash and lights, and everything
-// thrown: sparks, rocks, grit, the dust column and bank, fine dust, and what the fronts and landing rocks kick up
+// the crater and cracks, the fronts (out to the `reach` option), the flash and lights, and everything thrown: sparks,
+// rocks, grit, the dust column and bank, fine dust, and what the fronts and landing rocks kick up
 fn extent(o: &Opts) -> Extent {
     let reach_o = o.num("reach");
     let h = CREST_H.0 + CREST_H.1;
     let mut e = Extent::new(-CRATER_X.0 as f64 + 0.5, 2.5, CRATER_X.1 as f64 + 1.5, js::round(CRATER_DEEP) + 0.5);
-    e = e.union(crack_reach(CRACKS.len[1], CRACKS.x0[1], CRACKS.max_y, CRACK_GLOW)).union(ellipse_reach(0.0, 0.5, reach_o + 1.0, (reach_o + 1.0) * BAND_SY + BAND_TH));
-    e = e.union(Extent::new(reach_o + 1.5, h + 1.0, reach_o + 1.5, 0.5));
-    for s in [-1.0, 1.0] {
-        e = e.union(reach(s * reach_o, -h * FRONT_GLOW_Y, FRONT_GLOW.0 + FRONT_GLOW.1 * h));
-    }
+    let cracks = crack_reach(CRACKS.len[1], CRACKS.x0[1], CRACKS.max_y);
+    e = e.union(cracks);
+    e = e.union(ellipse_reach(0.0, 0.5, reach_o + 1.0, (reach_o + 1.0) * BAND_SY + BAND_TH));
+    let front = Extent::new(reach_o + 1.5, h + 1.0, reach_o + 1.5, 0.5);
+    e = e.union(front);
+    let mut flash = ellipse_reach(0.0, 0.0, FLASH.0, FLASH.1);
     for beat in BURST_BEATS {
-        e = e.union(Extent::point(0.0, -1.0).grow(star_r(BURST_FLAT[1], BURST_W, beat.0, beat.1, BURST_HEART)));
+        flash = flash.union(Extent::point(0.0, -1.0).grow(star_r(BURST_FLAT[1], BURST_W, beat.0, beat.1, BURST_HEART)));
     }
-    e = e.union(ellipse_reach(0.0, 0.0, FLASH.0, FLASH.1)).union(Extent::new(FLOOR_GLOW.0 + FLOOR_GLOW.1 + 0.5, FLOOR_GLOW.1 + 0.5, FLOOR_GLOW.0 + FLOOR_GLOW.1 + 0.5, FLOOR_GLOW.1 + 0.5)).union(reach(0.0, 1.0, DENT_GLOW));
-    for (y, r) in LIGHTS {
-        e = e.union(reach(0.0, y, r));
-    }
+    e = e.union(flash);
+    e = e.union(Extent::new(FLOOR_GLOW.0 + FLOOR_GLOW.1 + 0.5, FLOOR_GLOW.1 + 0.5, FLOOR_GLOW.0 + FLOOR_GLOW.1 + 0.5, FLOOR_GLOW.1 + 0.5)).union(reach(0.0, LIGHT.0, LIGHT.1));
     let low = |a: [f64; 2]| spark(&Fly::at(0.0, -1.0, LOW_LIFE[1]).x(-SPARK_X, SPARK_X).polar(a, LOW_V), 0.0);
     let high = Fly::at(0.0, -1.0, HIGH_LIFE[1]).x(-SPARK_X, SPARK_X).polar([-PI / 2.0 - HIGH_FAN, -PI / 2.0 + HIGH_FAN], HIGH_V);
-    e = e.union(low([-LOW_FAN[1], -LOW_FAN[0]])).union(low([PI + LOW_FAN[0], PI + LOW_FAN[1]])).union(spark(&high, 0.0));
+    let mut sparks = low([-LOW_FAN[1], -LOW_FAN[0]]).union(low([PI + LOW_FAN[0], PI + LOW_FAN[1]])).union(spark(&high, 0.0));
     let heavy = Fly::at(0.0, -2.0, ROCK_LIFE[1]).x(-ROCK_X, ROCK_X).polar([-PI / 2.0 - ROCK_FAN, -PI / 2.0 + ROCK_FAN], HEAVY_V);
     let light = Fly::at(0.0, -2.0, ROCK_LIFE[1]).x(-ROCK_X, ROCK_X).polar([-PI / 2.0 - ROCK_FAN, -PI / 2.0 + ROCK_FAN], ROCK_V);
     let big = Fly::at(0.0, -2.0, ROCK_LIFE[1]).x(-ROCK_X, ROCK_X).polar([-PI / 2.0 - ROCK_FAN, -PI / 2.0 + ROCK_FAN], [ROCK_V[0] * ROCK_SLOW, ROCK_V[1] * ROCK_SLOW]);
@@ -179,6 +176,7 @@ fn extent(o: &Opts) -> Extent {
     let flakes = Fly::at(0.0, 0.0, FLAKE_LIFE[1]).x(-FLAKE_X, FLAKE_X).y(-FLAKE_Y[1], -FLAKE_Y[0]).speed([-FLAKE_VX, FLAKE_VX], FLAKE_VY);
     // what the fronts throw leaves from the crest, and the right one throws outward: slice by slice, then mirrored
     let mut right = Extent::point(0.0, 0.0);
+    let mut spray = Extent::point(0.0, 0.0);
     for i in 0..FRONT_STEPS {
         let (u0, u1) = (i as f64 / FRONT_STEPS as f64, (i + 1) as f64 / FRONT_STEPS as f64);
         let (f0, f1) = (front_at(reach_o, u0), front_at(reach_o, u1));
@@ -194,10 +192,14 @@ fn extent(o: &Opts) -> Extent {
             .union(grit(&grit_f, 0.0, 1.0));
         if u0 < FRONT_SPARK_U {
             let spark_f = Fly::at(f0, -1.0, FRONT_SPARK_LIFE[1]).x(0.0, span).speed(FRONT_SPARK_VX, [-FRONT_SPARK_VY[1], -FRONT_SPARK_VY[0]]);
-            right = right.union(spark(&spark_f, 0.0));
+            let s = spark(&spark_f, 0.0);
+            right = right.union(s);
+            spray = spray.union(s);
         }
     }
     let fronts = right.union(Extent::new(right.r, right.t, right.l, right.b));
+    sparks = sparks.union(spray).union(Extent::new(spray.r, spray.t, spray.l, spray.b));
+    e = e.union(sparks);
     e.union(rocks)
         .union(dust(&kicks, LAND_SIZE[1] * (0.7 + HEAVY_S * LAND_S)))
         .union(grit(&grits, 0.0, 2.0))
@@ -253,6 +255,8 @@ struct GroundSlam {
     bits: Bits,
     extra: Vec<RockExtra>,
     lights: Lights,
+    shg: f64,
+    flg: f64,
     hot: [u32; 4],
     dust_lit: u32,
     cracks: Vec<Crack>,
@@ -305,8 +309,7 @@ impl GroundSlam {
             [st.lip, st.light, st.dust]
         };
         for s in [-1.0, 1.0] {
-            front_crescent(p, s * fr, s, h, w, cols, k);
-            p.glow(s * fr, -h * FRONT_GLOW_Y, FRONT_GLOW.0 + h * FRONT_GLOW.1, c[4], 0.5 * (1.0 - u) * k);
+            p.glowing(self.shg * (1.0 - u), |p| front_crescent(p, s * fr, s, h, w, cols, k));
         }
     }
 }
@@ -318,6 +321,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let r = Rng::new(o.num("seed"));
     let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[6], c[5], c[4], c[3]]), ..Default::default() });
     let mut bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
+    let (shg, flg) = (o.num("shock_glow"), o.num("floor_glow"));
+    ps.glow[P::SPARK as usize] = o.num("sparks_glow");
     let mut lights = Lights::new();
     let hot = [WHITE, c[5], c[4], c[3]];
     let dust_lit = mix(st.dust, WHITE, 0.2);
@@ -349,8 +354,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     }
 
     // contact: light floods out, sparks fly off the stone and skitter along the floor
-    lights.add(0.0, LIGHTS[0].0, LIGHTS[0].1, c[4], 0.6, 0.6);
-    lights.add(0.0, LIGHTS[1].0, LIGHTS[1].1, WHITE, 0.9, 0.14);
+    lights.add(0.0, LIGHT.0, LIGHT.1, c[4], 0.6 * shg, 0.6);
     for i in 0..o.num("sparks") as usize {
         let low = i < LOW_SPARKS;
         let s = r.sign();
@@ -431,7 +435,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         ps.spawn(P::FLAKE, x, y, vx, vy, life, col, size, delay, 0);
     }
     let acc = [r.next(), r.next()];
-    Box::new(GroundSlam { c, st, reach, r, ps, bits, extra, lights, hot, dust_lit, cracks, burst, embers, acc, t: 0.0 })
+    Box::new(GroundSlam { c, st, reach, r, ps, bits, extra, lights, shg, flg, hot, dust_lit, cracks, burst, embers, acc, t: 0.0 })
 }
 
 impl Sim for GroundSlam {
@@ -512,10 +516,12 @@ impl Sim for GroundSlam {
         let (c, st, t) = (&self.c, &self.st, self.t);
         let fade = 1.0 - smooth(D - 0.9, D - 0.15, t);
         let hh = heat(t);
-        if t > 0.02 {
-            crater(p, st, hh, c, fade);
-        }
-        draw_cracks(p, &self.cracks, |cr| cr.len * ease::out_cubic(clamp01((t - cr.t0) / 0.1)), |d| hh * clamp01(1.2 - d / 40.0), self.hot, SOOT, st.light, fade);
+        p.glowing(self.flg * hh, |p| {
+            if t > 0.02 {
+                crater(p, st, hh, c, fade);
+            }
+            draw_cracks(p, &self.cracks, |cr| cr.len * ease::out_cubic(clamp01((t - cr.t0) / 0.1)), |d| hh * clamp01(1.2 - d / 40.0), self.hot, SOOT, st.light, fade);
+        });
         p.on(Layer::Base);
         for e in &self.embers {
             let k = 1.0 - (t - 0.1) / e.life;
@@ -523,8 +529,7 @@ impl Sim for GroundSlam {
                 continue;
             }
             let f = 0.6 + 0.4 * js::sin(t * 23.0 + e.ph);
-            p.px(e.x, e.y, if k * f > 0.55 { c[5] } else if k * f > 0.25 { c[4] } else { c[3] });
-            p.glow(e.x, e.y, 4.0, c[4], 0.35 * k * f);
+            p.glowing(self.flg * k * f, |p| p.px(e.x, e.y, if k * f > 0.55 { c[5] } else if k * f > 0.25 { c[4] } else { c[3] }));
         }
         p.on(Layer::Back);
         self.ring(p, true);
@@ -539,19 +544,17 @@ impl Sim for GroundSlam {
             rock(p, b, &e.pts, st);
         }
         self.ps.draw(p, Some(Pass::Front));
-        if t < 0.035 {
-            p.ellipse(0.0, 0.0, FLASH.0, FLASH.1, |d: f64, _: f64| if d > 0.8 { c[4] } else if d > 0.5 { c[6] } else { WHITE }, 1.0);
-            star(p, 0.0, -1.0, &self.burst, BURST_BEATS[0].0, BURST_BEATS[0].1, [c[4], c[6], WHITE, WHITE], 1.0, BURST_HEART);
-        } else if t < 0.07 {
-            star(p, 0.0, -1.0, &self.burst, BURST_BEATS[1].0, BURST_BEATS[1].1, [c[3], c[5], c[6], WHITE], 1.0, BURST_HEART);
-        }
-        // the floor flashes along its length, then the dent glows while the cracks are hot
+        p.glowing(self.shg, |p| {
+            if t < 0.035 {
+                p.ellipse(0.0, 0.0, FLASH.0, FLASH.1, |d: f64, _: f64| if d > 0.8 { c[4] } else if d > 0.5 { c[6] } else { WHITE }, 1.0);
+                star(p, 0.0, -1.0, &self.burst, BURST_BEATS[0].0, BURST_BEATS[0].1, [c[4], c[6], WHITE, WHITE], 1.0, BURST_HEART);
+            } else if t < 0.07 {
+                star(p, 0.0, -1.0, &self.burst, BURST_BEATS[1].0, BURST_BEATS[1].1, [c[3], c[5], c[6], WHITE], 1.0, BURST_HEART);
+            }
+        });
+        // the floor flashes along its length
         if t < 0.14 {
-            p.glow_line(-FLOOR_GLOW.0, 0.0, FLOOR_GLOW.0, 0.0, FLOOR_GLOW.1, c[5], 0.55 * (1.0 - t / 0.14));
-        }
-        let hh = heat(t);
-        if hh > 0.0 {
-            p.glow(0.0, 1.0, DENT_GLOW, c[4], 0.35 * hh);
+            p.glow_line(-FLOOR_GLOW.0, 0.0, FLOOR_GLOW.0, 0.0, FLOOR_GLOW.1, c[5], 0.55 * (1.0 - t / 0.14) * self.shg);
         }
         self.lights.draw(p);
     }

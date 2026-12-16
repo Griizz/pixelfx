@@ -11,6 +11,7 @@ use super::fxlib::*;
 use pixelfx::core::act::{create_act, pose_at, ActDraw, Key};
 use pixelfx::core::actor::stock_actor;
 use pixelfx::core::bake::Bake;
+use pixelfx::core::emission::layer_emit;
 use pixelfx::core::fx::{clear_frame, create_frame, create_fx, painter_for, resolve_options, Control, ControlKind, Effect, Frame, Opts};
 use pixelfx::core::js::{self, Json};
 use pixelfx::core::painter::Layer;
@@ -427,7 +428,7 @@ fn spill_message(what: &str, size: [usize; 2], over: [usize; 4]) -> Option<Strin
 
 /// The looks `--extremes` bakes: each Num and Count control at its min and max.
 fn extreme_looks(defaults: &Json, controls: &[Control]) -> Vec<(String, f64)> {
-    let nums: Vec<Control> = controls.iter().filter(|c| matches!(c.kind, ControlKind::Num { .. } | ControlKind::Count { .. })).copied().collect();
+    let nums: Vec<Control> = controls.iter().filter(|c| matches!(c.kind, ControlKind::Num { .. } | ControlKind::Count { .. } | ControlKind::Glow)).copied().collect();
     option_looks(defaults, &nums).into_iter().filter_map(|(k, v)| if let Json::Num(x) = v { Some((k, x)) } else { None }).collect()
 }
 
@@ -502,6 +503,7 @@ fn check_paint_order(fx: &'static Effect, opts: &Opts, errs: &mut Vec<String>) {
         let mut hasher = DefaultHasher::new();
         for l in Layer::ALL {
             bake.frame().pixels(l).hash(&mut hasher);
+            layer_emit(bake.frame(), l).hash(&mut hasher);
         }
         hasher.finish()
     };
@@ -531,13 +533,14 @@ fn check_paint_order(fx: &'static Effect, opts: &Opts, errs: &mut Vec<String>) {
     }
 }
 
-/// A hash of every frame's pixels on every layer of one bake.
+/// A hash of every frame's pixels and emission on every layer of one bake.
 fn look_hash(fx: &'static Effect, opts: &Opts) -> u64 {
     let mut hasher = DefaultHasher::new();
     let mut bake = Bake::new(fx, &RenderOpts { options: Some(opts.clone()), ..Default::default() });
     while bake.step() {
         for l in Layer::ALL {
             bake.frame().pixels(l).hash(&mut hasher);
+            layer_emit(bake.frame(), l).hash(&mut hasher);
         }
     }
     hasher.finish()
@@ -558,6 +561,10 @@ fn option_looks(defaults: &Json, controls: &[Control]) -> Vec<(String, Json)> {
             ControlKind::Count { min, max } => {
                 looks.push((k.clone(), Json::Num(min as f64)));
                 looks.push((k.clone(), Json::Num(max as f64)));
+            }
+            ControlKind::Glow => {
+                looks.push((k.clone(), Json::Num(0.0)));
+                looks.push((k.clone(), Json::Num(2.0)));
             }
             ControlKind::Flag => {
                 if let Json::Bool(b) = v {
@@ -609,6 +616,8 @@ fn control_errors(defaults: &Json, controls: &[Control]) -> Vec<String> {
                     errs.push(format!("control {k} default {} is not a whole number in {min}..{max}", js::num_to_string(*x)));
                 }
             }
+            (ControlKind::Glow, Json::Num(x)) if (0.0..=2.0).contains(x) && ((x * 10.0) - (x * 10.0).round()).abs() <= 1e-9 * (x * 10.0).abs().max(1.0) => {}
+            (ControlKind::Glow, _) => errs.push(wrong("a number from 0 to 2 in steps of 0.1")),
             (ControlKind::Flag, Json::Bool(_)) => {}
             (ControlKind::Color, v) if is_hex(v) => {}
             (ControlKind::Palette, Json::Arr(a)) if !a.is_empty() && a.iter().all(is_hex) => {}
@@ -763,6 +772,21 @@ mod tests {
         assert_eq!(one(c("n", ControlKind::Count { min: 0, max: 5 })).len(), 1, "1.5 is not whole");
         assert_eq!(one(c("k", ControlKind::Count { min: 4, max: 5 })).len(), 1);
         assert_eq!(one(c("m", ControlKind::Choice(&["x", "y"]))).len(), 1);
+    }
+
+    #[test]
+    fn a_glow_default_is_a_strength_from_0_to_2_in_tenths() {
+        let on = |d: &str| control_errors(&js::json_parse(&format!(r#"{{ "n": {d} }}"#)).unwrap(), &[c("n", ControlKind::Glow)]).len();
+        assert_eq!((on("0"), on("1"), on("0.3"), on("2")), (0, 0, 0, 0));
+        assert_eq!((on("2.1"), on("-0.1"), on("0.55"), on("true")), (1, 1, 1, 1));
+    }
+
+    #[test]
+    fn glow_is_baked_off_and_at_double() {
+        let o = js::json_parse(r#"{ "n": 1 }"#).unwrap();
+        let looks = option_looks(&o, &[c("n", ControlKind::Glow)]);
+        assert_eq!(looks, vec![("n".to_string(), Json::Num(0.0)), ("n".to_string(), Json::Num(2.0))]);
+        assert_eq!(extreme_looks(&o, &[c("n", ControlKind::Glow)]), vec![("n".to_string(), 0.0), ("n".to_string(), 2.0)]);
     }
 
     #[test]

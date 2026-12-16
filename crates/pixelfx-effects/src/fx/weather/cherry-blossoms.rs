@@ -25,6 +25,8 @@ pub static EFFECT: Effect = Effect {
             "fallen": 46,
             "breeze": 1,
             "dusk": 1,
+            "petals_glow": 1,
+            "blossoms_glow": 1,
             "seed": 12
         }"##,
         steps: &[("size", Step::Num(0.05)), ("breeze", Step::Num(0.05)), ("dusk", Step::Num(0.05))],
@@ -32,7 +34,9 @@ pub static EFFECT: Effect = Effect {
             Control { key: "far", label: "Far petals", group: "Petals", help: "Small petals drifting down in the distance.", kind: ControlKind::Count { min: 0, max: 250 } },
             Control { key: "near", label: "Near petals", group: "Petals", help: "Larger petals tumbling close up.", kind: ControlKind::Count { min: 0, max: 150 } },
             Control { key: "size", label: "Petal size", group: "Petals", help: "How big each petal is.", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.05 } },
+            Control::glow("petals_glow", "Petals"),
             Control { key: "blossoms", label: "Whole blossoms", group: "Blossoms", help: "Whole five-petal blossoms spinning as they sink.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control::glow("blossoms_glow", "Blossoms"),
             Control { key: "fallen", label: "Fallen petals", group: "Ground", help: "Petals already lying scattered on the ground.", kind: ControlKind::Count { min: 0, max: 150 } },
             Control { key: "breeze", label: "Breeze", group: "Wind", help: "How hard the spring breeze sways the petals.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
             Control { key: "dusk", label: "Dusk tint", group: "Sky", help: "How strongly the plum dusk tints the sky.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.05 } },
@@ -124,8 +128,7 @@ fn petals(q: &mut Clip, t: f64, s: f64, c: &[u32], near: bool, o: &Opts) {
         petal(q, x, y, len, ang, flip, c, 1.0);
         if flip > 0.9 {
             let g = (flip - 0.9) / 0.1;
-            q.px(x, y - 1.0, WHITE);
-            q.glow(x, y, if near { 7.0 } else { 5.0 }, c[4], (if near { 0.32 } else { 0.22 }) * g);
+            q.glowing(o.num("petals_glow") * g, |q| q.px(x, y - 1.0, WHITE));
         }
     });
 }
@@ -192,7 +195,7 @@ fn petal(q: &mut Clip, x: f64, y: f64, len: f64, ang: f64, flip: f64, c: &[u32],
 
 // a whole blossom: five petals round a gold heart, spinning slowly as it sinks
 fn blossoms(q: &mut Clip, t: f64, s: f64, c: &[u32], o: &Opts) {
-    let br = o.num("breeze");
+    let (br, gl) = (o.num("breeze"), o.num("blossoms_glow"));
     trips(t, D, o.num("blossoms") as usize, s * 31.0, 1.0, 1.0, |u, _k, _m, i| {
         let r = |cc: f64| rand!(s * 31.0, i, cc);
         let y = -190.0 + (FLOOR + 2.0 + 190.0) * js::min(1.0, u / 0.9);
@@ -207,8 +210,7 @@ fn blossoms(q: &mut Clip, t: f64, s: f64, c: &[u32], o: &Opts) {
             let an = rot + (p as f64 * TAU) / 5.0;
             petal(q, x + js::cos(an) * rr * 0.75, y + js::sin(an) * rr * 0.75, rr * 0.7, an, 1.0, c, 1.0);
         }
-        q.px(x, y, hex("#ffe08a"));
-        q.glow(x, y, 8.0, c[4], 0.2);
+        q.glowing(gl, |q| q.px(x, y, hex("#ffe08a")));
     });
 }
 

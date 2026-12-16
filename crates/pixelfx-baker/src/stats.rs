@@ -4,11 +4,12 @@ use crate::upload::Route;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Stats {
-    /// Bytes of finished sheets held on the device.
+    /// Bytes of finished sheets held on the device: colour pages at four bytes a pixel, emission pages at one.
     pub resident_bytes: u64,
     /// Resident bytes of pinned entries; may exceed `budget_bytes`.
     pub pinned_bytes: u64,
-    /// The rect bytes of the frames open bakes have painted so far (each layer of a frame is cut to its drawn rect),
+    /// The rect bytes of the frames open bakes have painted so far (each layer of a frame is cut to its drawn rect;
+    /// colour at four bytes a pixel plus emission at one),
     /// released when the bake ends; outside the eviction budget. A route may hold more while streaming: the
     /// RenderingDevice canvas has a canvas-size cell per frame and drawn layer.
     pub in_flight_bytes: u64,

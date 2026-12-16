@@ -2,7 +2,7 @@
 // motes with light) is adapted from Sprite Fusion's open-source poison cloud (https://www.spritefusion.com/pixel-art-vfx/poison),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{gas_reach, Gas};
-use pixelfx::core::bounds::{box_reach, dust, flake, glow_reach, grit, mote, reach, rect, times, trig_range, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, dust, flake, grit, mote, reach, rect, times, trig_range, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -31,6 +31,8 @@ pub static EFFECT: Effect = Effect {
             "spores": 40,
             "falling": 0.12,
             "twinkles": 6,
+            "cloud_glow": 1,
+            "spores_glow": 1,
             "seed": 9
         }"##,
         steps: &[("lump_size", Step::Num(0.05)), ("force", Step::Num(0.05)), ("density", Step::Num(0.02)), ("falling", Step::Num(0.01))],
@@ -40,9 +42,11 @@ pub static EFFECT: Effect = Effect {
             Control { key: "force", label: "Puff force", group: "Cloud", help: "How hard the cloud is thrown out.", kind: ControlKind::Num { min: 0.5, max: 1.2, step: 0.05 } },
             Control { key: "density", label: "Cloud opacity", group: "Cloud", help: "How solid the cloud looks.", kind: ControlKind::Num { min: 0.2, max: 1.0, step: 0.02 } },
             Control { key: "side_puffs", label: "Side puffs", group: "Cloud", help: "Small puffs shot out sideways from under the cap.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control::glow("cloud_glow", "Cloud"),
             Control { key: "spores", label: "Spores", group: "Spores", help: "Glowing spores flung out with the cloud.", kind: ControlKind::Count { min: 0, max: 100 } },
             Control { key: "falling", label: "Falling spores", group: "Spores", help: "How often spores drift down afterwards.", kind: ControlKind::Num { min: 0.0, max: 0.4, step: 0.01 } },
             Control { key: "twinkles", label: "Twinkles", group: "Spores", help: "Stars that glint in the cloud.", kind: ControlKind::Count { min: 0, max: 16 } },
+            Control::glow("spores_glow", "Spores"),
             Control { key: "palette", label: "Spore colours", group: "Colour", help: "Ramp of the cloud and spores, dark to bright.", kind: ControlKind::Palette },
             Control { key: "cap", label: "Cap colours", group: "Colour", help: "Ramp of the toadstool cap.", kind: ControlKind::Palette },
             Control { key: "stem", label: "Stem colours", group: "Colour", help: "Ramp of the stem and gills.", kind: ControlKind::Palette },
@@ -60,18 +64,13 @@ const SPOTS: [[f64; 3]; 6] = [[-0.45, 0.45, 1.4], [0.1, 0.72, 1.8], [0.55, 0.38,
 // how long the stool takes to sink, and how deep
 const SINK_FALL: f64 = 0.45;
 const SINK_DEPTH: f64 = 20.0;
-// the toadstool at full size (height, cap half-width, cap height), its stem and ring half-widths, its gills' glow
-// (radius per px of cap, radius, strength, height below the gills)
+// the toadstool at full size (height, cap half-width, cap height), its stem and ring half-widths
 const STOOL: [f64; 3] = [17.0, 17.0, 13.0];
 const STEM_HALF: i32 = 4;
 const RING_HALF: i32 = 5;
-const GILL_GLOW: [f64; 4] = [1.5, 6.0, 0.5, 2.0];
-// the glow on the floor round it (half-width, radius, height, strength), the puff's lights and flare, the cloud's glow
-const FLOOR: [f64; 4] = [20.0, 30.0, -2.0, 0.25];
-const LIGHT_A: [f64; 3] = [-22.0, 30.0, 0.6];
-const LIGHT_B: [f64; 3] = [-28.0, 70.0, 0.55];
-const FLARE: [f64; 3] = [-20.0, 10.0, 0.6];
-const CLOUD_GLOW: [f64; 2] = [46.0, 0.32];
+// the ring of light on the floor round it (half-width) and the puff's flare (height, arm)
+const FLOOR: f64 = 20.0;
+const FLARE: [f64; 2] = [-20.0, 10.0];
 // the grit and dust the stem pushes up
 const SPROUT_X: f64 = 4.0;
 const SPROUT_VX: f64 = 50.0;
@@ -163,10 +162,11 @@ fn squash(t: f64) -> [f64; 2] {
     [1.0 + 0.25 * sp, 1.0 - 0.35 * sp]
 }
 
-// the stool through its whole life, the cloud's puffs, spores and twinkles, and the dust and lights round them
+// the stool through its whole life, the cloud's puffs, spores and twinkles, and the dust round them
 fn extent(o: &Opts) -> Extent {
-    let (size, force, density) = (o.num("lump_size"), o.num("force"), o.num("density"));
+    let (size, force) = (o.num("lump_size"), o.num("force"));
     let mut e = Extent::ZERO;
+    let mut lit = Extent::ZERO;
     let half = STEM_HALF.max(RING_HALF) as f64;
     for i in 0..=(DUR * 240.0) as usize {
         let t = i as f64 / 240.0;
@@ -179,11 +179,12 @@ fn extent(o: &Opts) -> Extent {
         let (base, top) = (sinking(t), sinking(t) - h);
         e = e.union(box_reach(-cw - 1.0, top - ch - 1.0, cw + 1.0, (top + 1.0).min(0.0)));
         e = e.union(box_reach(-half, top.floor(), half, base.min(0.0)));
-        e = e.union(glow_reach(0.0, top + 1.0 + GILL_GLOW[3], cw * GILL_GLOW[0] + GILL_GLOW[1], GILL_GLOW[2]));
+        // the gills
+        lit = lit.union(box_reach(-cw - 1.0, top, cw + 1.0, top + 1.0));
     }
-    e = e.union(rect([-FLOOR[0], FLOOR[0]], [0.0, 0.0]).grow(0.5)).union(glow_reach(0.0, FLOOR[2], FLOOR[1], FLOOR[3]));
-    e = e.union(glow_reach(0.0, LIGHT_A[0], LIGHT_A[1], LIGHT_A[2])).union(glow_reach(0.0, LIGHT_B[0], LIGHT_B[1], LIGHT_B[2]));
-    e = e.union(glow_reach(0.0, FLARE[0], 4.0 + 2.0 * js::round(FLARE[1]), FLARE[2]));
+    let floor = rect([-FLOOR, FLOOR], [0.0, 0.0]).grow(0.5);
+    lit = lit.union(floor).union(reach(0.0, FLARE[0], FLARE[1] + 1.0));
+    e = e.union(floor);
     // grit and dust from the stem, the spores drawn in
     let f = Fly::over([-SPROUT_X, SPROUT_X], [-1.0; 2], [-SPROUT_VX, SPROUT_VX], [-SPROUT_VY[1], -SPROUT_VY[0]], SPROUT_LIFE[1]);
     e = e.union(grit(&f, 0.0, 1.0));
@@ -192,7 +193,7 @@ fn extent(o: &Opts) -> Extent {
     let (c, s) = trig_range([PI * STREAK_A[0], PI * STREAK_A[1]]);
     let (sx, sy) = (times(c, [0.0, STREAK_D[1]]), times(s, [0.0, STREAK_D[1]]));
     e = e.union(rect(sx, [STREAK_Y + sy[0] * STREAK_SQUASH, STREAK_Y]).plus(reach(0.0, 0.0, STREAK_TAIL + 1.0)));
-    // the cloud and its glow riding its middle
+    // the cloud
     let mut cloud = Extent::ZERO;
     if o.num("lumps") > 0.0 {
         let (c, s) = trig_range([-PI / 2.0 - LUMP_A, -PI / 2.0 + LUMP_A]);
@@ -200,43 +201,47 @@ fn extent(o: &Opts) -> Extent {
         let vx = times(c, [sp[0] * LUMP_PUSH, sp[1] * LUMP_PUSH]);
         let vy = times(s, sp);
         let (x, y, vy) = ([-LUMP_X, LUMP_X], [LUMP_Y - LUMP_JITTER, LUMP_Y + LUMP_JITTER], [vy[0] - LUMP_LIFT, vy[1] - LUMP_LIFT]);
-        e = e.union(gas_reach(x, y, vx, vy, LUMP_RISE, LUMP_R1[1] * size, LUMP_LIFE[1], density));
-        cloud = cloud.union(gas_reach(x, y, vx, vy, LUMP_RISE, 0.0, LUMP_LIFE[1], 0.0));
+        cloud = cloud.union(gas_reach(x, y, vx, vy, LUMP_RISE, LUMP_R1[1] * size, LUMP_LIFE[1]));
     }
     if o.num("side_puffs") > 0.0 {
         let (x, y) = ([-SIDE_X[1], SIDE_X[1]], [SIDE_Y; 2]);
         let (vx, vy) = ([-SIDE_VX[1], SIDE_VX[1]], [-SIDE_VY[1], -SIDE_VY[0]]);
-        e = e.union(gas_reach(x, y, vx, vy, SIDE_RISE, SIDE_R1[1], SIDE_LIFE[1], density));
-        cloud = cloud.union(gas_reach(x, y, vx, vy, SIDE_RISE, 0.0, SIDE_LIFE[1], 0.0));
+        cloud = cloud.union(gas_reach(x, y, vx, vy, SIDE_RISE, SIDE_R1[1], SIDE_LIFE[1]));
     }
-    if o.num("lumps") > 0.0 || o.num("side_puffs") > 0.0 {
-        e = e.union(cloud.plus(glow_reach(0.0, 0.0, CLOUD_GLOW[0], CLOUD_GLOW[1])));
-    }
+    e = e.union(cloud);
+    lit = lit.union(cloud);
     // the spores flung out, the twinkles, the dust at the foot
+    let mut spores = Extent::ZERO;
     if o.num("spores") > 0.0 {
         let a = [-PI / 2.0 - SPORE_A, -PI / 2.0 + SPORE_A];
         let f = Fly::over([-SPORE_X, SPORE_X], [SPORE_Y; 2], [0.0; 2], [0.0; 2], SPORE_LIFE[1]);
-        e = e.union(mote(&f.polar(a, [SPORE_SP[0] * MOTE_K, SPORE_SP[1] * MOTE_K]), SPORE_SIZE[1]));
-        e = e.union(flake(&f.polar(a, [SPORE_SP[0] * FLAKE_K, SPORE_SP[1] * FLAKE_K])));
+        let part = mote(&f.polar(a, [SPORE_SP[0] * MOTE_K, SPORE_SP[1] * MOTE_K]), SPORE_SIZE[1]).union(flake(&f.polar(a, [SPORE_SP[0] * FLAKE_K, SPORE_SP[1] * FLAKE_K])));
+        spores = spores.union(part);
+        e = e.union(part);
     }
     if o.num("twinkles") > 0.0 {
         let f = Fly::over([-TWINKLE_X, TWINKLE_X], [-TWINKLE_Y[1], -TWINKLE_Y[0]], [0.0; 2], [TWINKLE_VY; 2], TWINKLE_LIFE[1]);
-        e = e.union(twinkle(&f, TWINKLE_SIZE[1]));
+        let part = twinkle(&f, TWINKLE_SIZE[1]);
+        spores = spores.union(part);
+        e = e.union(part);
     }
     let f = Fly::over([-PUFF_X[1], PUFF_X[1]], [-1.0; 2], [-PUFF_VX[1], PUFF_VX[1]], [-PUFF_VY[1], -PUFF_VY[0]], PUFF_LIFE[1]);
     e = e.union(dust(&f, PUFF_SIZE[1]));
     if o.num("falling") > 0.0 {
         let f = Fly::over([-FALL_X, FALL_X], [-FALL_Y[1], -FALL_Y[0]], [-FALL_VX, FALL_VX], FALL_VY, FALL_LIFE[1]);
-        e = e.union(flake(&f));
+        let part = flake(&f);
+        spores = spores.union(part);
+        e = e.union(part);
     }
     let f = Fly::over([-SINK_DUST_X, SINK_DUST_X], [-1.0; 2], [-SINK_DUST_VX[1], SINK_DUST_VX[1]], [-SINK_DUST_VY[1], -SINK_DUST_VY[0]], SINK_DUST_LIFE[1]);
     e = e.union(dust(&f, SINK_DUST_SIZE[1]));
-    e
+    e = e.union(lit);
+    e.union(spores)
 }
 
 // the toadstool at its current squash
 #[allow(clippy::too_many_arguments)]
-fn toadstool(p: &mut Painter, k: &[u32], sm: &[u32], cs: &[u32], g: f64, sx: f64, sy: f64, glow: f64, sink: f64) {
+fn toadstool(p: &mut Painter, k: &[u32], sm: &[u32], cs: &[u32], g: f64, sx: f64, sy: f64, glow: f64, sink: f64, lit: f64) {
     let h = STOOL[0] * g;
     let cw = STOOL[1] * sx * g;
     let ch = STOOL[2] * sy * g;
@@ -270,20 +275,20 @@ fn toadstool(p: &mut Painter, k: &[u32], sm: &[u32], cs: &[u32], g: f64, sx: f64
     let gy = top + 1.0;
     if gy <= 0.0 {
         let mut x = (-cw).floor();
-        while x <= cw.ceil() {
-            let d = (x + 0.5).abs() / cw;
-            if d <= 0.95 {
-                let odd = js::i32(x) & 1 != 0;
-                p.px(x, gy, if d < 0.3 { cs[0] } else if odd { sm[2] } else { sm[3] });
-                if glow > 0.05 {
-                    p.px(x, gy, if glow > 0.6 && odd { k[7] } else { k[5] });
+        // the gills' light shines out of them
+        p.glowing(if glow > 0.05 { lit * glow } else { 0.0 }, |p| {
+            while x <= cw.ceil() {
+                let d = (x + 0.5).abs() / cw;
+                if d <= 0.95 {
+                    let odd = js::i32(x) & 1 != 0;
+                    p.glowing(0.0, |p| p.px(x, gy, if d < 0.3 { cs[0] } else if odd { sm[2] } else { sm[3] }));
+                    if glow > 0.05 {
+                        p.px(x, gy, if glow > 0.6 && odd { k[7] } else { k[5] });
+                    }
                 }
+                x += 1.0;
             }
-            x += 1.0;
-        }
-    }
-    if glow > 0.05 {
-        p.glow(0.0, gy + GILL_GLOW[3], cw * GILL_GLOW[0] + GILL_GLOW[1], k[5], GILL_GLOW[2] * glow);
+        });
     }
     // the cap: a dome with a curled lip
     p.shade(-cw - 1.0, top - ch - 1.0, cw + 1.0, top + 1.0, |x, y, _| {
@@ -330,7 +335,7 @@ struct SporeBurst {
     r: Rng,
     ps: Particles,
     gas: Gas,
-    lights: Lights,
+    glow: [f64; 2],
     t: f64,
     puffed: bool,
     grown: bool,
@@ -357,7 +362,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         r,
         ps,
         gas: Gas::new(),
-        lights: Lights::new(),
+        glow: [o.num("cloud_glow"), o.num("spores_glow")],
         t: 0.0,
         puffed: false,
         grown: false,
@@ -421,8 +426,6 @@ impl Sim for SporeBurst {
         }
         if !self.puffed && t >= PUFF {
             self.puffed = true;
-            self.lights.add(0.0, LIGHT_A[0], LIGHT_A[1], WHITE, LIGHT_A[2], 0.1);
-            self.lights.add(0.0, LIGHT_B[0], LIGHT_B[1], k[5], LIGHT_B[2], 0.9);
             // the cloud: lumps shoved up and out from under the cap, swelling as they go
             for _ in 0..self.lumps {
                 let a = -PI / 2.0 + r.range(-LUMP_A, LUMP_A);
@@ -495,7 +498,6 @@ impl Sim for SporeBurst {
         }
         self.gas.prune(t);
         self.ps.update(dt);
-        self.lights.update(dt);
     }
 
     fn has_draw_back(&self) -> bool {
@@ -506,42 +508,29 @@ impl Sim for SporeBurst {
         // a ring of glow on the floor round it while it charges and puffs
         let kk = self.charge() * (1.0 - smooth(PUFF + 0.2, PUFF + 1.2, t));
         if kk > 0.0 {
-            for xi in -(FLOOR[0] as i32)..=(FLOOR[0] as i32) {
-                let x = xi as f64;
-                p.dot(x, 0.0, if x.abs() < 10.0 { k[5] } else { k[4] }, kk * (1.0 - x.abs() / 21.0));
-            }
+            p.glowing(self.glow[0], |p| {
+                for xi in -(FLOOR as i32)..=(FLOOR as i32) {
+                    let x = xi as f64;
+                    p.dot(x, 0.0, if x.abs() < 10.0 { k[5] } else { k[4] }, kk * (1.0 - x.abs() / 21.0));
+                }
+            });
         }
-        p.glow(0.0, FLOOR[2], FLOOR[1], k[4], FLOOR[3] * kk);
-        self.ps.draw(p, Some(Pass::Back));
+        p.glowing(self.glow[1], |p| self.ps.draw(p, Some(Pass::Back)));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (k, t) = (&self.k, self.t);
         let [sx, sy] = self.shape();
         let gl = if t < PUFF { self.charge() * (0.75 + 0.25 * js::sin(t * (20.0 + 30.0 * self.charge()))) } else { js::max(0.0, 1.0 - (t - PUFF) * 1.5) };
-        toadstool(p, k, &self.sm, &self.cs, self.g(), sx, sy, gl, sinking(t));
+        toadstool(p, k, &self.sm, &self.cs, self.g(), sx, sy, gl, sinking(t), self.glow[0]);
         // the cloud: teal lumps lit along their tops, a cool light through them
         p.on(Layer::Front);
-        self.gas.draw(p, t, k[2], k[4], k[6], k[7], self.density, k[6]);
-        // the cloud glows from within: a soft light riding its middle
-        if !self.gas.list.is_empty() {
-            let (mut cx, mut cy, mut n) = (0.0, 0.0, 0.0);
-            for q in &self.gas.list {
-                let g2 = self.gas.at(q, t);
-                cx += g2.x * g2.a;
-                cy += g2.y * g2.a;
-                n += g2.a;
-            }
-            if n > 0.2 {
-                p.glow(cx / n, cy / n, CLOUD_GLOW[0], k[5], js::min(CLOUD_GLOW[1], 0.03 * n));
-            }
-        }
+        p.glowing(self.glow[0], |p| self.gas.draw(p, t, k[2], k[4], k[6], k[7], self.density));
         p.on(Layer::Base);
         let e = t - PUFF;
         if e > 0.0 && e < 0.1 {
-            sparkle(p, 0.0, FLARE[0], FLARE[1] * (1.0 - e / 0.1), k[7], k[6], FLARE[2]);
+            p.glowing(self.glow[0], |p| sparkle(p, 0.0, FLARE[0], FLARE[1] * (1.0 - e / 0.1), k[7], k[6], 0.0));
         }
-        self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
+        p.glowing(self.glow[1], |p| self.ps.draw(p, Some(Pass::Front)));
     }
 }

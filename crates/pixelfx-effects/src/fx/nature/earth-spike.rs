@@ -1,7 +1,7 @@
 // The eruption (a spike punching up with overshoot and a white frame, a burst of debris, mist and glints, then
 // breaking into tumbling pieces) is adapted from Sprite Fusion's open-source ice spikes, and the grit and
 // rolling dust from his explosion (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{draw_rock, draw_spike, floor_crack, rock_r, spike_crack, spike_look, stone_shape, SpikeLook, SpikeOpts, FLOOR_STEP, SPIKE_CRACK_GLOW};
+use super::lib_::{draw_rock, draw_spike, floor_crack, rock_r, spike_crack, spike_look, stone_shape, SpikeLook, SpikeOpts, FLOOR_STEP};
 use pixelfx::core::bounds::{bits, box_reach, dust, glow_radius, glow_reach, grit, rect, reach, smoke, spark, twinkle, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
@@ -27,6 +27,8 @@ pub static EFFECT: Effect = Effect {
             "shards": true,
             "debris": 1,
             "rain": 14,
+            "spike_glow": 1,
+            "debris_glow": 1,
             "seed": 5
         }"##,
         steps: &[("girth", Step::Num(0.05)), ("debris", Step::Num(0.1))],
@@ -34,8 +36,10 @@ pub static EFFECT: Effect = Effect {
             Control { key: "height", label: "Spike height", group: "Spike", help: "How tall the main spike rams up.", kind: ControlKind::Num { min: 30.0, max: 90.0, step: 1.0 } },
             Control { key: "girth", label: "Spike width", group: "Spike", help: "How thick the spike is at its base.", kind: ControlKind::Num { min: 0.6, max: 1.5, step: 0.05 } },
             Control { key: "shards", label: "Side shards", group: "Spike", help: "Whether two smaller shards ram up beside it.", kind: ControlKind::Flag },
+            Control::glow("spike_glow", "Spike"),
             Control { key: "debris", label: "Debris amount", group: "Debris", help: "Scales the chips, grit and dust thrown up.", kind: ControlKind::Num { min: 0.2, max: 2.5, step: 0.1 } },
             Control { key: "rain", label: "Falling rubble", group: "Debris", help: "Bits of rubble raining back down.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control::glow("debris_glow", "Debris"),
             Control { key: "palette", label: "Stone colours", group: "Colour", help: "Ramp of the stone, dark to bright.", kind: ControlKind::Palette },
             Control { key: "glow", label: "Crack glow colours", group: "Colour", help: "Ramp of the glowing cracks and sparks.", kind: ControlKind::Palette },
         ],
@@ -66,22 +70,21 @@ const GAP: [f64; 2] = [3.0, 2.0];
 const TIP: f64 = 0.12;
 // where along a spike (as a fraction of its height) the crumbling stops
 const CUT: [f64; 2] = [0.24, 0.32];
-// the floor: cracks (side, shortest, longest), slabs, the mound and the glows
+// the floor: cracks (side, shortest, longest), slabs, the mound and the light over the cracks
 const CRACKS: [(f64, f64, f64); 4] = [(-1.0, 34.0, 44.0), (1.0, 34.0, 44.0), (-1.0, 14.0, 20.0), (1.0, 14.0, 20.0)];
-const CRACK_GLOW: [f64; 2] = [6.0, 0.3];
 const GROUND_GLOW: [f64; 3] = [-3.0, 26.0, 0.35];
 const SLAB_X: [f64; 2] = [13.0, 16.0];
 const SLAB_S: [f64; 2] = [5.5, 7.0];
 const SLAB_SINK: f64 = 7.0;
 const MOUND: [f64; 2] = [16.0, 8.0];
 const MOUND_JIT: f64 = 0.8;
-// the lights and glows of an eruption: white (radius and strength at k = 1 and at k = 0), warm; the split's flash; the hero
-const LIGHT_W: [f64; 4] = [30.0, 14.0, 0.5, 0.1];
+// the light of an eruption with no pixels of its own (raw, at the spike's glow): the warm bloom round its foot (radius
+// and strength at k = 1), what leaks out of it, the line up it at the hero frame
 const LIGHT_G: [f64; 3] = [60.0, 20.0, 0.34];
-const LIGHT_SPLIT: [f64; 2] = [30.0, 0.3];
 const LEAK: [f64; 2] = [20.0, 0.22];
 const HERO_ARM: f64 = 10.0;
 const HERO_LINE: [f64; 2] = [10.0, 0.3];
+const SEAM_PX: f64 = 120.0;
 // an eruption's chunks, grit, sparks, dust skirt, dust, mist and the main spike's stars and rubble rain
 const CHUNK_A: f64 = 1.1;
 const CHUNK_SP: [f64; 2] = [140.0, 360.0];
@@ -192,12 +195,14 @@ fn spikes_of(hh: f64, girth: f64) -> [(f64, f64, f64, [f64; 2]); 3] {
     ]
 }
 
-// the spikes with their halves parted, what each throws up, the floor's cracks, slabs and mound, and the lights
+// the spikes with their halves parted, what each throws up, the floor's cracks, slabs and mound, and the light over them
 fn extent(o: &Opts) -> Extent {
     let (hh, girth, shards, rain) = (o.num("height"), o.num("girth"), o.flag("shards"), o.num("rain") > 0.0);
     let up = -PI / 2.0;
     let ram = (0..=200).map(|i| ease::out_back_s(i as f64 / 200.0, RAM)).fold(0.0, f64::max);
     let mut e = Extent::ZERO;
+    let gs = o.num("spike_glow");
+    let (mut spike, mut sparks, mut lit_px) = (Extent::ZERO, Extent::ZERO, SEAM_PX);
     for (i, (x, h, w, lean)) in spikes_of(hh, girth).into_iter().enumerate() {
         let main = i == 2;
         if !main && !shards {
@@ -206,13 +211,14 @@ fn extent(o: &Opts) -> Extent {
         let k = h / hh;
         let (gap, tip) = (if main { GAP[0] } else { GAP[1] } / 2.0, TIP * h);
         // the body: its centre line leans one way or, once split, both
-        let wide = (w / 2.0 + 2.0).max(glow_radius(SPIKE_CRACK_GLOW[0], SPIKE_CRACK_GLOW[1]) + 0.5);
+        let wide = w / 2.0 + 2.0;
         let (l, r) = (x + (lean[0] - tip).min(0.0) - gap - wide, x + (lean[1] + tip).max(0.0) + gap + wide);
-        e = e.union(rect([l, r], [-(h * ram + 2.0), 1.0]));
-        // its lights
-        e = e.union(glow_reach(x, -h * 0.4, LIGHT_W[0] * k + LIGHT_W[1], LIGHT_W[2] * k + LIGHT_W[3]));
-        e = e.union(glow_reach(x, -10.0, LIGHT_G[0] * k + LIGHT_G[1], LIGHT_G[2] * k));
-        e = e.union(glow_reach(x, -h * 0.5, LIGHT_SPLIT[0], LIGHT_SPLIT[1]));
+        let body = rect([l, r], [-(h * ram + 2.0), 1.0]);
+        e = e.union(body);
+        spike = spike.union(body);
+        lit_px = lit_px.max(0.5 * w * h);
+        // the bloom round its foot
+        e = e.union(glow_reach(x, -10.0, LIGHT_G[0] * k + LIGHT_G[1], LIGHT_G[2] * k * gs));
         e = e.union(twinkle(&Fly::over([x + lean[0] * 0.5, x + lean[1] * 0.5], [-h * 0.55; 2], [0.0; 2], [-2.0; 2], 0.3), 2.5));
         // what the eruption throws
         let scale = 0.6 + 0.4 * k;
@@ -225,7 +231,9 @@ fn extent(o: &Opts) -> Extent {
         let f = Fly::over([x - w * GRIT_X, x + w * GRIT_X], [-1.0; 2], [0.0; 2], [0.0; 2], GRIT_LIFE[1]).polar([up - GRIT_A, up + GRIT_A], [GRIT_SP[0] * (1.0 - GRIT_DAMP), GRIT_SP[1]]);
         e = e.union(grit(&f, 0.0, 2.0));
         let f = Fly::over([x; 2], [-SPARK_Y[1], -SPARK_Y[0]], [0.0; 2], [0.0; 2], SPARK_LIFE[1]).polar([up - SPARK_A, up + SPARK_A], SPARK_SP);
-        e = e.union(spark(&f, 0.0));
+        let part = spark(&f, 0.0);
+        sparks = sparks.union(part);
+        e = e.union(part);
         let roll = 0.5 + 0.5 * k;
         let f = Fly::over([x - SKIRT_X[1], x + SKIRT_X[1]], [-SKIRT_Y[1], -SKIRT_Y[0]], [-SKIRT_VX[1] * roll, SKIRT_VX[1] * roll], [-SKIRT_VY[1], -SKIRT_VY[0]], SKIRT_LIFE[1]);
         e = e.union(smoke(&f, SKIRT_SIZE[1] * scale, true));
@@ -264,19 +272,21 @@ fn extent(o: &Opts) -> Extent {
                 e = e.union(grit(&f, 0.0, 2.0));
             }
             // the hero frame: a flare on the tip and a line of light up the spike, and the glow leaking out of it
-            let arm = 4.0 + HERO_ARM * 2.0;
             let tipx = [x + lean[0], x + lean[1]];
-            e = e.union(glow_reach(tipx[0], -h * ram, arm, 0.5)).union(glow_reach(tipx[1], -h * ram, arm, 0.5));
-            let hl = glow_radius(HERO_LINE[0], HERO_LINE[1]) + 0.5;
+            let flare = reach(tipx[0], -h * ram, HERO_ARM + 1.0).union(reach(tipx[1], -h * ram, HERO_ARM + 1.0));
+            spike = spike.union(flare);
+            e = e.union(flare);
+            let hl = glow_radius(HERO_LINE[0], HERO_LINE[1] * gs) + 0.5;
             e = e.union(rect([tipx[0] - hl, tipx[1] + hl], [-(h * ram + hl), hl]));
-            let lk = glow_radius(LEAK[0], LEAK[1]) + 0.5;
+            let lk = glow_radius(LEAK[0], LEAK[1] * gs) + 0.5;
             e = e.union(rect([x + lean[0] * 0.6 - lk, x + lean[1] * 0.6 + lk], [-(h * 0.6 + lk), -4.0 + lk]));
         }
     }
     // the cracks open in the floor and the mound heaves; the slabs round the base; the pebbles of the open floor
     let cx = CRACKS.iter().fold(0.0, |m, c| f64::max(m, c.2)) + FLOOR_STEP[1];
-    e = e.union(box_reach(-cx, 0.0, cx, 3.0)).union(glow_reach(cx, 2.0, CRACK_GLOW[0], CRACK_GLOW[1])).union(glow_reach(-cx, 2.0, CRACK_GLOW[0], CRACK_GLOW[1]));
-    e = e.union(glow_reach(0.0, GROUND_GLOW[0], GROUND_GLOW[1], GROUND_GLOW[2]));
+    let seams = box_reach(-cx, 0.0, cx, 3.0);
+    spike = spike.union(seams);
+    e = e.union(seams).union(glow_reach(0.0, GROUND_GLOW[0], GROUND_GLOW[1], GROUND_GLOW[2] * gs));
     e = e.union(box_reach(-(MOUND[0] + MOUND_JIT), -(MOUND[1] + 1.0), MOUND[0] + MOUND_JIT, 1.0));
     for y in [-1.5, -1.5 + SLAB_SINK] {
         e = e.union(reach(-SLAB_X[1], y, rock_r(SLAB_S[1]))).union(reach(SLAB_X[1], y, rock_r(SLAB_S[1])));
@@ -287,7 +297,8 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(dust(&f, OPEN_DUST_SIZE[1]));
     let f = Fly::over([-MOUND_X[1], MOUND_X[1]], [-MOUND_Y[1], -MOUND_Y[0]], [-MOUND_VX[1], MOUND_VX[1]], [-MOUND_VY[1], -MOUND_VY[0]], MOUND_LIFE[1]);
     e = e.union(dust(&f, MOUND_SIZE[1]));
-    e
+    e = e.union(spike);
+    e.union(sparks)
 }
 
 struct Spike {
@@ -327,6 +338,7 @@ struct EarthSpike {
     bits: Bits,
     // JS spreads `pts` and sets `dusted` on each bit; kept alongside, dropped with them
     extra: Vec<(Vec<[f64; 2]>, bool)>,
+    glow: [f64; 2],
     lights: Lights,
     spikes: Vec<Spike>,
     cracks: Vec<Vec<[f64; 2]>>,
@@ -342,7 +354,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let (girth, shards, debris, rain) = (o.num("girth"), o.flag("shards"), o.num("debris"), o.num("rain") as usize);
     let dust = mix(s[6], hex("#8c8494"), 0.45);
     let dust2 = mix(s[5], hex("#6c6474"), 0.4);
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![g[4], g[3], g[2], g[1]]), ..Default::default() });
+    let glow = [o.num("spike_glow"), o.num("debris_glow")];
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![g[4], g[3], g[2], g[1]]), ..Default::default() });
+    // its sparks are the eruption's debris, its twinkles the spike's
+    ps.glow[P::SPARK as usize] = glow[1];
+    ps.glow[P::STAR as usize] = glow[0];
     let bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     // the spike and two side shards leaning away from it, each with its own chips, strata and cracks
     let l0 = -hh * r.range(LEAN_BACK[0], LEAN_BACK[1]);
@@ -382,7 +398,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Slab { x, pts: vec![[-1.2, -0.32], [1.1, -0.42], [1.2, 0.36], [-1.1, 0.4]], s: ss, a }
         })
         .collect();
-    Box::new(EarthSpike { s, g, r, hh, debris, rain, dust, dust2, ps, bits, extra: Vec::new(), lights: Lights::new(), spikes, cracks, slabs, t: 0.0 })
+    Box::new(EarthSpike { s, g, r, hh, debris, rain, dust, dust2, ps, bits, extra: Vec::new(), glow, lights: Lights::new(), spikes, cracks, slabs, t: 0.0 })
 }
 
 impl EarthSpike {
@@ -426,8 +442,7 @@ impl EarthSpike {
         let (dust, dust2) = (self.dust, self.dust2);
         let k = sh / self.hh;
         let deb = self.debris;
-        self.lights.add(sx, -sh * 0.4, LIGHT_W[0] * k + LIGHT_W[1], WHITE, LIGHT_W[2] * k + LIGHT_W[3], 0.1);
-        self.lights.add(sx, -10.0, LIGHT_G[0] * k + LIGHT_G[1], g[2], LIGHT_G[2] * k, 0.5);
+        self.lights.add(sx, -10.0, LIGHT_G[0] * k + LIGHT_G[1], g[2], LIGHT_G[2] * k * self.glow[0], 0.5);
         let mut i = 0.0;
         while i < js::round(16.0 * k * deb) + 3.0 {
             let a = -PI / 2.0 + r.range(-CHUNK_A, CHUNK_A);
@@ -598,7 +613,9 @@ impl EarthSpike {
             let crack = smooth(CRACK + (if s.main { 0.0 } else { 0.05 }), s.split - 0.03, t);
             let sw = (t - s.at) * 0.9 - 0.15;
             let glint = if sw > 0.0 && sw % 1.2 < 0.55 { (sw % 1.2) / 0.55 } else { -1.0 };
-            draw_spike(
+            // a white-hot spike throws light whole, a stone one only from its cracks
+            let draw = |p: &mut Painter| {
+                draw_spike(
                 p,
                 s.x,
                 0.0,
@@ -607,8 +624,14 @@ impl EarthSpike {
                 s.lean * js::min(1.0, gr),
                 &s.look,
                 &self.s,
-                &SpikeOpts { white, glint, cracks: Some(&s.cracks), crack, heat: smooth(CRACK, s.split, t), glow_ramp: Some(&self.g), ..SpikeOpts::default() },
-            );
+                &SpikeOpts { white, glint, cracks: Some(&s.cracks), crack, heat: smooth(CRACK, s.split, t), glow_ramp: Some(&self.g), glow: self.glow[0], ..SpikeOpts::default() },
+                )
+            };
+            if white {
+                p.glowing(self.glow[0], draw);
+            } else {
+                draw(p);
+            }
             return;
         }
         // split: two halves part along the ridge and tip away, crumbling from the top; the stump sinks
@@ -637,6 +660,7 @@ impl EarthSpike {
                     crack: 1.0,
                     heat: 1.0 - smooth(s.split, s.split + 0.45, t),
                     glow_ramp: Some(&self.g),
+                    glow: self.glow[0],
                     ..SpikeOpts::default()
                 },
             );
@@ -691,7 +715,6 @@ impl Sim for EarthSpike {
                 self.spikes[si].split0 = true;
                 let sp = &self.spikes[si];
                 let (x, h, lean) = (sp.x, sp.h, sp.lean);
-                self.lights.add(x, -h * 0.5, LIGHT_SPLIT[0], WHITE, LIGHT_SPLIT[1], 0.08);
                 self.ps.spawn(P::STAR, x + lean * 0.5, -h * 0.55, 0.0, -2.0, 0.3, s[7], 2.5, 0.0, 0);
             }
             // crumbling from the top: each band that goes turns to rubble
@@ -790,20 +813,20 @@ impl Sim for EarthSpike {
         let l = self.open();
         let hk = self.heat();
         let fade = 1.0 - smooth(DUR - 1.1, DUR - 0.3, t);
-        for c in &self.cracks {
-            let m = js::max(2.0, (c.len() as f64 * l).ceil()) as usize;
-            for k in 1..m {
-                let [x0, y0] = c[k - 1];
-                let [x1, y1] = c[k];
-                p.line(x0, y0 + 1.0, x1, y1 + 1.0, s[0], fade);
-                p.line(x0, y0, x1, y1, if hk > 0.65 { g[4] } else if hk > 0.35 { g[3] } else if hk > 0.12 { g[2] } else if hk > 0.03 { g[1] } else { s[1] }, fade);
-                if k % 2 == 0 {
-                    p.glow(x1, y1, CRACK_GLOW[0], g[2], CRACK_GLOW[1] * hk);
+        p.glowing(self.glow[0] * hk, |p| {
+            for c in &self.cracks {
+                let m = js::max(2.0, (c.len() as f64 * l).ceil()) as usize;
+                for k in 1..m {
+                    let [x0, y0] = c[k - 1];
+                    let [x1, y1] = c[k];
+                    p.glowing(0.0, |p| p.line(x0, y0 + 1.0, x1, y1 + 1.0, s[0], fade));
+                    p.line(x0, y0, x1, y1, if hk > 0.65 { g[4] } else if hk > 0.35 { g[3] } else if hk > 0.12 { g[2] } else if hk > 0.03 { g[1] } else { s[1] }, fade);
                 }
             }
-        }
+        });
         if hk > 0.0 {
-            p.glow(0.0, GROUND_GLOW[0], GROUND_GLOW[1], g[2], GROUND_GLOW[2] * hk);
+            // the light over the cracks has no pixels of its own
+            p.glow(0.0, GROUND_GLOW[0], GROUND_GLOW[1], g[2], GROUND_GLOW[2] * hk * self.glow[0]);
         }
         self.ps.draw(p, Some(Pass::Back));
         p.on(Layer::Base);
@@ -864,7 +887,7 @@ impl Sim for EarthSpike {
         let m0 = &self.spikes[self.spikes.len() - 1];
         let leak = smooth(CRACK, SPLIT, t) * (1.0 - smooth(SPLIT, SPLIT + 0.5, t));
         if leak > 0.0 {
-            p.glow_line(m0.x, -4.0, m0.x + m0.lean * 0.6, -m0.h * 0.6, LEAK[0], g[2], LEAK[1] * leak);
+            p.glow_line(m0.x, -4.0, m0.x + m0.lean * 0.6, -m0.h * 0.6, LEAK[0], g[2], LEAK[1] * leak * self.glow[0]);
         }
         for (i, b) in self.bits.list.iter().enumerate() {
             draw_rock(p, b.x, b.y, b.s, b.a, &self.extra[i].0, s, js::min(1.0, b.life / 0.4), false);
@@ -875,8 +898,8 @@ impl Sim for EarthSpike {
         let e = t - m.at;
         if e > 0.0 && e < 0.2 {
             let gg = ease::out_back_s(clamp01(e / RISE), RAM);
-            sparkle(p, m.x + m.lean, -m.h * gg, HERO_ARM * (1.0 - e / 0.2), s[7], g[3], 0.5);
-            p.glow_line(m.x, 0.0, m.x + m.lean, -m.h * gg, HERO_LINE[0], g[3], HERO_LINE[1] * (1.0 - e / 0.2));
+            p.glowing(self.glow[0], |p| sparkle(p, m.x + m.lean, -m.h * gg, HERO_ARM * (1.0 - e / 0.2), s[7], g[3], 0.0));
+            p.glow_line(m.x, 0.0, m.x + m.lean, -m.h * gg, HERO_LINE[0], g[3], HERO_LINE[1] * (1.0 - e / 0.2) * self.glow[0]);
         }
         self.lights.draw(p);
     }

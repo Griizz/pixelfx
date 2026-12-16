@@ -1,5 +1,5 @@
 use super::lib_::{draw_word, panel, skewed, spell, word_reach, PanelCol, PanelOpts, Word, WordItem, WordStyle};
-use pixelfx::core::bounds::{box_reach, glow_reach, rect, sweep, trace, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, reach, rect, sweep, trace, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -23,6 +23,7 @@ pub static EFFECT: Effect = Effect {
             "burst": 12,
             "twinkle": 0.05,
             "lines": 8,
+            "medal_glow": 1,
             "seed": 9
         }"##,
         controls: &[
@@ -32,6 +33,7 @@ pub static EFFECT: Effect = Effect {
             Control { key: "shine", label: "Shine time", group: "Timing", help: "When the shine sweeps across the toast.", kind: ControlKind::Num { min: 0.5, max: 1.4, step: 0.05 } },
             Control { key: "burst", label: "Medal sparkles", group: "Medal", help: "Sparkles thrown out when the medal pops on.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "twinkle", label: "Twinkle", group: "Medal", help: "Chance per frame of a glint on the medal.", kind: ControlKind::Num { min: 0.0, max: 0.3, step: 0.01 } },
+            Control::glow("medal_glow", "Medal"),
             Control { key: "palette", label: "Gold colours", group: "Colour", help: "Medal and title ramp, dark to light.", kind: ControlKind::Palette },
             Control { key: "ribbon", label: "Ribbon colours", group: "Colour", help: "Colours of the medal's ribbon.", kind: ControlKind::Palette },
         ],
@@ -57,9 +59,7 @@ const LINES: [f64; 6] = [3.0, 26.0, 2.0, 6.0, 106.0, 10.0];
 const WORD_SIZE: f64 = 2.0;
 const MEDAL_R: f64 = 10.0;
 const MEDAL_MAX: f64 = 1.5;
-const MEDAL_GLOW: [f64; 3] = [20.0, 0.3, 0.5];
 const MEDAL_SPARKLE: [f64; 2] = [-4.0, 4.0];
-const POP_LIGHT: [f64; 2] = [36.0, 0.7];
 const BURST: [f64; 5] = [9.0, 40.0, 90.0, 0.6, 1.8];
 const TWINKLE: [f64; 5] = [11.0, 9.0, 10.0, 4.0, 1.4];
 fn ink() -> PanelCol {
@@ -141,7 +141,7 @@ struct Achievement {
     b: Vec<u32>,
     r: Rng,
     ps: Particles,
-    lights: Lights,
+    medal_glow: f64,
     title: Word,
     sub: Word,
     t: f64,
@@ -163,18 +163,20 @@ fn extent(o: &Opts) -> Extent {
     let words = spell(&o.text("title"), "mini").w.max(spell(&o.text("text"), "mini").w);
     let rows = spell(&o.text("title"), "mini").h;
     let r = MEDAL_R * MEDAL_MAX;
-    let medal = box_reach(-r - 1.0, -r - 1.0, r + 1.0, r + 1.0).union(glow_reach(0.0, 0.0, MEDAL_GLOW[0], MEDAL_GLOW[1] + MEDAL_GLOW[2])).union(sweep(glow_reach(0.0, 0.0, 4.0 + 2.0 * MEDAL_SPARKLE[1], 0.5), [MEDAL_SPARKLE[0]; 2], [MEDAL_SPARKLE[0]; 2]));
+    let medal = box_reach(-r - 1.0, -r - 1.0, r + 1.0, r + 1.0).union(sweep(reach(0.0, 0.0, MEDAL_SPARKLE[1] + 1.0), [MEDAL_SPARKLE[0]; 2], [MEDAL_SPARKLE[0]; 2]));
     let plate = rect([PX, PX + PW], [PY, PY + PH]).union(word_reach([TX, TX + words * WORD_SIZE], [PY + 5.0, PY + 19.0 + rows * WORD_SIZE], 1.0, 0.0)).union(sweep(medal, [MX; 2], [MY; 2])).union(rect([MX - 9.0 * MEDAL_MAX - 1.0, MX + 9.0 * MEDAL_MAX + 1.0], [PY, MY]));
-    let mut e = sweep(plate, x, [0.0; 2]).union(glow_reach(MX, MY, POP_LIGHT[0], POP_LIGHT[1]));
+    let mut e = sweep(plate, x, [0.0; 2]).union(sweep(sweep(medal, [MX; 2], [MY; 2]), x, [0.0; 2]));
     if o.num("lines") > 0.0 {
         e = e.union(rect([x[0] + PW / 2.0 + LINES[2], LINES[4]], [PY + LINES[0], PY + PH - LINES[0]]).grow(1.0));
     }
     if o.num("burst") > 0.0 {
         let f = Fly::at(MX, MY, 0.45).x(-BURST[0], BURST[0]).y(-BURST[0], BURST[0]);
-        e = e.union(skewed(f, [0.0, TAU], [BURST[1], BURST[2]], 1.0, BURST[3], 0.0, |f| twinkle(f, BURST[4])));
+        let stars = skewed(f, [0.0, TAU], [BURST[1], BURST[2]], 1.0, BURST[3], 0.0, |f| twinkle(f, BURST[4]));
+        e = e.union(stars);
     }
     if o.num("twinkle") > 0.0 {
-        e = e.union(twinkle(&Fly::over([MX - TWINKLE[0], MX + TWINKLE[0]], [MY - TWINKLE[0], MY + TWINKLE[1]], [0.0; 2], [-TWINKLE[2], -TWINKLE[3]], 0.5), TWINKLE[4]));
+        let twinkles = twinkle(&Fly::over([MX - TWINKLE[0], MX + TWINKLE[0]], [MY - TWINKLE[0], MY + TWINKLE[1]], [0.0; 2], [-TWINKLE[2], -TWINKLE[3]], 0.5), TWINKLE[4]);
+        e = e.union(twinkles);
     }
     e
 }
@@ -184,11 +186,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let g = fit(&o.ramp("palette"), 8);
     let b = fit(&o.ramp("ribbon"), 5);
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![g[7], g[6], g[5], g[3]]), ..Default::default() });
-    let lights = Lights::new();
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![g[7], g[6], g[5], g[3]]), ..Default::default() });
+    ps.glow[P::STAR as usize] = o.num("medal_glow");
     let title = spell(&o.text("title"), "mini");
     let sub = spell(&o.text("text"), "mini");
-    Box::new(Achievement { g, b, r, ps, lights, title, sub, t: 0.0, popped: false, out: o.num("hold"), bounce: o.num("bounce"), shine: o.num("shine"), burst: o.num("burst") as usize, twinkle: o.num("twinkle"), lines: o.num("lines") as usize })
+    Box::new(Achievement { g, b, r, ps, medal_glow: o.num("medal_glow"), title, sub, t: 0.0, popped: false, out: o.num("hold"), bounce: o.num("bounce"), shine: o.num("shine"), burst: o.num("burst") as usize, twinkle: o.num("twinkle"), lines: o.num("lines") as usize })
 }
 
 // the toast slides in from the right, overshoots and settles; at the end it eases back and slides off
@@ -215,7 +217,6 @@ impl Sim for Achievement {
         let t = self.t;
         if !self.popped && t >= MEDAL + 0.06 {
             self.popped = true;
-            self.lights.add(MX, MY, POP_LIGHT[0], g[5], POP_LIGHT[1], 0.4);
             for i in 0..self.burst {
                 let an = (i as f64 / self.burst as f64) * TAU + r.range(-0.2, 0.2);
                 let sp = r.range(BURST[1], BURST[2]);
@@ -234,7 +235,6 @@ impl Sim for Achievement {
             self.ps.spawn(P::STAR, x, y, 0.0, vy, life, g[6], size, 0.0, 0);
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -299,14 +299,14 @@ impl Sim for Achievement {
         let mk = t - MEDAL;
         if mk > 0.0 {
             let s = if mk < 0.035 { 1.5 } else { 1.0 + 0.35 * js::exp(-mk * 16.0) * js::cos(mk * 28.0) };
-            medal(p, g, b, MX + x, MY, s, mk < 0.07, shine.map(|s| s - MX + 4.0));
-            p.glow(MX + x, MY, MEDAL_GLOW[0], g[5], MEDAL_GLOW[1] * a + (if mk < 0.15 { MEDAL_GLOW[2] * (1.0 - mk / 0.15) } else { 0.0 }));
+            // the pop adds light for a moment
+            let pop = if mk < 0.15 { 1.0 + (1.0 - mk / 0.15) } else { 1.0 };
+            p.glowing(self.medal_glow * a * pop, |p| medal(p, g, b, MX + x, MY, s, mk < 0.07, shine.map(|s| s - MX + 4.0)));
             let gg = ((t - 1.5) % 0.9) / 0.9;
             if t > 1.5 && gg < 0.25 {
-                sparkle(p, MX + x + MEDAL_SPARKLE[0], MY + MEDAL_SPARKLE[0], MEDAL_SPARKLE[1] * js::sin((gg / 0.25) * PI), g[7], g[6], 0.5);
+                p.glowing(self.medal_glow * a, |p| sparkle(p, MX + x + MEDAL_SPARKLE[0], MY + MEDAL_SPARKLE[0], MEDAL_SPARKLE[1] * js::sin((gg / 0.25) * PI), g[7], g[6], 0.0));
             }
         }
         self.ps.draw(p, None);
-        self.lights.draw(p);
     }
 }

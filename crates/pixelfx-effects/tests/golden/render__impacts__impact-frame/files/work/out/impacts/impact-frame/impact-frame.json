@@ -5,64 +5,64 @@
    "frame": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "duration": 33
   },
   {
    "filename": "impact-frame 1",
    "frame": {
-    "x": 320,
+    "x": 322,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "duration": 33
   },
   {
    "filename": "impact-frame 2",
    "frame": {
-    "x": 640,
+    "x": 644,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "duration": 33
   },
@@ -70,65 +70,65 @@
    "filename": "impact-frame 3",
    "frame": {
     "x": 0,
-    "y": 180,
-    "w": 320,
-    "h": 180
+    "y": 182,
+    "w": 322,
+    "h": 182
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "duration": 33
   },
   {
    "filename": "impact-frame 4",
    "frame": {
-    "x": 320,
-    "y": 180,
-    "w": 320,
-    "h": 180
+    "x": 322,
+    "y": 182,
+    "w": 322,
+    "h": 182
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "duration": 33
   },
   {
    "filename": "impact-frame 5",
    "frame": {
-    "x": 640,
-    "y": 180,
-    "w": 320,
-    "h": 180
+    "x": 644,
+    "y": 182,
+    "w": 322,
+    "h": 182
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "duration": 33
   },
@@ -136,65 +136,65 @@
    "filename": "impact-frame 6",
    "frame": {
     "x": 0,
-    "y": 360,
-    "w": 320,
-    "h": 180
+    "y": 364,
+    "w": 322,
+    "h": 182
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "duration": 33
   },
   {
    "filename": "impact-frame 7",
    "frame": {
-    "x": 320,
-    "y": 360,
-    "w": 320,
-    "h": 180
+    "x": 322,
+    "y": 364,
+    "w": 322,
+    "h": 182
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "duration": 33
   },
   {
    "filename": "impact-frame 8",
    "frame": {
-    "x": 640,
-    "y": 360,
-    "w": 320,
-    "h": 180
+    "x": 644,
+    "y": 364,
+    "w": 322,
+    "h": 182
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "duration": 33
   },
@@ -202,21 +202,21 @@
    "filename": "impact-frame 9",
    "frame": {
     "x": 0,
-    "y": 540,
-    "w": 320,
-    "h": 180
+    "y": 546,
+    "w": 322,
+    "h": 182
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 322,
+    "h": 182
    },
    "duration": 33
   }
@@ -227,8 +227,8 @@
   "image": "impact-frame.png",
   "format": "RGBA8888",
   "size": {
-   "w": 960,
-   "h": 720
+   "w": 966,
+   "h": 728
   },
   "scale": "1",
   "frameTags": [
@@ -246,12 +246,12 @@
    "loop": false,
    "frames": 10,
    "frameSize": [
-    320,
-    180
+    322,
+    182
    ],
    "pivot": [
-    160,
-    90
+    161,
+    91
    ],
    "columns": 3
   }

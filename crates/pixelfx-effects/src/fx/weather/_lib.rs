@@ -134,6 +134,11 @@ impl<'q, 'a> Clip<'q, 'a> {
         let sy = self.p.cell_y(x, y);
         self.add(sx, sy, c, k);
     }
+    /// Run `f` on the clipped painter with what it draws throwing light at strength `k` (see `Painter::glowing`).
+    pub fn glowing(&mut self, k: f64, f: impl FnOnce(&mut Clip<'_, 'a>)) {
+        let (b, ok) = (self.b, self.ok);
+        self.p.glowing(k, |p| f(&mut Clip { p, b, ok }));
+    }
     /// `glow(x, y, r, c, k = 0.5)`: the painter's glow, with its box cut to the canvas first, in local pixels.
     pub fn glow(&mut self, x: f64, y: f64, r: f64, c: u32, k: f64) {
         if r < 1.0 || k <= 0.004 {
@@ -327,6 +332,7 @@ pub fn pass(p: &mut Painter, meta: &Meta, y0: f64, y1: f64, mut f: impl FnMut(f6
     }
     let (w, fade, fx, tx) = (p.w, p.fade, p.fx, p.tx);
     let lk = p.light_k * fade;
+    let es = p.emit_strength();
     let mut y = y0;
     while y <= y1 {
         let sy = (p.ty + y + 0.5).floor();
@@ -351,9 +357,11 @@ pub fn pass(p: &mut Painter, meta: &Meta, y0: f64, y1: f64, mut f: impl FnMut(f6
                     if o.b {
                         if a > 0.004 {
                             blend_buf(&mut p.frame.color, i, o.c, a);
+                            p.frame.emit_blend(i, es, a as f32);
                         }
                     } else if a >= 1.0 || a > BAYER[(by | (js::i32(sx) & 3)) as usize] {
                         p.frame.color[i] = o.c;
+                        p.frame.emit_put(i, es);
                     }
                 }
                 if o.k > 0.0 {
@@ -403,6 +411,7 @@ pub fn rows(p: &mut Painter, meta: &Meta, y0: f64, y1: f64, mut f: impl FnMut(f6
         let rot = p.sn != 0.0;
         let (pw, fade, fx) = (p.w, p.fade, p.fx);
         let lk = p.light_k * fade;
+        let es = p.emit_strength();
         let mut y = y0;
         while y <= y1 {
             r.c.fill(0);
@@ -450,9 +459,11 @@ pub fn rows(p: &mut Painter, meta: &Meta, y0: f64, y1: f64, mut f: impl FnMut(f6
                             if r.b[i] != 0 {
                                 if a > 0.004 {
                                     blend_buf(&mut p.frame.color, j, c, a);
+                                    p.frame.emit_blend(j, es, a as f32);
                                 }
                             } else if a >= 1.0 || a > BAYER[(by | (js::i32(sx) & 3)) as usize] {
                                 p.frame.color[j] = c;
+                                p.frame.emit_put(j, es);
                             }
                         }
                         if kk > 0.0 {
@@ -618,9 +629,9 @@ pub fn tree(r: &Rng, x0: f64, y0: f64, x1: f64, y1: f64, jag: f64, forks: f64, w
 
 const CROSS: [[f64; 2]; 4] = [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]];
 const DIAG: [[f64; 2]; 4] = [[1.0, 1.0], [1.0, -1.0], [-1.0, 1.0], [-1.0, -1.0]];
-/// Core `sparkle(q, x, y, arm, c, tip = c, k = 0.6)` drawn through the clipped painter (JS passes `q`).
-#[allow(clippy::too_many_arguments)]
-pub fn sparkle_q(q: &mut Clip, x: f64, y: f64, arm: f64, c: u32, tip: u32, k: f64) {
+/// Core `sparkle(q, x, y, arm, c, tip = c)` drawn through the clipped painter (JS passes `q`), without its glow:
+/// callers draw it inside the `glowing` scope of the group it belongs to.
+pub fn sparkle_q(q: &mut Clip, x: f64, y: f64, arm: f64, c: u32, tip: u32) {
     let n = js::round(arm);
     if n < 1.0 {
         return;
@@ -646,7 +657,6 @@ pub fn sparkle_q(q: &mut Clip, x: f64, y: f64, arm: f64, c: u32, tip: u32, k: f6
         }
     }
     q.px(bx, by, WHITE);
-    q.glow(x, y, 4.0 + n * 2.0, c, k);
 }
 
 /// Whole cycles per loop: a sine with c full turns in D seconds, phase ph (`wave(t, D, c, ph = 0)`).

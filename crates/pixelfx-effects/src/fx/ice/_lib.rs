@@ -368,7 +368,6 @@ impl Panes {
             if face > 0.7 {
                 p.dot(pts[top][0], pts[top][1], WHITE, a);
             }
-            p.glow(cx, cy, 5.0, cc[n - 3], (if flash { 0.5 } else { 0.14 }) * a);
         }
     }
 }
@@ -523,7 +522,6 @@ pub fn snowflake(p: &mut Painter, x: f64, y: f64, r: f64, rot: f64, d: &FlakeDes
             p.dot(x + dx, y + dy, if hot > 0.5 { WHITE } else { cc[n - 3] }, a);
         }
         p.dot(x, y, WHITE, a);
-        p.glow(x, y, 4.0, cc[n - 3], 0.2 * a);
         return;
     }
     let arm = if hot > 0.5 { WHITE } else { cc[n - 2] };
@@ -565,10 +563,6 @@ pub fn snowflake(p: &mut Painter, x: f64, y: f64, r: f64, rot: f64, d: &FlakeDes
         }
     }
     p.px(x, y, WHITE);
-    p.glow(x, y, 3.0 + r * 1.2, cc[n - 4], (0.14 + 0.35 * hot) * a);
-    if hot > 0.3 {
-        p.glow(x, y, 2.0 + r * 0.5, WHITE, 0.3 * hot * a);
-    }
 }
 
 /// Something with a list of lives that `end_by` can trim.
@@ -707,11 +701,6 @@ pub fn draw_fractures(p: &mut Painter, cracks: &[Vec<[f64; 3]>], reach: f64, cc:
             let Some(s) = seg(pts, i) else { break };
             let tip = hot && s.4;
             p.line(s.0, s.1, s.2, s.3, if tip { WHITE } else { cc[n - 2] }, a);
-            if tip {
-                p.glow(s.2, s.3, 5.0, cc[n - 3], 0.5 * a);
-            } else if i % 2 != 0 {
-                p.glow(s.2, s.3, 3.0, cc[n - 3], 0.18 * a);
-            }
         }
     }
 }
@@ -725,16 +714,15 @@ pub fn blade_reach(bx: f64, by: f64, tx: f64, ty: f64, w: f64) -> Extent {
     box_reach(js::min(bx, tx) - pad, js::min(by, ty) - pad, js::max(bx, tx) + pad, js::max(by, ty))
 }
 
-/// How far `snowflake` of radius `r` reaches from its centre: arms, side branches (at most `1.14 r`) and forks lie
-/// inside its glow of `3 + 1.2 r` (a flake under 2.6 draws a glow of 4).
+/// How far `snowflake` of radius `r` reaches from its centre: arms, side branches (at most `1.14 r`) and forks (to
+/// `r + 1.2`); a flake under 2.6 is a cross of 1.
 pub fn flake_r(r: f64) -> f64 {
-    js::max(4.0, 3.0 + 1.2 * r) + 1.0
+    js::max(2.0, js::max(1.14 * r, r + 1.2)) + 1.0
 }
 
-/// How far `sparkle` of arm `arm` reaches from its (floored) centre: the arms, or the glow of `4 + 2 n`.
+/// How far `sparkle` of arm `arm` reaches from its (floored) centre: the arms.
 pub fn sparkle_r(arm: f64) -> f64 {
-    let n = js::round(arm);
-    js::max(n, 4.0 + 2.0 * n) + 1.0
+    js::round(arm) + 1.0
 }
 
 /// Where panes go: launched as `f` says (both ends of its start ranges, a grid over its speeds) under gravity `g` (of

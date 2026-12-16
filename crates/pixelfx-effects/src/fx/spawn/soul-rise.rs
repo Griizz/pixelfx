@@ -1,7 +1,7 @@
 // The pale ghost of the body and the motes it sheds follow Sprite Fusion's open-source movement and heal
 // (https://www.spritefusion.com/pixel-art-vfx/movement), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{body_of, rim_of, Body, RimPx};
-use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_reach, mote, sweep, twinkle, Fly};
+use pixelfx::core::bounds::{cell_box, ellipse_reach, glow_reach, mote, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -26,15 +26,21 @@ pub static EFFECT: Effect = Effect {
             "motes": 1,
             "flare": 10,
             "reach": 26,
+            "soul_glow": 1,
+            "motes_glow": 1,
+            "ring_glow": 1,
             "seed": 27
         }"##,
         controls: &[
             Control { key: "height", label: "Rise height", group: "Soul", help: "How far the soul lifts, in pixels.", kind: ControlKind::Num { min: 10.0, max: 70.0, step: 1.0 } },
             Control { key: "tail", label: "Wisp tail", group: "Soul", help: "Length of the rippling wisp the legs melt into.", kind: ControlKind::Num { min: 0.0, max: 20.0, step: 1.0 } },
             Control { key: "swing", label: "Sway", group: "Soul", help: "How far the soul sways side to side.", kind: ControlKind::Num { min: 0.0, max: 5.0, step: 0.1 } },
+            Control::glow("soul_glow", "Soul"),
             Control { key: "motes", label: "Mote density", group: "Motes", help: "How many motes it sheds on the way up.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.05 } },
             Control { key: "flare", label: "Release stars", group: "Motes", help: "Stars thrown off the outline as the soul leaves.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control::glow("motes_glow", "Motes"),
             Control { key: "reach", label: "Ring size", group: "Ring", help: "How wide the release ring grows, in pixels.", kind: ControlKind::Num { min: 10.0, max: 40.0, step: 1.0 } },
+            Control::glow("ring_glow", "Ring"),
             Control { key: "palette", label: "Soul colours", group: "Colour", help: "Soul ramp, dark to light.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -71,16 +77,12 @@ const LEAVE: f64 = 0.35;
 const TOP: f64 = 2.05;
 const GONE: f64 = 2.55;
 
-// what reaches: the ghost (the body stretched and lifted, a tail below, swaying, its rim a cell wider), its glows,
-// the release ring, glow and lights, the stars off the rim, and the motes shed on the way up
+// what reaches: the ghost (the body stretched and lifted, a tail below, swaying, its rim a cell wider), the release
+// ring, the stars off the rim, and the motes shed on the way up
 const STRETCH: f64 = 0.22;
 const RING_BASE: f64 = 6.0;
 const RING_FLAT: f64 = 0.18;
-const LIGHTS: [(f64, f64, f64); 2] = [(-20.0, 50.0, 0.85), (-20.0, 24.0, 0.8)];
 const BACK_GLOW: (f64, f64) = (26.0, 0.3);
-const RELEASE_GLOW: (f64, f64, f64) = (-19.0, 26.0, 0.45);
-const SOUL_GLOW: (f64, f64) = (30.0, 0.42);
-const SOUL_CORE: (f64, f64, f64) = (6.0, 14.0, 0.3);
 const FLARE_VX: f64 = 20.0;
 const FLARE_UP: [f64; 2] = [20.0, 60.0];
 const FLARE_LIFE: f64 = 0.8;
@@ -101,7 +103,7 @@ struct Soul {
     tone_at: Vec<i8>,
     shadow: u32,
     ps: Particles,
-    lights: Lights,
+    glow: [f64; 3],
     t: f64,
     left: bool,
     tail: f64,
@@ -123,8 +125,12 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let tone = if b.edge { 6.0 } else { 3.0 + js::min(2.0, (luma(b.c) * 3.6).floor()) };
         tone_at[(b.my * w + b.mx) as usize] = tone as i8;
     }
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[5], c[4], c[3]]), ..Default::default() });
-    Box::new(Soul { c, r, height: o.num("height"), body, rim, waist, tone_at, shadow: hex("#0c0f1e"), ps, lights: Lights::new(), t: 0.0, left: false, tail: o.num("tail"), swing: o.num("swing"), motes: o.num("motes"), flare: o.num("flare") as usize, reach: o.num("reach") })
+    let glow = [o.num("soul_glow"), o.num("motes_glow"), o.num("ring_glow")];
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[5], c[4], c[3]]), ..Default::default() });
+    for k in [P::MOTE, P::STAR] {
+        ps.glow[k as usize] = glow[1];
+    }
+    Box::new(Soul { c, r, height: o.num("height"), body, rim, waist, tone_at, shadow: hex("#0c0f1e"), ps, glow, t: 0.0, left: false, tail: o.num("tail"), swing: o.num("swing"), motes: o.num("motes"), flare: o.num("flare") as usize, reach: o.num("reach") })
 }
 
 // the ghost is the body stretched and lifted together (`rise` of a height in the body: the least and greatest it gets
@@ -138,18 +144,17 @@ fn extent(o: &Opts) -> Extent {
         [js::min(v, up), js::max(v, up)]
     };
     let sway = [a.x - swing, a.x + a.w + swing];
-    let mut e = cell_box(sway[0] - 2.0, rise(a.y)[0], sway[1] + 2.0, rise(a.y + a.h + tail)[1]).grow(1.0);
+    let soul_k = o.num("soul_glow");
+    let ghost = cell_box(sway[0] - 2.0, rise(a.y)[0], sway[1] + 2.0, rise(a.y + a.h + tail)[1]).grow(1.0);
     let ring = RING_BASE + o.num("reach");
-    e = e.union(ellipse_reach(0.0, 0.0, ring, ring * RING_FLAT)).union(glow_reach(0.0, -1.0, BACK_GLOW.0, BACK_GLOW.1)).union(glow_reach(0.0, RELEASE_GLOW.0, RELEASE_GLOW.1, RELEASE_GLOW.2));
-    for l in LIGHTS {
-        e = e.union(glow_reach(0.0, l.0, l.1, l.2));
-    }
-    let cy = rise(a.y + a.h * 0.45);
-    e = e.union(sweep(glow_reach(0.0, 0.0, SOUL_GLOW.0, SOUL_GLOW.1), [-swing, swing], cy));
-    e = e.union(sweep(glow_reach(0.0, 0.0, SOUL_CORE.1, SOUL_CORE.2), [-swing, swing], [cy[0] - SOUL_CORE.0, cy[1] - SOUL_CORE.0]));
+    let rings = ellipse_reach(0.0, 0.0, ring, ring * RING_FLAT);
+    let mut e = ghost.union(rings).union(glow_reach(0.0, -1.0, BACK_GLOW.0, BACK_GLOW.1 * soul_k));
+    // the ghost, the ring, the stars and the motes light the scene
+    e = e.union(ghost).union(rings);
     if o.num("flare") > 0.0 {
         let f = Fly::over([a.x, a.x + a.w], [a.y, a.y + a.h], [-FLARE_VX, FLARE_VX], [-FLARE_UP[1], -FLARE_UP[0]], FLARE_LIFE);
-        e = e.union(twinkle(&f, FLARE_SIZE));
+        let part = twinkle(&f, FLARE_SIZE);
+        e = e.union(part);
     }
     if o.num("motes") > 0.0 {
         let (top, low) = (rise(a.y)[0], rise(a.y + a.h)[1]);
@@ -180,7 +185,7 @@ impl Soul {
     fn ring(&self, p: &mut Painter, near: bool) {
         let k = (self.t - LEAVE) / 0.5;
         if k > 0.0 && k < 1.0 {
-            band(p, 0.0, 0.0, RING_BASE + self.reach * ease::out_cubic(k), RING_FLAT, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &self.c, |g| (js::sin(g) >= 0.0) == near, k < 0.12);
+            p.glowing(self.glow[2], |p| band(p, 0.0, 0.0, RING_BASE + self.reach * ease::out_cubic(k), RING_FLAT, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &self.c, |g| (js::sin(g) >= 0.0) == near, k < 0.12));
         }
     }
 }
@@ -192,8 +197,6 @@ impl Sim for Soul {
         let (c, r) = (&self.c, &self.r);
         if !self.left && t >= LEAVE {
             self.left = true;
-            self.lights.add(0.0, LIGHTS[0].0, LIGHTS[0].1, c[4], LIGHTS[0].2, 0.55);
-            self.lights.add(0.0, LIGHTS[1].0, LIGHTS[1].1, WHITE, LIGHTS[1].2, 0.12);
             for _ in 0..self.flare {
                 let q = self.rim[r.pick_index(self.rim.len())];
                 self.ps.spawn(P::STAR, q.x, q.y, r.range(-FLARE_VX, FLARE_VX), -r.range(FLARE_UP[0], FLARE_UP[1]), r.range(0.4, FLARE_LIFE), r.pick(&[WHITE, c[5]]), r.range(0.8, FLARE_SIZE), 0.0, 0);
@@ -224,7 +227,6 @@ impl Sim for Soul {
             }
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
@@ -233,7 +235,7 @@ impl Sim for Soul {
         let t = self.t;
         let k = smooth(0.0, LEAVE, t) * (1.0 - smooth(LEAVE + 0.4, TOP, t));
         if k > 0.0 {
-            p.glow(0.0, -1.0, BACK_GLOW.0, self.c[4], BACK_GLOW.1 * k);
+            p.glow(0.0, -1.0, BACK_GLOW.0, self.c[4], BACK_GLOW.1 * k * self.glow[0]);
         }
         self.ring(p, false);
     }
@@ -241,12 +243,13 @@ impl Sim for Soul {
         let (t, c) = (self.t, &self.c);
         if t < LEAVE + 0.3 {
             let k = if t < LEAVE { t / LEAVE } else { 1.0 - (t - LEAVE) / 0.3 };
-            for q in &self.rim {
-                if rand!(q.mx, q.my, (t * 30.0).floor()) < 0.25 + 0.7 * k {
-                    p.px(q.x, q.y, if k > 0.7 { WHITE } else { c[5] });
+            p.glowing(self.glow[0] * k, |p| {
+                for q in &self.rim {
+                    if rand!(q.mx, q.my, (t * 30.0).floor()) < 0.25 + 0.7 * k {
+                        p.px(q.x, q.y, if k > 0.7 { WHITE } else { c[5] });
+                    }
                 }
-            }
-            p.glow(0.0, RELEASE_GLOW.0, RELEASE_GLOW.1, c[4], RELEASE_GLOW.2 * k);
+            });
         }
         let dim = smooth(LEAVE, LEAVE + 0.6, t) * (1.0 - smooth(GONE, DUR - 0.1, t));
         if dim > 0.0 {
@@ -257,7 +260,6 @@ impl Sim for Soul {
         self.ring(p, true);
         if t < LEAVE || t > GONE + 0.1 {
             self.ps.draw(p, None);
-            self.lights.draw(p);
             return;
         }
         let s = self.stretch();
@@ -271,6 +273,8 @@ impl Sim for Soul {
         let y1 = top + (hh + tail) * s;
         let fade_in = clamp01((t - LEAVE) / 0.15);
         let waist = self.waist;
+        // the ghost throws light, fading in and thinning away with it
+        p.glowing(self.glow[0], |p| {
         let mut y = top.floor();
         while y <= y1.ceil() {
             let my = ((y + 0.5 - top) / s).floor();
@@ -324,10 +328,7 @@ impl Sim for Soul {
             }
             y += 1.0;
         }
-        let cy = top + hh * s * 0.45;
-        p.glow(self.sway(10.0), cy, SOUL_GLOW.0, c[4], SOUL_GLOW.1 * fade_in * (1.0 - th));
-        p.glow(self.sway(10.0), cy - SOUL_CORE.0, SOUL_CORE.1, c[5], SOUL_CORE.2 * fade_in * (1.0 - th));
+        });
         self.ps.draw(p, None);
-        self.lights.draw(p);
     }
 }

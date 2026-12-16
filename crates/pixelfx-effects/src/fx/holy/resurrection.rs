@@ -1,7 +1,7 @@
 //! The lit floor line is adapted from Sprite Fusion's open-source heal (https://www.spritefusion.com/pixel-art-vfx/heal),
 //! MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{actor_box, feather, feather_path, recolor, shape_of, sparkle_reach, tone_of, FeatherAdd, Feathers, Shape, FAR, FEATHER_AMP, FEATHER_DRAG, FEATHER_SINK, NEAR};
-use pixelfx::core::bounds::{ellipse_reach, ember, mote, reach, spark, twinkle, Fly};
+use pixelfx::core::bounds::{ellipse_reach, ember, glow_reach, mote, reach, spark, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::collections::HashMap;
@@ -18,18 +18,21 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         // palette: GOLD, ash: ASH
-        options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "ash": ["#16131c", "#26222f", "#3a3546", "#524c5e", "#6e6878", "#8c8796"], "rays": 6, "beam": 1, "motes": 34, "streaks": 0.16, "pour_sparks": 10, "revive_stars": 18, "halo": 9.5, "feather_size": 1, "shed": 1, "down_motes": 7, "seed": 5 }"##,
+        options: r##"{ "palette": ["#3b1d2a", "#7a3a2c", "#c4652e", "#f0a040", "#ffd25e", "#fff0a0", "#fffbe0", "#ffffff"], "ash": ["#16131c", "#26222f", "#3a3546", "#524c5e", "#6e6878", "#8c8796"], "rays": 6, "beam": 1, "motes": 34, "streaks": 0.16, "pour_sparks": 10, "revive_stars": 18, "halo": 9.5, "feather_size": 1, "shed": 1, "down_motes": 7, "shaft_glow": 1, "revival_glow": 1, "wings_and_halo_glow": 1, "seed": 5 }"##,
         controls: &[
-            Control { key: "rays", label: "Light rays", group: "Light", help: "Rays of light inside the shaft.", kind: ControlKind::Count { min: 2, max: 10 } },
-            Control { key: "beam", label: "Shaft width", group: "Light", help: "How wide the shaft of light pouring down is.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
-            Control { key: "streaks", label: "Light streaks", group: "Light", help: "How often streaks of light fall down the shaft.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.02 } },
-            Control { key: "motes", label: "Dust motes", group: "Light", help: "Dust motes lit where they cross a ray.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control { key: "rays", label: "Light rays", group: "Shaft", help: "Rays of light inside the shaft.", kind: ControlKind::Count { min: 2, max: 10 } },
+            Control { key: "beam", label: "Shaft width", group: "Shaft", help: "How wide the shaft of light pouring down is.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
+            Control { key: "streaks", label: "Light streaks", group: "Shaft", help: "How often streaks of light fall down the shaft.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.02 } },
+            Control { key: "motes", label: "Dust motes", group: "Shaft", help: "Dust motes lit where they cross a ray.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control::glow("shaft_glow", "Shaft"),
             Control { key: "pour_sparks", label: "Pour sparks", group: "Revival", help: "Sparks thrown up where the light first lands.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "revive_stars", label: "Revival stars", group: "Revival", help: "Stars that burst out when the body comes back to life.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control::glow("revival_glow", "Revival"),
             Control { key: "halo", label: "Halo width", group: "Wings and halo", help: "Width of the halo.", kind: ControlKind::Num { min: 6.0, max: 16.0, step: 0.5 } },
             Control { key: "feather_size", label: "Wing feather length", group: "Wings and halo", help: "Length of the feathers in the wings.", kind: ControlKind::Num { min: 0.6, max: 1.3, step: 0.05 } },
             Control { key: "down_motes", label: "Wingbeat motes", group: "Wings and halo", help: "Motes flung out by the great wingbeat.", kind: ControlKind::Count { min: 0, max: 16 } },
             Control { key: "shed", label: "Shed feathers", group: "Wings and halo", help: "Loose feathers each wing feather leaves behind as the wings scatter.", kind: ControlKind::Count { min: 0, max: 3 } },
+            Control::glow("wings_and_halo_glow", "Wings and halo"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
             Control { key: "ash", label: "Ash colours", group: "Colour", help: "Colours of the lifeless body before it is restored, dark to light.", kind: ControlKind::Palette },
         ],
@@ -106,27 +109,23 @@ const QUILLS: [[f64; 5]; 18] = [
     [0.92, -0.5, 11.0, 2.6, 2.0],
 ];
 const FLEX: [f64; 3] = [1.0, 0.5, 0.3];
-// the shaft's half-width (top, floor) times the option, drawn over `SHAFT_PAD` of it; the pool is `POOL_W` of it wide
-// and glows `POOL_GLOW` times that; the pour's head glows `HEAD_GLOW`; the ring where it lands starts `RING.0` out,
-// grows `RING.1` and is `RING.2` as flat as the floor; the downstroke's ripple starts `RIPPLE.0` out and runs `RIPPLE.1`
+// the shaft's half-width (top, floor) times the option, drawn over `SHAFT_PAD` of it; the pool is `POOL_W` of it wide;
+// the ring where it lands starts `RING.0` out, grows `RING.1` and is `RING.2` as flat as the floor; the downstroke's
+// ripple starts `RIPPLE.0` out and runs `RIPPLE.1`
+const SHAFT_LIT: f64 = 0.5;
 const HALF_W: [f64; 2] = [8.0, 25.0];
 const SHAFT_PAD: f64 = 1.3;
 const POOL_W: f64 = 1.25;
-const POOL_GLOW: f64 = 1.6;
-const HEAD_GLOW: f64 = 14.0;
 const RING: [f64; 3] = [4.0, 32.0, 0.18];
 const RIPPLE: [f64; 2] = [10.0, 70.0];
-// the halo's glows, the glint's arm (`.0 + .1 sin`), the sparkle it opens with, the motes that gather to it (distance,
+// the glint's arm on the halo (`.0 + .1 sin`), the sparkle it opens with, the motes that gather to it (distance,
 // squash) and the embers it melts into (vx, vy, life)
-const HALO_GLOW: [f64; 2] = [20.0, 9.0];
 const HALO_ARM: [f64; 2] = [2.0, 2.0];
 const HALO_FLASH: f64 = 7.0;
 const HALO_GATHER: [f64; 3] = [14.0, 24.0, 0.5];
 const HALO_MELT: [f64; 5] = [6.0, 10.0, 25.0, 0.5, 0.9];
-// life climbs the body: its glows (two at the climb, one on the body (y, radius)), the bits it sheds (vx, vy, life,
-// size), the flare; the revival's stars (x, y, y radius, speed, life, size) and the pour's (x, y, vx, vy, life, size)
-const CLIMB_GLOW: [f64; 2] = [26.0, 8.0];
-const BODY_GLOW: [f64; 2] = [-18.0, 36.0];
+// life climbs the body: the bits it sheds (vx, vy, life, size), the flare; the revival's stars (x, y, y radius, speed,
+// life, size) and the pour's (x, y, vx, vy, life, size)
 const BITS_V: [f64; 4] = [8.0, 30.0, 15.0, 45.0];
 const BITS_LIFE: f64 = 0.7;
 const BITS_SIZE: f64 = 1.1;
@@ -135,16 +134,13 @@ const REVIVE: [f64; 6] = [6.0, -24.0, 12.0, 30.0, 110.0, 0.9];
 const REVIVE_SIZE: f64 = 2.0;
 const POUR_STARS: [f64; 7] = [18.0, 6.0, 20.0, 10.0, 50.0, 1.1, 2.2];
 const POUR_SPARKS: [f64; 5] = [1.2, 60.0, 150.0, 3.0, 0.5];
-// lights [x, y, radius]: the pour (two), the revival (two), the halo, a wing's downstroke (mirrored); the glow that
-// lights the character from the wings
-const LIGHTS: [[f64; 3]; 6] = [[0.0, -12.0, 42.0], [0.0, -6.0, 16.0], [0.0, -24.0, 64.0], [0.0, -30.0, 28.0], [HX, HY, 30.0], [30.0, -34.0, 46.0]];
-const WING_LIGHT: [f64; 3] = [0.0, -34.0, 76.0];
-// a wing's glow (x, y, radius), its glow line, the sparkle that runs along it, and the particles it throws: stars as
+// the light the wings throw on the character from behind (x, y, radius, strength), which no pixel carries
+const WING_LIGHT: [f64; 4] = [0.0, -34.0, 76.0, 0.14];
+// the sparkle that runs along a wing's arm (its reach), and the particles it throws: stars as
 // it opens (vx, vy, life, size), twinkles on a primary's tip (rise, life, size), motes lifting off (vx, vy, life), the
 // downstroke's motes (x, y, vx, vy, life, size) and sparks off the primaries (vx, vy, life), the feathers it loses
 // (vx, vy, length, life) and every feather's shed (speed, jitter, lift, length, life)
-const WING_GLOW: [f64; 3] = [28.0, -36.0, 38.0];
-const WING_SPARKLE: f64 = 12.0;
+const WING_SPARKLE: f64 = 5.5;
 const WING_BURST: [f64; 4] = [25.0, 25.0, 0.6, 1.6];
 const WING_TWINKLE: [f64; 3] = [8.0, 0.6, 2.4];
 const WING_MOTE: [f64; 3] = [8.0, 25.0, 1.1];
@@ -258,49 +254,48 @@ fn wing_box(flen: f64) -> WingBox {
         }
         t += STEP;
     }
-    b.all = b.all.union(reach(WING_GLOW[0], WING_GLOW[1], WING_GLOW[2])).union(reach(-WING_GLOW[0], WING_GLOW[1], WING_GLOW[2]));
     b
 }
 
 // the character, the shaft, its pool, ring and ripple, the halo and what gathers to and melts off it, the climb and the
-// revival, the wings with the particles they throw and the feathers they lose (the floor stops those), and the lights;
-// the shaft's width, the halo's width and the feathers' length move them
+// revival, the wings with the particles they throw and the feathers they lose (the floor stops those); the shaft's
+// width, the halo's width and the feathers' length move them
 fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let (beam, hrx, flen) = (o.num("beam"), o.num("halo"), o.num("feather_size"));
     let half = HALF_W[1] * beam;
     let side = SHAFT_PAD * half + 1.5;
     let pool = POOL_W * half;
-    let mut e = actor_box(a).union(Extent::new(side, -TOP, side, 1.0)).union(reach(0.0, 0.0, HEAD_GLOW));
-    e = e.union(Extent::new(pool + 1.5, 0.5, pool + 1.5, 3.5)).union(reach(0.0, -2.0, POOL_GLOW * pool));
+    let wg = o.num("wings_and_halo_glow");
+    let mut e = actor_box(a).union(Extent::new(side, -TOP, side, 1.0));
+    e = e.union(Extent::new(pool + 1.5, 0.5, pool + 1.5, 3.5));
     let ring = RING[0] + RING[1] + 3.0;
     e = e.union(ellipse_reach(0.0, 0.0, ring, ring * RING[2])).union(Extent::new(RIPPLE[0] + RIPPLE[1] + 0.5, 0.5, RIPPLE[0] + RIPPLE[1] + 0.5, 0.5));
     // the halo
-    e = e.union(ellipse_reach(HX, HY + 0.5, hrx, HRY + 0.5)).union(reach(HX, HY, HALO_GLOW[0])).union(sparkle_reach(HX, HY + HRY + 0.5, HALO_FLASH));
-    e = e.union(sparkle_reach(HX, HY + HRY, HALO_ARM[0] + HALO_ARM[1]));
+    e = e.union(ellipse_reach(HX, HY + 0.5, hrx, HRY + 0.5).union(sparkle_reach(HX, HY + HRY + 0.5, HALO_FLASH)).union(sparkle_reach(HX, HY + HRY, HALO_ARM[0] + HALO_ARM[1])));
     let (gx, gy) = (js::max(HALO_GATHER[1], hrx) + 7.5, js::max(HALO_GATHER[1] * HALO_GATHER[2], HRY) + 7.5);
     e = e.union(Extent::new(gx, -HY + gy, gx, HY + gy));
     let melt = Fly::at(0.0, 0.0, HALO_MELT[4]).x(-hrx, hrx).y(HY - HRY, HY + HRY).speed([-HALO_MELT[0], HALO_MELT[0]], [-HALO_MELT[2], -HALO_MELT[1]]);
     e = e.union(ember(&melt, 1.0));
     // the climb and the revival
     let (xs, ys) = ([-a.x - 1.0, a.x + a.w + 1.0], [a.y, a.y + a.h + 1.0]);
-    e = e.union(reach(0.0, 1.0, CLIMB_GLOW[0])).union(reach(0.0, a.y - 2.0, CLIMB_GLOW[0])).union(reach(0.0, BODY_GLOW[0], BODY_GLOW[1])).union(reach(0.0, a.y - 1.0, FLARE));
+    e = e.union(actor_box(a)).union(reach(0.0, a.y - 1.0, FLARE));
     let bits = Fly::at(0.0, 0.0, BITS_LIFE).x(xs[0] - 1.0, xs[1] + 1.0).y(ys[0], ys[1]).speed([-BITS_V[1], BITS_V[1]], [-BITS_V[3], -BITS_V[2]]);
-    e = e.union(mote(&bits, BITS_SIZE)).union(twinkle(&bits, BITS_SIZE));
+    e = e.union(mote(&bits, BITS_SIZE).union(twinkle(&bits, BITS_SIZE)));
     let sp = REVIVE[4];
     let revive = Fly::at(0.0, REVIVE[1], REVIVE[5]).x(-REVIVE[0], REVIVE[0]).y(REVIVE[1] - REVIVE[2], REVIVE[1] + REVIVE[2]).speed([-sp, sp], [-sp * 0.7 - 20.0, sp * 0.7 - 20.0]);
     e = e.union(twinkle(&revive, REVIVE_SIZE));
     let pour = Fly::at(0.0, 0.0, POUR_STARS[5]).x(-POUR_STARS[0], POUR_STARS[0]).y(-POUR_STARS[1], 0.0).speed([-POUR_STARS[2], POUR_STARS[2]], [-POUR_STARS[4], -POUR_STARS[3]]);
     let (ss, sc) = (js::sin(POUR_SPARKS[0]), js::cos(POUR_SPARKS[0]));
     let sparks = Fly::at(0.0, -1.0, POUR_SPARKS[4]).x(-POUR_SPARKS[3], POUR_SPARKS[3]).speed([-POUR_SPARKS[2] * ss, POUR_SPARKS[2] * ss], [-POUR_SPARKS[2], -POUR_SPARKS[1] * sc]);
-    e = e.union(twinkle(&pour, POUR_STARS[6])).union(spark(&sparks, 0.0));
+    e = e.union(twinkle(&pour, POUR_STARS[6]).union(spark(&sparks, 0.0)));
     // the wings and what they throw from their feathers, in the slice each is thrown in
     let w = wing_box(flen);
     e = e.union(w.all);
     let burst = Fly::at(0.0, 0.0, WING_BURST[2]).speed([-WING_BURST[0], WING_BURST[0]], [-WING_BURST[1], -5.0]);
     let twink = Fly::at(0.0, 0.0, WING_TWINKLE[1]).speed([0.0, 0.0], [-WING_TWINKLE[0], -2.0]);
     let lift = Fly::at(0.0, 0.0, WING_MOTE[2]).speed([-WING_MOTE[0], WING_MOTE[0]], [-WING_MOTE[1], -8.0]);
-    e = e.union(w.open.plus(twinkle(&burst, WING_BURST[3]))).union(w.twinkle.plus(twinkle(&twink, WING_TWINKLE[2]))).union(w.lift.plus(ember(&lift, 1.0)));
+    e = e.union(w.open.plus(twinkle(&burst, WING_BURST[3])).union(w.twinkle.plus(twinkle(&twink, WING_TWINKLE[2]))).union(w.lift.plus(ember(&lift, 1.0))));
     let motes = Fly::at(0.0, 0.0, DOWN_MOTES[6]).x(-DOWN_MOTES[1], DOWN_MOTES[1]).y(-DOWN_MOTES[3], -DOWN_MOTES[2]).speed([-DOWN_MOTES[4], DOWN_MOTES[4]], [-DOWN_MOTES[5], 0.0]);
     e = e.union(mote(&motes, DOWN_MOTES[7]));
     // sparks off the primaries start at their tips, fall and bounce on the floor (so how far they fly sideways does not
@@ -310,7 +305,7 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(Extent::new(w.spark.l + flung.l, w.spark.t + 9.5, w.spark.r + flung.r, js::max(w.spark.b, 0.0) + 9.5));
     // loose feathers start in the wings (at the downstroke, or as the wings come apart) and are stopped by the floor;
     // a shed one is thrown along the line from the body to where it starts, so that is how far it can go each way
-    let floor = 4.0 + SHED[3] / 2.0 + 0.5;
+    let floor = SHED[3] / 2.0 + 1.5;
     let rock = feather_path(&Fly::at(0.0, 0.0, SHED[4]), FEATHER_SINK, FEATHER_AMP).grow(floor);
     let carry = (1.0 - js::exp(-FEATHER_DRAG * SHED[4])) / FEATHER_DRAG;
     for &[px, py, ox, oy] in &w.shed_from {
@@ -323,15 +318,12 @@ fn extent(o: &Opts) -> Extent {
         e = e.union(Extent::new(l.l, l.t, l.r, js::min(l.b, floor)));
     }
     let down = Fly::at(0.0, 0.0, DOWN_FEATHER[3]).speed([-DOWN_FEATHER[0], DOWN_FEATHER[0]], [10.0, DOWN_FEATHER[1]]);
-    let l = w.down_from.plus(feather_path(&down, FEATHER_SINK, FEATHER_AMP).grow(4.0 + DOWN_FEATHER[2] / 2.0 + 0.5));
+    let l = w.down_from.plus(feather_path(&down, FEATHER_SINK, FEATHER_AMP).grow(DOWN_FEATHER[2] / 2.0 + 1.5));
     e = e.union(Extent::new(l.l, l.t, l.r, js::min(l.b, floor)));
     let shed_ember = Fly::at(0.0, 0.0, SHED_EMBER[2]).speed([-SHED_EMBER[0], SHED_EMBER[0]], [-SHED_EMBER[1], -10.0]);
     let shed_star = Fly::at(0.0, 0.0, SHED_STAR[1]).speed([0.0, 0.0], [-SHED_STAR[0], -5.0]);
     e = e.union(w.shed.plus(ember(&shed_ember, 1.0).union(twinkle(&shed_star, SHED_STAR[2]))));
-    for [x, y, r] in LIGHTS {
-        e = e.union(reach(x, y, r)).union(reach(-x, y, r));
-    }
-    e.union(reach(WING_LIGHT[0], WING_LIGHT[1], WING_LIGHT[2]))
+    e.union(glow_reach(WING_LIGHT[0], WING_LIGHT[1], WING_LIGHT[2], WING_LIGHT[3] * wg))
 }
 
 fn along(pts: &[[f64; 2]], s: f64) -> [f64; 2] {
@@ -425,7 +417,11 @@ struct Resurrection {
     s: Shape,
     r: Rng,
     ps: Particles,
-    lights: Lights,
+    pz: Particles,
+    pv: Particles,
+    sg: f64,
+    rv: f64,
+    wg: f64,
     loose: Feathers,
     rows: HashMap<i64, Vec<f64>>,
     rays: Vec<Ray>,
@@ -452,8 +448,19 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let s = shape_of(o.actor().unwrap());
     let r = Rng::new(o.num("seed"));
     let wing_c = vec![c[2], c[3], c[4], c[5], c[6], WHITE];
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[5], c[3]]), haze: Some(c[4]), ..Default::default() });
-    let lights = Lights::new();
+    let mk = |g: &[u8], v: f64| {
+        let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[5], c[3]]), haze: Some(c[4]), ..Default::default() });
+        for &k in g {
+            ps.glow[k as usize] = v;
+        }
+        ps
+    };
+    let (sg, rv, wg) = (o.num("shaft_glow"), o.num("revival_glow"), o.num("wings_and_halo_glow"));
+    // what the shaft throws (streaks, stars), what the revival throws (the pour's sparks and stars, the bits off the climb)
+    // and what the wings and halo throw, each lit by its own glow
+    let pz = mk(&[P::STREAK, P::STAR], sg);
+    let pv = mk(&[P::STAR, P::MOTE, P::SPARK], rv);
+    let ps = mk(&[P::STREAK, P::STAR, P::EMBER, P::MOTE, P::SPARK], wg);
     let loose = Feathers::new(r.clone(), 0.0);
     let mut rows: HashMap<i64, Vec<f64>> = HashMap::new();
     for &[x, y] in &s.edge {
@@ -522,7 +529,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         s,
         r,
         ps,
-        lights,
+        pz,
+        pv,
+        sg,
+        rv,
+        wg,
         loose,
         rows,
         rays,
@@ -619,13 +630,11 @@ impl Resurrection {
             p.polyline(&low, c[5], out[0].a);
             p.polyline(&arm, WHITE, out[0].a);
         }
-        p.glow(side * 28.0, -36.0, 38.0, c[4], 0.26 * out[0].a * k);
         let g = ((t - W0 - 0.45) * 1.3) % 1.0;
         if k > 0.9 && t > W0 + 0.45 && g < 0.8 {
             let [gx, gy] = along(&arm, g / 0.8);
-            sparkle(p, gx, gy, 2.0 + js::sin((g / 0.8) * PI) * 2.0, WHITE, c[6], 0.4);
+            sparkle(p, gx, gy, 2.0 + js::sin((g / 0.8) * PI) * 2.0, WHITE, c[6], 0.0);
         }
-        p.glow_line(arm[0][0], arm[0][1], arm[3][0], arm[3][1], 7.0, c[5], 0.25 * out[0].a * k);
         // the tips of the primaries leave trails of light as they come down
         if t > B1 + 0.03 && t < B2 + 0.14 {
             for i in [6, 8, 10] {
@@ -652,7 +661,7 @@ impl Resurrection {
     }
 
     fn shaft(&self, p: &mut Painter) {
-        let (c, t) = (&self.c, self.t);
+        let (c, t, sg, rv) = (&self.c, self.t, self.sg, self.rv);
         let was = p.layer();
         let k = shaft_k(t);
         if k <= 0.0 {
@@ -680,6 +689,7 @@ impl Resurrection {
         };
         let front = lerp(TOP, 1.0, ease::in_quad(seg(t, 0.0, POUR)));
         let w0 = half_w(0.0, t, self.beam) * SHAFT_PAD;
+        p.glowing(sg, |p| {
         p.each(-w0 - 1.0, TOP, w0 + 1.0, js::min(front, 0.5), |p, x, y, sx, sy| {
             let w = half_w(y, t, self.beam);
             let q = x / w;
@@ -690,8 +700,11 @@ impl Resurrection {
             if iv <= 0.01 {
                 return;
             }
-            p.blend_px(sx, sy, c[6], iv * 0.24);
-            p.add(sx, sy, c[4], iv * 0.3);
+            // only the bright rays throw light, as the faint body of the shaft would light everything it covers
+            p.glowing(if iv > SHAFT_LIT { 1.0 } else { 0.0 }, |p| {
+                p.blend_px(sx, sy, c[6], iv * 0.24);
+                p.add(sx, sy, c[4], iv * 0.3);
+            });
         });
         // the brightest rays show as fine lines, light running down them
         for &ri in &self.cores {
@@ -704,17 +717,20 @@ impl Resurrection {
                 y += 1.0;
             }
         }
+        });
         // the head of the pour
         if t < POUR + 0.05 && front > TOP + 14.0 {
             let fy = js::min(front, 0.0);
-            p.glow(0.0, fy, HEAD_GLOW, c[5], 0.7 * k);
-            for dy in -6..=0 {
-                let dy = dy as f64;
-                p.dot(0.0, fy + dy, if dy > -3.0 { WHITE } else { c[6] }, 1.0 + dy / 7.0);
-            }
+            p.glowing(rv, |p| {
+                for dy in -6..=0 {
+                    let dy = dy as f64;
+                    p.dot(0.0, fy + dy, if dy > -3.0 { WHITE } else { c[6] }, 1.0 + dy / 7.0);
+                }
+            });
         }
         // dust motes lit where they cross a ray
         p.on(Layer::Front);
+        p.glowing(sg, |p| {
         for m in &self.motes {
             let y = TOP + ((((m.y * -TOP + t * m.v) % -TOP) + -TOP) % -TOP);
             if y > front {
@@ -727,22 +743,19 @@ impl Resurrection {
                 continue;
             }
             p.dot(x, y, if iv > 0.75 { WHITE } else if iv > 0.5 { c[6] } else { c[5] }, js::min(1.0, iv * 1.4));
-            p.light(x, y, c[5], iv * 0.5);
         }
+        });
         p.on(was);
     }
 
-    fn pool(&self, p: &mut Painter, back: bool) {
+    fn pool(&self, p: &mut Painter) {
         let (c, t) = (&self.c, self.t);
         let k = shaft_k(t) * smooth(POUR - 0.05, POUR + 0.1, t);
         let w = half_w(0.0, t, self.beam) * POOL_W;
         if k <= 0.0 {
             return;
         }
-        if back {
-            p.glow(0.0, -2.0, w * POOL_GLOW, c[4], 0.3 * k);
-            return;
-        }
+        p.glowing(self.rv, |p| {
         for yi in 0..=3 {
             let y = yi as f64;
             let mut x = (-w).floor();
@@ -768,6 +781,7 @@ impl Resurrection {
                 x += 1.0;
             }
         }
+        });
     }
 
     fn halo(&self, p: &mut Painter) {
@@ -799,15 +813,13 @@ impl Resurrection {
             }
             j += 1.0;
         }
-        p.glow(HX, HY, HALO_GLOW[0], c[4], 0.4 * k * form);
-        p.glow(HX, HY + 1.0, HALO_GLOW[1], WHITE, 0.2 * k * form);
         let gx = HX + js::cos(gl) * self.hrx;
         let gy = HY + js::sin(gl) * HRY;
         if t > H1 && js::sin(gl) > 0.2 {
-            sparkle(p, gx, gy + 0.5, HALO_ARM[0] + HALO_ARM[1] * js::sin(gl), c[6], c[4], 0.35 * k);
+            sparkle(p, gx, gy + 0.5, HALO_ARM[0] + HALO_ARM[1] * js::sin(gl), c[6], c[4], 0.0);
         }
         if (H1..H1 + 0.3).contains(&t) {
-            sparkle(p, HX, HY + HRY + 0.5, HALO_FLASH * (1.0 - (t - H1) / 0.3), WHITE, c[5], 0.6);
+            sparkle(p, HX, HY + HRY + 0.5, HALO_FLASH * (1.0 - (t - H1) / 0.3), WHITE, c[5], 0.0);
         }
     }
 
@@ -842,18 +854,15 @@ impl Resurrection {
                 1.0,
             );
             // the outline catches the light where the glow has been
-            for &[x, y] in &s.out {
-                let d = y - ly;
-                if d < -0.5 || d > 12.0 {
-                    continue;
+            p.glowing(self.rv, |p| {
+                for &[x, y] in &s.out {
+                    let d = y - ly;
+                    if d < -0.5 || d > 12.0 {
+                        continue;
+                    }
+                    p.dot(x, y, if d < 1.0 { WHITE } else if d < 5.0 { c[5] } else { c[4] }, if d < 1.0 { 1.0 } else { 1.1 - d / 12.0 });
                 }
-                p.dot(x, y, if d < 1.0 { WHITE } else if d < 5.0 { c[5] } else { c[4] }, if d < 1.0 { 1.0 } else { 1.1 - d / 12.0 });
-            }
-            if t > CL0 {
-                p.glow(0.0, ly, CLIMB_GLOW[0], c[4], 0.5);
-                p.glow(0.0, ly, CLIMB_GLOW[1], WHITE, 0.3);
-                p.glow(0.0, BODY_GLOW[0], BODY_GLOW[1], c[5], 0.16 * seg(t, CL0, CL1));
-            }
+            });
             return;
         }
         // the hero frame
@@ -873,9 +882,11 @@ impl Resurrection {
             1.0,
         );
         if u < 0.25 {
-            for &[x, y] in &s.out {
-                p.dot(x, y, if u < 0.08 { WHITE } else { c[5] }, 1.0 - u / 0.25);
-            }
+            p.glowing(self.rv, |p| {
+                for &[x, y] in &s.out {
+                    p.dot(x, y, if u < 0.08 { WHITE } else { c[5] }, 1.0 - u / 0.25);
+                }
+            });
         }
     }
 }
@@ -893,7 +904,7 @@ impl Sim for Resurrection {
             let v0 = r.range(50.0, 90.0);
             let life = js::log(1.0 + (3.0 * (-y - 2.0)) / v0) / 3.0;
             let col = if r.chance(0.5) { c[6] } else { c[5] };
-            self.ps.spawn(P::STREAK, q * half_w(y, t, self.beam), y, q * 2.0, v0, life, col, 1.0, 0.0, 0);
+            self.pz.spawn(P::STREAK, q * half_w(y, t, self.beam), y, q * 2.0, v0, life, col, 1.0, 0.0, 0);
         }
         if t > 0.3 && t < 2.8 && r.chance(0.05) {
             let x = r.range(-1.0, 1.0) * half_w(-30.0, t, self.beam);
@@ -903,12 +914,10 @@ impl Sim for Resurrection {
             let life = r.range(0.4, 0.8);
             let col = if r.chance(0.5) { c[6] } else { WHITE };
             let size = r.range(0.6, 1.8);
-            self.ps.spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
+            self.pz.spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
         }
         if !self.poured && t >= POUR {
             self.poured = true;
-            self.lights.add(LIGHTS[0][0], LIGHTS[0][1], LIGHTS[0][2], c[5], 0.9, 0.4);
-            self.lights.add(LIGHTS[1][0], LIGHTS[1][1], LIGHTS[1][2], WHITE, 0.6, 0.1);
             for _ in 0..14 {
                 let x = r.range(-POUR_STARS[0], POUR_STARS[0]);
                 let y = -r.range(0.0, POUR_STARS[1]);
@@ -917,14 +926,14 @@ impl Sim for Resurrection {
                 let life = r.range(0.5, POUR_STARS[5]);
                 let col = if r.chance(0.5) { WHITE } else { c[6] };
                 let size = r.range(0.6, POUR_STARS[6]);
-                self.ps.spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
+                self.pv.spawn(P::STAR, x, y, vx, vy, life, col, size, 0.0, 0);
             }
             for _ in 0..self.pour_sparks {
                 let a = -PI / 2.0 + r.range(-POUR_SPARKS[0], POUR_SPARKS[0]);
                 let sp = r.range(POUR_SPARKS[1], POUR_SPARKS[2]);
                 let x = r.range(-POUR_SPARKS[3], POUR_SPARKS[3]);
                 let life = r.range(0.25, POUR_SPARKS[4]);
-                self.ps.spawn(P::SPARK, x, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
+                self.pv.spawn(P::SPARK, x, -1.0, js::cos(a) * sp, js::sin(a) * sp, life, WHITE, 1.0, 0.0, 0);
             }
         }
         // life climbs the body: bits of light peel off the rim at the front
@@ -943,20 +952,18 @@ impl Sim for Resurrection {
                 let life = r.range(0.35, BITS_LIFE);
                 let col = if r.chance(0.5) { c[6] } else { c[5] };
                 let size = r.range(0.5, BITS_SIZE);
-                self.ps.spawn(kind, x + s, y, vx, vy, life, col, size, 0.0, 0);
+                self.pv.spawn(kind, x + s, y, vx, vy, life, col, size, 0.0, 0);
             }
         }
         if !self.flashed && t >= CL1 {
             self.flashed = true;
-            self.lights.add(LIGHTS[2][0], LIGHTS[2][1], LIGHTS[2][2], c[5], 0.7, 0.5);
-            self.lights.add(LIGHTS[3][0], LIGHTS[3][1], LIGHTS[3][2], WHITE, 0.7, 0.1);
             for _ in 0..self.revive {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(REVIVE[3], REVIVE[4]);
                 let life = r.range(0.4, REVIVE[5]);
                 let col = if r.chance(0.5) { WHITE } else { c[6] };
                 let size = r.range(0.6, REVIVE_SIZE);
-                self.ps.spawn(P::STAR, js::cos(a) * REVIVE[0], REVIVE[1] + js::sin(a) * REVIVE[2], js::cos(a) * sp, js::sin(a) * sp * 0.7 - 20.0, life, col, size, 0.0, 0);
+                self.pv.spawn(P::STAR, js::cos(a) * REVIVE[0], REVIVE[1] + js::sin(a) * REVIVE[2], js::cos(a) * sp, js::sin(a) * sp * 0.7 - 20.0, life, col, size, 0.0, 0);
             }
         }
         // motes spiral in to make the halo
@@ -978,7 +985,6 @@ impl Sim for Resurrection {
         }
         if !self.formed && t >= H1 {
             self.formed = true;
-            self.lights.add(LIGHTS[4][0], LIGHTS[4][1], LIGHTS[4][2], c[6], 0.8, 0.3);
         }
         // the wings burst open with a scatter of light
         if t > W0 && t < W0 + 0.35 && r.chance(0.5) {
@@ -1025,7 +1031,6 @@ impl Sim for Resurrection {
         if !self.beaten && t >= B2 - 0.03 {
             self.beaten = true;
             for side in [-1.0, 1.0] {
-                self.lights.add(side * LIGHTS[5][0], LIGHTS[5][1], LIGHTS[5][2], c[5], 0.6, 0.4);
                 for _ in 0..self.down_motes {
                     let x = side * r.range(DOWN_MOTES[0], DOWN_MOTES[1]);
                     let y = -r.range(DOWN_MOTES[2], DOWN_MOTES[3]);
@@ -1141,7 +1146,8 @@ impl Sim for Resurrection {
             self.ps.spawn(P::EMBER, HX + js::cos(g) * self.hrx, HY + js::sin(g) * HRY, vx, vy, life, c[5], 1.0, 0.0, 0);
         }
         self.ps.update(dt);
-        self.lights.update(dt);
+        self.pz.update(dt);
+        self.pv.update(dt);
         self.loose.update(dt);
     }
     fn has_draw_back(&self) -> bool {
@@ -1152,26 +1158,29 @@ impl Sim for Resurrection {
         p.on(Layer::Base);
         self.shaft(p);
         p.on(Layer::Back);
-        self.pool(p, true);
         if t > POUR && t < POUR + 0.4 {
             let u = seg(t, POUR, POUR + 0.4);
-            band(p, 0.0, 0.0, RING[0] + RING[1] * ease::out_cubic(u), RING[2], 2.5 * (1.0 - u) + 0.5, 1.1 - u, &c[3..], FAR, t < POUR + 0.06);
+            p.glowing(self.rv, |p| band(p, 0.0, 0.0, RING[0] + RING[1] * ease::out_cubic(u), RING[2], 2.5 * (1.0 - u) + 0.5, 1.1 - u, &c[3..], FAR, t < POUR + 0.06));
         }
         p.on(Layer::Base);
         for side in [-1.0, 1.0] {
-            self.draw_wing(p, side);
+            p.glowing(self.wg, |p| self.draw_wing(p, side));
         }
-        self.loose.draw(p, &self.wing_c, Some(Pass::Back));
-        self.ps.draw(p, Some(Pass::Back));
+        p.glowing(self.wg, |p| self.loose.draw(p, &self.wing_c, Some(Pass::Back)));
+        p.glowing(1.0, |p| {
+            self.pz.draw(p, Some(Pass::Back));
+            self.pv.draw(p, Some(Pass::Back));
+            self.ps.draw(p, Some(Pass::Back));
+        });
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (c, t) = (&self.c, self.t);
         p.on(Layer::Back);
-        self.pool(p, false);
+        self.pool(p);
         p.on(Layer::Base);
         if t > POUR && t < POUR + 0.4 {
             let u = seg(t, POUR, POUR + 0.4);
-            band(p, 0.0, 0.0, RING[0] + RING[1] * ease::out_cubic(u), RING[2], 2.5 * (1.0 - u) + 0.5, 1.1 - u, &c[3..], NEAR, t < POUR + 0.06);
+            p.glowing(self.rv, |p| band(p, 0.0, 0.0, RING[0] + RING[1] * ease::out_cubic(u), RING[2], 2.5 * (1.0 - u) + 0.5, 1.1 - u, &c[3..], NEAR, t < POUR + 0.06));
         }
         self.body(p, o.actor().unwrap());
         // the downstroke sends a ripple of light out along the floor
@@ -1179,12 +1188,14 @@ impl Sim for Resurrection {
         if t > B2 - 0.03 && t < B2 + 0.45 {
             let u = seg(t, B2 - 0.03, B2 + 0.45);
             let fx = RIPPLE[0] + RIPPLE[1] * ease::out_cubic(u);
-            for s in [-1.0, 1.0] {
-                for d in 0..12 {
-                    let d = d as f64;
-                    p.dot(s * (fx - d), 0.0, if d < 2.0 { WHITE } else if d < 5.0 { c[6] } else { c[4] }, (1.0 - u) * (1.0 - d / 12.0) * 1.3);
+            p.glowing(self.wg, |p| {
+                for s in [-1.0, 1.0] {
+                    for d in 0..12 {
+                        let d = d as f64;
+                        p.dot(s * (fx - d), 0.0, if d < 2.0 { WHITE } else if d < 5.0 { c[6] } else { c[4] }, (1.0 - u) * (1.0 - d / 12.0) * 1.3);
+                    }
                 }
-            }
+            });
         }
         p.on(Layer::Base);
         // the wings light the character from behind
@@ -1192,17 +1203,20 @@ impl Sim for Resurrection {
         if wk > 0.0 {
             for &[x, y] in &self.s.out {
                 if y < -8.0 {
-                    p.light(x, y, c[5], 0.55 * wk);
+                    p.light(x, y, c[5], 0.55 * wk * self.wg);
                 }
             }
-            p.glow(WING_LIGHT[0], WING_LIGHT[1], WING_LIGHT[2], c[4], 0.14 * wk);
+            p.glow(WING_LIGHT[0], WING_LIGHT[1], WING_LIGHT[2], c[4], WING_LIGHT[3] * wk * self.wg);
         }
-        self.halo(p);
+        p.glowing(self.wg, |p| self.halo(p));
         if (CL1..CL1 + 0.22).contains(&t) {
-            flare(p, 0.0, self.s.top - 1.0, FLARE * (1.0 - (t - CL1) / 0.22), 1.0 - (t - CL1) / 0.22, &c[3..]);
+            p.glowing(self.rv, |p| flare(p, 0.0, self.s.top - 1.0, FLARE * (1.0 - (t - CL1) / 0.22), 1.0 - (t - CL1) / 0.22, &c[3..]));
         }
-        self.loose.draw(p, &self.wing_c, Some(Pass::Front));
-        self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
+        p.glowing(self.wg, |p| self.loose.draw(p, &self.wing_c, Some(Pass::Front)));
+        p.glowing(1.0, |p| {
+            self.pz.draw(p, Some(Pass::Front));
+            self.pv.draw(p, Some(Pass::Front));
+            self.ps.draw(p, Some(Pass::Front));
+        });
     }
 }

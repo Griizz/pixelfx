@@ -1,4 +1,4 @@
-use super::lib_::{floor_pool, lit, puff_reach, vapour, Drops, PuffLight, Puffs, PuffsOpts, Ripple, DROP_DRAG, PK};
+use super::lib_::{floor_pool, puff_reach, vapour, Drops, PuffLight, Puffs, PuffsOpts, Ripple, DROP_DRAG, PK};
 use pixelfx::core::bounds::{self, box_reach, glow_reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -14,18 +14,20 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: VOID
-        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "pool": 40, "length": 1, "width": 1, "hook": 1, "writhe": 1, "splash": 12, "sparks": 4, "mist": 1, "motes": 1, "glow": 1, "seed": 3 }"##,
+        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "pool": 40, "length": 1, "width": 1, "hook": 1, "writhe": 1, "splash": 12, "sparks": 4, "mist": 1, "motes": 1, "pool_glow": 1, "tentacles_glow": 1, "splash_glow": 1, "seed": 3 }"##,
         controls: &[
             Control { key: "pool", label: "Pool width", group: "Pool", help: "Radius of the dark pool the tentacles rise from.", kind: ControlKind::Num { min: 20.0, max: 70.0, step: 1.0 } },
-            Control { key: "glow", label: "Pool glow", group: "Pool", help: "Strength of the violet glow over the pool.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
             Control { key: "mist", label: "Dark breath", group: "Pool", help: "How much dark mist and haze rises off the pool.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
             Control { key: "motes", label: "Rising motes", group: "Pool", help: "How many bright motes rise off the pool.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control::glow("pool_glow", "Pool"),
             Control { key: "length", label: "Tentacle length", group: "Tentacles", help: "How tall the tentacles lash up.", kind: ControlKind::Num { min: 0.6, max: 1.4, step: 0.05 } },
             Control { key: "width", label: "Tentacle width", group: "Tentacles", help: "How thick the tentacles are.", kind: ControlKind::Num { min: 0.6, max: 1.6, step: 0.05 } },
             Control { key: "hook", label: "Hook curl", group: "Tentacles", help: "How sharply the tips hook over.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
             Control { key: "writhe", label: "Writhing", group: "Tentacles", help: "How much the tentacles writhe.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.1 } },
+            Control::glow("tentacles_glow", "Tentacles"),
             Control { key: "splash", label: "Splash drops", group: "Splash", help: "Drops thrown up as each tentacle bursts out.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "sparks", label: "Splash sparks", group: "Splash", help: "Sparks thrown up as each tentacle bursts out.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control::glow("splash_glow", "Splash"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -48,15 +50,14 @@ const LEN: [(f64, f64); 2] = [(46.0, 62.0), (32.0, 46.0)];
 const WIDTH: [(f64, f64); 2] = [(3.2, 4.0), (3.8, 4.6)];
 const RISE_S: f64 = 1.8;
 const LIFT: f64 = 0.07;
-// the pool's glows (y, share of the pool's radius, added radius, strength)
+// the glows the pool throws on the floor, which have no drawn source (y, share of the pool's radius, added radius,
+// strength)
 const POOL_GLOWS: [(f64, f64, f64, f64); 3] = [(-16.0, 0.0, 86.0, 0.22), (-8.0, 1.7, 12.0, 0.32), (0.0, 1.15, 0.0, 0.18)];
-// the splash: spread, sideways speed, upward speed, the drops' share of gravity, the light (height, radius, strength);
-// the sparks (sideways speed, upward speed, life, how far above the surface they start)
+// the splash: spread, sideways speed, upward speed, the drops' share of gravity; the sparks (sideways speed, upward speed, life, how far above the surface they start)
 const SPLASH_X: f64 = 2.0;
 const SPLASH_VX: f64 = 70.0;
 const SPLASH_VY: (f64, f64) = (90.0, 230.0);
 const DROP_G: f64 = 0.8;
-const SPLASH_GLOW: (f64, f64, f64) = (7.0, 30.0, 0.6);
 const SPARK_VX: f64 = 80.0;
 const SPARK_VY: (f64, f64) = (120.0, 260.0);
 const SPARK_LIFE: (f64, f64) = (0.2, 0.45);
@@ -85,9 +86,9 @@ const VAPOUR_LIFE: (f64, f64) = (0.6, 0.9);
 const VAPOUR_SIZE: (f64, f64) = (3.0, 6.0);
 
 // the pool and its glows, the tentacles (every point of one is within its length, grown by how far it lashes past it, of
-// where it rises), the splash and what it throws, the breath rising off the pool
+// where it rises), the splash and what it throws, the breath rising off the pool, and the light they throw
 fn extent(o: &Opts) -> Extent {
-    let (pool, g, len_k, width_k) = (o.num("pool"), o.num("glow"), o.num("length"), o.num("width"));
+    let (pool, g, len_k, width_k) = (o.num("pool"), o.num("pool_glow"), o.num("length"), o.num("width"));
     let ry = pool * 0.17 + 0.6;
     let floor = box_reach(-pool - 3.0, -ry - 2.0, pool + 3.0, ry + 2.0);
     let glows = POOL_GLOWS.iter().map(|&(y, per, base, k)| glow_reach(0.0, y, per * pool + base, k * g)).fold(Extent::ZERO, Extent::union);
@@ -103,7 +104,6 @@ fn extent(o: &Opts) -> Extent {
         tents = tents.union(top.grow(1.5));
         collars = collars.union(rect([x - STRAY - wc, x + STRAY + wc], [y, y]).grow(1.5));
     }
-    let lights = lit(rect(hull[0], hull[1]), 10.0, 0.45);
     let glints = bounds::twinkle(&Fly::over(hull[0], hull[1], [0.0; 2], [-4.0; 2], 0.5), 2.2);
     // the splash: drops thrown from each tentacle's place, flying until they land, and the light over it
     let xs = [ROWS.iter().map(|a| a[0]).fold(f64::INFINITY, f64::min) - STRAY - SPLASH_X, ROWS.iter().map(|a| a[0]).fold(f64::NEG_INFINITY, f64::max) + STRAY + SPLASH_X];
@@ -117,7 +117,6 @@ fn extent(o: &Opts) -> Extent {
         ys[1].max(0.0),
     )
     .grow(2.0);
-    let splash = lit(rect(xs, [-SPLASH_GLOW.0 - 3.5, -SPLASH_GLOW.0 + 3.5]), SPLASH_GLOW.1, SPLASH_GLOW.2);
     let sparks = bounds::spark(&Fly::over(xs, [-SPARK_UP + ys[0] + 1.0, -SPARK_UP + ys[1] + 1.0], [-SPARK_VX, SPARK_VX], [-SPARK_VY.1, -SPARK_VY.0], SPARK_LIFE.1), 0.0);
     // breath off the pool: soot, motes, embers and vapour from anywhere across the pool
     let at = |k: f64, y: [f64; 2], vx: f64, vy: (f64, f64), life: f64| Fly::over([-k * pool, k * pool], [-y[1], -y[0]], [-vx, vx], [-vy.1, -vy.0], life);
@@ -125,8 +124,12 @@ fn extent(o: &Opts) -> Extent {
     let motes = at(MIST_X, [MOTE_Y; 2], MIST_VX, MOTE_VY, MOTE_LIFE.1);
     let embers = at(MIST_X, [EMBER_Y; 2], EMBER_VX, EMBER_VY, EMBER_LIFE.1);
     let haze = at(VAPOUR_X, [VAPOUR_Y.0, VAPOUR_Y.1], VAPOUR_VX, VAPOUR_VY, VAPOUR_LIFE.1);
-    let breath = puff_reach(PK::SOOT, &mist, MIST_SIZE.1).union(bounds::mote(&motes, MOTE_SIZE.1)).union(bounds::ember(&embers, 1.0)).union(vapour(&haze, VAPOUR_SIZE.1, true));
-    floor.union(glows).union(tents).union(collars).union(lights).union(glints).union(drops).union(splash).union(sparks).union(breath)
+    let breath = puff_reach(PK::SOOT, &mist, MIST_SIZE.1).union(bounds::mote(&motes, MOTE_SIZE.1)).union(bounds::ember(&embers, 1.0)).union(vapour(&haze, VAPOUR_SIZE.1, g));
+    let lit_by = tents.union(collars).union(glints)
+        .union(drops)
+        .union(sparks)
+        .union(bounds::mote(&motes, MOTE_SIZE.1).union(bounds::ember(&embers, 1.0)));
+    floor.union(glows).union(tents).union(collars).union(glints).union(drops).union(sparks).union(breath).union(lit_by)
 }
 
 struct Whip {
@@ -197,7 +200,7 @@ fn spine(tn: &Tent, t: f64) -> Option<Vec<Pt>> {
     Some(pts)
 }
 
-// a tentacle in cross-sections
+// a tentacle in cross-sections: the lit rim, tip and pulses throw light (call it inside a `glowing`), the body none
 fn tentacle(p: &mut Painter, tn: &Tent, pts: &[Pt], c: &[u32], t: f64) {
     let surf = tn.y;
     for q in pts {
@@ -213,7 +216,8 @@ fn tentacle(p: &mut Painter, tn: &Tent, pts: &[Pt], c: &[u32], t: f64) {
             let y = q.y + ny * v;
             let u = (v / q.w) * ks;
             if y <= surf {
-                p.px(x, y, if u > 0.55 { c[2] } else if u > -0.45 { c[1] } else { c[0] });
+                // the body is black ink: it throws no light
+                p.glowing(0.0, |p| p.px(x, y, if u > 0.55 { c[2] } else if u > -0.45 { c[1] } else { c[0] }));
             }
             v += 0.5;
         }
@@ -258,22 +262,10 @@ fn tentacle(p: &mut Painter, tn: &Tent, pts: &[Pt], c: &[u32], t: f64) {
             p.px(q.x, q.y, if dp < 1.0 { c[7] } else { c[5] });
         }
     }
-    // the tip catches the light, and light runs along it
+    // the tip catches the light
     let tip = pts[pts.len() - 1];
     if tip.y <= surf {
         p.px(tip.x, tip.y, WHITE);
-        p.glow(tip.x, tip.y, 6.0, c[6], 0.25);
-    }
-    let mut i = 0;
-    while i < pts.len() {
-        if pts[i].y < surf {
-            p.glow(pts[i].x, pts[i].y, 9.0, c[4], 0.1);
-        }
-        i += 8;
-    }
-    let pq = pts[js::min((pts.len() - 1) as f64, js::max(0.0, js::round(pulse * 2.0))) as usize];
-    if pulse < tn.l && pq.y < surf {
-        p.glow(pq.x, pq.y, 10.0, c[6], 0.45);
     }
     // where it breaks the surface: a lit collar of ink
     // (the last point's width is NaN while it is the only one above the surface)
@@ -294,14 +286,6 @@ struct Splat {
     t0: f64,
     s: f64,
 }
-struct Glow {
-    x: f64,
-    y: f64,
-    r: f64,
-    k: f64,
-    life: f64,
-    max: f64,
-}
 
 struct ShadowTendrils {
     c: Vec<u32>,
@@ -312,7 +296,6 @@ struct ShadowTendrils {
     drops: Drops,
     ripples: Vec<Ripple>,
     splats: Vec<Splat>,
-    lights: Vec<Glow>,
     tents: Vec<Tent>,
     t: f64,
     acc: f64,
@@ -365,7 +348,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             }
         })
         .collect();
-    Box::new(ShadowTendrils { c, dim, r, ps, puffs, drops, ripples: Vec::new(), splats: Vec::new(), lights: Vec::new(), tents, t: 0.0, acc: 0.0 })
+    Box::new(ShadowTendrils { c, dim, r, ps, puffs, drops, ripples: Vec::new(), splats: Vec::new(), tents, t: 0.0, acc: 0.0 })
 }
 
 impl ShadowTendrils {
@@ -379,7 +362,6 @@ impl ShadowTendrils {
             self.drops.add(dx, y - 1.0, vx, vy, s);
         }
         self.ripples.push(Ripple { x, t0: self.t, life: 0.7, w: 1.0 });
-        self.lights.push(Glow { x, y: y - SPLASH_GLOW.0, r: SPLASH_GLOW.1, k: SPLASH_GLOW.2 * power, life: 0.25, max: 0.25 });
     }
 }
 
@@ -466,14 +448,6 @@ impl Sim for ShadowTendrils {
         }
         self.ripples.retain(|q| !(t - q.t0 > q.life));
         self.splats.retain(|q| !(t - q.t0 > 0.6));
-        let mut i = self.lights.len();
-        while i > 0 {
-            i -= 1;
-            self.lights[i].life -= dt;
-            if self.lights[i].life <= 0.0 {
-                self.lights.remove(i);
-            }
-        }
         let (ripples, splats) = (&mut self.ripples, &mut self.splats);
         self.drops.update(dt, |x, _y, _v, s| {
             if x.abs() < rx(t, pool) * 0.95 {
@@ -484,6 +458,13 @@ impl Sim for ShadowTendrils {
         });
         self.puffs.update(dt);
         self.ps.update(dt);
+        // the sparks are the splash's, the glints the tentacles', the motes, embers and haze the pool's
+        let (pg, tg, sg) = (o.num("pool_glow"), o.num("tentacles_glow"), o.num("splash_glow"));
+        self.ps.glow[P::SPARK as usize] = sg;
+        self.ps.glow[P::STAR as usize] = tg;
+        self.ps.glow[P::MOTE as usize] = pg;
+        self.ps.glow[P::EMBER as usize] = pg;
+        self.ps.glow[P::VAPOUR as usize] = pg;
     }
 
     fn has_draw_back(&self) -> bool {
@@ -494,7 +475,7 @@ impl Sim for ShadowTendrils {
         let pool = o.num("pool");
         let r = rx(t, pool);
         let k = r / pool;
-        let g = o.num("glow");
+        let g = o.num("pool_glow");
         floor_pool(p, c, r, t, &self.ripples);
         if k > 0.0 {
             let [a, b, d] = POOL_GLOWS;
@@ -506,25 +487,29 @@ impl Sim for ShadowTendrils {
         self.puffs.draw(p, PK::SOOT, Some(PuffLight { x: 0.0, y: 6.0, k, reach: 70.0 }));
         self.ps.draw(p, Some(Pass::Back));
         p.on(Layer::Back);
-        for tn in &self.tents {
-            if tn.back {
-                if let Some(pts) = spine(tn, t) {
-                    tentacle(p, tn, &pts, &self.dim, t);
+        p.glowing(o.num("tentacles_glow"), |p| {
+            for tn in &self.tents {
+                if tn.back {
+                    if let Some(pts) = spine(tn, t) {
+                        tentacle(p, tn, &pts, &self.dim, t);
+                    }
                 }
             }
-        }
+        });
     }
 
-    fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
+    fn draw(&mut self, p: &mut Painter, _t: f64, o: &Opts) {
         let (c, t) = (&self.c, self.t);
-        for tn in &self.tents {
-            if !tn.back {
-                if let Some(pts) = spine(tn, t) {
-                    tentacle(p, tn, &pts, c, t);
+        p.glowing(o.num("tentacles_glow"), |p| {
+            for tn in &self.tents {
+                if !tn.back {
+                    if let Some(pts) = spine(tn, t) {
+                        tentacle(p, tn, &pts, c, t);
+                    }
                 }
             }
-        }
-        self.drops.draw(p, c[1], c[5]);
+        });
+        p.glowing(o.num("splash_glow"), |p| self.drops.draw(p, c[1], c[5]));
         for s in &self.splats {
             let a = 1.0 - (t - s.t0) / 0.6;
             p.dot(s.x, -0.5, c[1], a * 1.5);
@@ -535,9 +520,5 @@ impl Sim for ShadowTendrils {
             p.dot(s.x, -1.5, c[5], a);
         }
         self.ps.draw(p, Some(Pass::Front));
-        for l in &self.lights {
-            let q = l.life / l.max;
-            p.glow(l.x, l.y, l.r * (0.6 + 0.4 * q), c[5], l.k * q * q);
-        }
     }
 }

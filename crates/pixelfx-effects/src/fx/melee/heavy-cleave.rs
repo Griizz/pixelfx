@@ -1,7 +1,7 @@
 // The crescent and its cooling ramp are adapted from Sprite Fusion's open-source slash
 // (https://www.spritefusion.com/pixel-art-vfx/slash), and the impact star, dust, grit and embers from his
 // impact and explosion (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{along, band as swing_band, between, cracks, cracks_reach, glow_along, lit, neg, on_swing, rock, sliver, smear, sparkle_over, star, stone, trace, Crack, Span, Spike, Stone, Swing, xs, ys};
+use super::lib_::{along, band as swing_band, between, cracks, cracks_reach, neg, on_swing, rock, sliver, smear, sparkle_over, star, stone, trace, Crack, Span, Spike, Stone, Swing, xs, ys};
 use pixelfx::core::bounds::{self, ellipse_reach, ray_reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -30,18 +30,24 @@ pub static EFFECT: Effect = Effect {
             "grit": 44,
             "stones": 6,
             "embers": 16,
+            "arc_glow": 1,
+            "slam_glow": 1,
+            "debris_glow": 1,
             "seed": 5
         }"##,
         controls: &[
             Control { key: "radius", label: "Arc radius", group: "Arc", help: "How wide the axe's curve is, in pixels.", kind: ControlKind::Num { min: 26.0, max: 44.0, step: 1.0 } },
             Control { key: "width", label: "Arc width", group: "Arc", help: "How thick the ember arc is.", kind: ControlKind::Num { min: 8.0, max: 22.0, step: 0.5 } },
+            Control::glow("arc_glow", "Arc"),
             Control { key: "slam", label: "Slam star size", group: "Slam", help: "How large the white impact star on the floor is.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
             Control { key: "ring", label: "Shock ring reach", group: "Slam", help: "How far the shock runs out along the floor, in pixels.", kind: ControlKind::Num { min: 20.0, max: 60.0, step: 1.0 } },
             Control { key: "cracks", label: "Cracks", group: "Slam", help: "Glowing cracks splitting the floor.", kind: ControlKind::Count { min: 1, max: 8 } },
+            Control::glow("slam_glow", "Slam"),
             Control { key: "sparks", label: "Sparks", group: "Debris", help: "Sparks fanned up off the floor.", kind: ControlKind::Count { min: 1, max: 52 } },
             Control { key: "embers", label: "Embers", group: "Debris", help: "Embers lifting off the cut.", kind: ControlKind::Count { min: 0, max: 32 } },
             Control { key: "grit", label: "Grit", group: "Debris", help: "Specks of grit thrown forward.", kind: ControlKind::Count { min: 0, max: 90 } },
             Control { key: "stones", label: "Stones", group: "Debris", help: "Stones thrown up that bounce and settle.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control::glow("debris_glow", "Debris"),
             Control { key: "dust", label: "Dust rolls", group: "Dust", help: "Dust clouds rolling out along the floor.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "palette", label: "Ember colours", group: "Colour", help: "Ramp for the arc, cracks and embers, dark to white-hot.", kind: ControlKind::Palette },
             Control { key: "stone", label: "Stone colour", group: "Colour", help: "Base colour of the dust, grit and stones.", kind: ControlKind::Color },
@@ -91,21 +97,17 @@ fn passed_at(f: f64) -> f64 {
     RAISE + SWING * clamp01(f).sqrt()
 }
 const WE: f64 = 5.0;
-// the arc: its middle, its squash and turn, where it starts, the echo's share of the radius; the light along it (how far
-// in as a share of the width, radius, radius per width, strength) and on its head (how far in, radius, strength); the
-// dotted trace's way in
+// the arc: its middle, its squash and turn, where it starts, the echo's share of the radius; the dotted trace's way in
 const AT: [f64; 2] = [3.0, -22.0];
 const SY: f64 = 0.88;
 const ROT: f64 = 0.32;
 const A0: f64 = -2.45;
 const ECHO: f64 = 0.76;
-const RIDE: (f64, f64, f64, f64) = (0.4, 7.0, 0.5, 0.26);
-const HEAD_GLOW: (f64, f64, f64) = (5.0, 40.0, 0.5);
 const TRACE_IN: f64 = 0.5;
-// how far in the cut lands, and the glint over the head (how far in, arm and its peak, strength; light and strength)
+// how far in the cut lands, and the glint over the head (how far in, arm and its peak)
 const CUT_IN: f64 = 2.0;
 const GLINT_IN: f64 = 3.0;
-const GLINT: (f64, f64, f64, f64, f64) = (1.0, 7.0, 0.5, 22.0, 0.3);
+const GLINT: (f64, f64) = (1.0, 7.0);
 const GLINT_PEAK: f64 = 1.265;
 // the heat gathering at the glint: how far off, how long, size; the embers shed off the edge (how far along, how far in,
 // speed across and up, life, size)
@@ -118,16 +120,13 @@ const SHED_VX: Span = [-20.0, 20.0];
 const SHED_VY: Span = [-40.0, -10.0];
 const SHED_LIFE: Span = [0.5, 1.1];
 const SHED_SIZE: Span = [1.0, 2.0];
-// the cracks (reach, depth, bias to the right, the light at their points: radius and strength; the embers they breathe:
-// speed across and up, life) and the heat light on the floor (height, radius, strength)
+// the cracks (reach, depth, bias to the right; the embers they breathe: speed across and up, life)
 const CRACK_REACH: f64 = 40.0;
 const CRACK_DEPTH: f64 = 7.0;
 const CRACK_BIAS: f64 = 0.4;
-const CRACK_GLOW: (f64, f64) = (6.0, 0.2);
 const BREATH_VX: Span = [-12.0, 12.0];
 const BREATH_VY: Span = [20.0, 50.0];
 const BREATH_LIFE: Span = [0.5, 0.9];
-const HEAT: (f64, f64, f64) = (-2.0, 34.0, 0.32);
 // the floor under the blade (how far out it goes each way and how many rows) and the shock ring (where it starts, its
 // height and its centre's height)
 const FLOOR_HALF: i32 = 9;
@@ -136,15 +135,13 @@ const RING_AT: f64 = 6.0;
 const RING_SY: f64 = 0.16;
 const RING_CY: f64 = 0.5;
 // the slam's star: its points' angles, how far each turns, long, middle and short lengths, how much longer they grow, width
-// and its growth; the two sizes it pops at (scale, thickness); its glows and the lights
+// and its growth; the two sizes it pops at (scale, thickness)
 const SPIKE_AT: [f64; 7] = [-PI, -2.7, -2.15, -1.62, -1.05, -0.45, 0.0];
 const SPIKE_TURN: f64 = 0.08;
 const SPIKE_LEN: (f64, f64, f64) = (20.0, 15.0, 9.0);
 const SPIKE_GROW: Span = [0.0, 4.0];
 const SPIKE_W: (f64, f64) = (1.6, 0.6);
 const POP: [(f64, f64); 2] = [(1.0, 1.0), (1.25, 0.55)];
-const POP_GLOWS: [(f64, f64, f64); 2] = [(-6.0, 30.0, 0.8), (-2.0, 10.0, 0.7)];
-const LIGHTS: [(f64, f64, f64); 2] = [(-6.0, 26.0, 0.9), (-12.0, 64.0, 0.5)];
 // the shards: their angles, how far each turns, radius, speed, arc, how long they fly
 const SHARD_AT: [f64; 4] = [-2.5, -1.9, -1.2, -0.6];
 const SHARD_TURN: f64 = 0.15;
@@ -216,56 +213,47 @@ fn strike(o: &Opts) -> (Swing, f64, Swing, f64, [f64; 2]) {
     (a, u1, e, x, glint)
 }
 
-// the arc and its echo and light, the glint, the slam with its star, shards, ring, cracks and glows, and the embers, sparks,
-// dust, grit and stones off it
+// the arc and its echo, the glint, the slam with its star, shards, ring and cracks, the embers, sparks, dust, grit and
+// stones off it, and the light they throw
 fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let (a, u1, echo, x, glint) = strike(o);
     let at = |dx: [f64; 2]| [x + dx[0], x + dx[1]];
     let w = o.num("width");
     let all = [0.0, u1];
-    let mut e = swing_band(&a, all, [a.r - w, a.r]).grow(0.5);
-    e = e.union(swing_band(&echo, all, [echo.r - WE, echo.r]).grow(0.5));
-    e = e.union(lit(swing_band(&a, all, [a.r - RIDE.0 * w; 2]), RIDE.1 + w * RIDE.2, RIDE.3));
-    e = e.union(swing_band(&a, all, [a.r - TRACE_IN; 2]).grow(1.0));
-    e = e.union(lit(swing_band(&a, all, [a.r - HEAD_GLOW.0; 2]), HEAD_GLOW.1, HEAD_GLOW.2));
+    let mut e = Extent::ZERO;
+    let mut arc = swing_band(&a, all, [a.r - w, a.r]).grow(0.5);
+    arc = arc.union(swing_band(&echo, all, [echo.r - WE, echo.r]).grow(0.5));
+    arc = arc.union(swing_band(&a, all, [a.r - TRACE_IN; 2]).grow(1.0));
     let g = Extent::point(glint[0], glint[1]);
-    e = e.union(sparkle_over(g, GLINT.0 + GLINT.1 * GLINT_PEAK, GLINT.2));
-    e = e.union(lit(g, GLINT.3, GLINT.4 * GLINT_PEAK));
-    e = e.union(g.grow(GATHER_D[1] + GATHER_TAIL + 1.0));
+    arc = arc.union(sparkle_over(g, GLINT.0 + GLINT.1 * GLINT_PEAK));
+    arc = arc.union(g.grow(GATHER_D[1] + GATHER_TAIL + 1.0));
+    let mut bits = Extent::ZERO;
     let shed = swing_band(&a, all, [a.r - SHED_IN[1], a.r]);
     let f = Fly::over(xs(shed), ys(shed), SHED_VX, SHED_VY, SHED_LIFE[1]);
-    e = e.union(bounds::ember(&f, SHED_SIZE[1]));
+    bits = bits.union(bounds::ember(&f, SHED_SIZE[1]));
     let floor = rect(at([-FLOOR_HALF as f64, FLOOR_HALF as f64]), [0.0, FLOOR_ROWS as f64]).grow(1.0);
-    e = e.union(floor);
+    let mut slam = floor;
     let ring = RING_AT + o.num("ring");
-    e = e.union(ellipse_reach(x, RING_CY, ring, ring * RING_SY).grow(1.0));
+    slam = slam.union(ellipse_reach(x, RING_CY, ring, ring * RING_SY).grow(1.0));
     if on("cracks") {
-        e = e.union(cracks_reach(x, CRACK_REACH, CRACK_DEPTH, 0.0));
-        e = e.union(lit(cracks_reach(x, CRACK_REACH, CRACK_DEPTH, 0.0), CRACK_GLOW.0, CRACK_GLOW.1));
+        slam = slam.union(cracks_reach(x, CRACK_REACH, CRACK_DEPTH, 0.0));
         let f = Fly::over(at([-CRACK_REACH - 12.0, CRACK_REACH + 12.0]), [-1.0, CRACK_DEPTH], BREATH_VX, neg(BREATH_VY), BREATH_LIFE[1]);
-        e = e.union(bounds::ember(&f, 1.0));
+        bits = bits.union(bounds::ember(&f, 1.0));
     }
-    e = e.union(lit(Extent::point(x, HEAT.0), HEAT.1, HEAT.2));
     let (big, wide) = (POP[1].0 * o.num("slam"), SPIKE_W.0 + SPIKE_W.1);
     for (i, an) in SPIKE_AT.iter().enumerate() {
         let base = if i == 0 || i == 6 { SPIKE_LEN.0 } else if i == 3 { SPIKE_LEN.1 } else { SPIKE_LEN.2 };
-        e = e.union(ray_reach(x, -1.0, [an - SPIKE_TURN, an + SPIKE_TURN], (base + SPIKE_GROW[1]) * big, wide + 0.8));
+        slam = slam.union(ray_reach(x, -1.0, [an - SPIKE_TURN, an + SPIKE_TURN], (base + SPIKE_GROW[1]) * big, wide + 0.8));
     }
-    e = e.union(Extent::point(x, -1.0).grow(2.4 * big + 1.0));
-    for (dy, rad, k) in POP_GLOWS {
-        e = e.union(lit(Extent::point(x, dy), rad, k));
-    }
-    for (dy, rad, k) in LIGHTS {
-        e = e.union(lit(Extent::point(x, dy), rad, k));
-    }
+    slam = slam.union(Extent::point(x, -1.0).grow(2.4 * big + 1.0));
     for an in SHARD_AT {
         let reach = SHARD_R[1] + SHARD_V[1] * SHARD_FLY;
         let turn = SHARD_TURN + SHARD_ARC[1] / 2.0;
-        e = e.union(ray_reach(x, -1.0, [an - turn, an + turn], reach, 1.2));
+        slam = slam.union(ray_reach(x, -1.0, [an - turn, an + turn], reach, 1.2));
     }
     if on("sparks") {
-        e = e.union(super::lib_::spark_reach(at([0.0; 2]), [-1.0; 2], [-PI / 2.0 + SPARK_AIM[0], -PI / 2.0 + SPARK_AIM[1]], SPARK_V, [SPARK_LIFT; 2], SPARK_LIFE[1]));
+        bits = bits.union(super::lib_::spark_reach(at([0.0; 2]), [-1.0; 2], [-PI / 2.0 + SPARK_AIM[0], -PI / 2.0 + SPARK_AIM[1]], SPARK_V, [SPARK_LIFT; 2], SPARK_LIFE[1]));
     }
     if on("dust") {
         let f = Fly::over(at([-ROLL_X[1], ROLL_X[1]]), [-ROLL_Y[1], -ROLL_Y[0]], [-ROLL_V[1], ROLL_V[1]], neg(ROLL_RISE), ROLL_LIFE[1]);
@@ -288,14 +276,17 @@ fn extent(o: &Opts) -> Extent {
     }
     if on("embers") {
         let f = Fly::over(at(LIFT_X), [-LIFT_Y[1], -LIFT_Y[0]], LIFT_VX, neg(LIFT_VY), LIFT_LIFE[1]);
-        e = e.union(bounds::ember(&f, LIFT_SIZE[1]));
+        bits = bits.union(bounds::ember(&f, LIFT_SIZE[1]));
     }
-    e
+    e = e.union(arc);
+    e = e.union(slam);
+    e.union(bits)
 }
 
 #[derive(Clone, Copy)]
 struct Knobs {
     w: f64,
+    glow: [f64; 2],
     ring: f64,
     slam: f64,
     sparks: usize,
@@ -319,7 +310,6 @@ struct HeavyCleave {
     ps: Particles,
     bits: Bits,
     dusted: Vec<bool>,
-    lights: Lights,
     a: Swing,
     e: Swing,
     u1: f64,
@@ -337,7 +327,12 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
     let st = stone(o.color("stone"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[6], c[5], c[4], c[3]]), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[6], c[5], c[4], c[3]]), ..Default::default() });
+    // the gathering streaks belong to the arc, the sparks and embers to the debris
+    ps.glow[P::STREAK as usize] = o.num("arc_glow");
+    for k in [P::SPARK, P::EMBER] {
+        ps.glow[k as usize] = o.num("debris_glow");
+    }
     let bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     let (a, u1, e, x, glint) = strike(o);
     let lines = cracks(&r, x, o.num("cracks") as usize, CRACK_REACH, CRACK_DEPTH, CRACK_BIAS);
@@ -370,6 +365,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         .collect();
     let k = Knobs {
         w: o.num("width"),
+        glow: [o.num("arc_glow"), o.num("slam_glow")],
         ring: o.num("ring"),
         slam: o.num("slam"),
         sparks: o.num("sparks") as usize,
@@ -378,7 +374,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         stones: o.num("stones") as usize,
         embers: o.num("embers") as usize,
     };
-    Box::new(HeavyCleave { c, r, st, ps, bits, dusted: Vec::new(), lights: Lights::new(), a, e, u1, x, glint, lines, spikes, shards, t: 0.0, hit: false, k })
+    Box::new(HeavyCleave { c, r, st, ps, bits, dusted: Vec::new(), a, e, u1, x, glint, lines, spikes, shards, t: 0.0, hit: false, k })
 }
 
 impl HeavyCleave {
@@ -423,9 +419,6 @@ impl HeavyCleave {
             0.0,
             1.0,
         );
-        if rim {
-            glow_along(p, s, s.r - w0 * RIDE.0, t_, uu, RIDE.1 + w0 * RIDE.2, c[4], |u: f64| RIDE.3 * js::exp(-js::max(0.0, tt - passed_at(u / u1)) / 0.2) * ((u - t_) / (uu - t_)), 0.0, 0.35);
-        }
     }
 }
 
@@ -454,8 +447,6 @@ impl Sim for HeavyCleave {
         }
         if !self.hit && t >= HIT {
             self.hit = true;
-            self.lights.add(x, LIGHTS[0].0, LIGHTS[0].1, WHITE, LIGHTS[0].2, 0.1);
-            self.lights.add(x, LIGHTS[1].0, LIGHTS[1].1, c[4], LIGHTS[1].2, 0.8);
             // sparks fan up off the floor, most of them forward
             for _ in 0..k.sparks {
                 let an = -PI / 2.0 + between(r, SPARK_AIM);
@@ -554,7 +545,6 @@ impl Sim for HeavyCleave {
             }
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
@@ -565,6 +555,7 @@ impl Sim for HeavyCleave {
         if q >= 0.0 {
             // the floor under the blade: white hot, cooling through the ramp to soot
             let fade = 1.0 - smooth(1.0, 1.5, q);
+            p.glowing(self.k.glow[1], |p| {
             for y in 0..=FLOOR_ROWS {
                 let y = y as f64;
                 for x in -FLOOR_HALF..=FLOOR_HALF {
@@ -577,14 +568,15 @@ impl Sim for HeavyCleave {
                     if tt > 0.08 {
                         p.dot(x0 + x, y, c[clamp(js::round(tt * 9.0), 1.0, 7.0) as usize], fade);
                     } else {
-                        p.dot(x0 + x, y, if d < 0.5 { st.dark } else { st.shade }, (if d < 0.9 - rand!(x, y, 9) * 0.3 { 1.0 } else { 1.0 - d }) * fade);
+                        p.glowing(0.0, |p| p.dot(x0 + x, y, if d < 0.5 { st.dark } else { st.shade }, (if d < 0.9 - rand!(x, y, 9) * 0.3 { 1.0 } else { 1.0 - d }) * fade));
                     }
                 }
             }
+            });
             // the shock runs out along the floor: the far half behind the fighter
             let k = q / 0.45;
             if k < 1.0 {
-                band(p, x0, RING_CY, RING_AT + self.k.ring * ease::out_cubic(k), RING_SY, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &[st.body, st.light, c[4], c[6]], |g| js::sin(g) < 0.0, false);
+                p.glowing(self.k.glow[1], |p| band(p, x0, RING_CY, RING_AT + self.k.ring * ease::out_cubic(k), RING_SY, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &[st.body, st.light, c[4], c[6]], |g| js::sin(g) < 0.0, false));
             }
         }
         self.ps.draw(p, Some(Pass::Back));
@@ -595,14 +587,14 @@ impl Sim for HeavyCleave {
         // the glint over the head: the raised blade catching the light
         if t < RAISE + 0.03 {
             let g = ease::out_back(clamp01(t / 0.1)) * (1.0 + 0.15 * js::sin(t * 60.0)) * (if t > RAISE { 1.0 - (t - RAISE) / 0.03 } else { 1.0 });
-            sparkle(p, glint[0], glint[1], GLINT.0 + GLINT.1 * g, c[6], c[4], GLINT.2);
-            p.glow(glint[0], glint[1], GLINT.3, c[4], GLINT.4 * g);
+            p.glowing(self.k.glow[0], |p| sparkle(p, glint[0], glint[1], GLINT.0 + GLINT.1 * g, c[6], c[4], 0.0));
         }
         if q >= 0.0 {
             p.on(Layer::Back);
             // cracks race out from the cut and split down into the floor: white hot, cooling down the ramp to dark
             let heat = js::pow(clamp01(1.0 - q / 1.2), 1.2);
             let fade = 1.0 - smooth(1.15, 1.5, q);
+            p.glowing(self.k.glow[1], |p| {
             for cr in &self.lines {
                 let reach = CRACK_REACH * ease::out_cubic(clamp01((q - cr.at * 0.1) / 0.13)) * (if cr.fork { 0.3 } else { 1.0 });
                 if reach <= 0.0 {
@@ -618,58 +610,47 @@ impl Sim for HeavyCleave {
                         st.dark
                     };
                     if yb > 0.5 {
-                        p.line(xa + 1.0, ya, xb + 1.0, yb, st.dark, fade);
+                        p.glowing(0.0, |p| p.line(xa + 1.0, ya, xb + 1.0, yb, st.dark, fade));
                     }
-                    p.line(xa, ya, xb, yb, col, fade);
-                    if h > 0.25 && js::i32(d) % 6 < 2 {
-                        p.glow(xb, yb, CRACK_GLOW.0, c[4], CRACK_GLOW.1 * h * fade);
-                    }
+                    p.glowing(if h > 0.08 { 1.0 } else { 0.0 }, |p| p.line(xa, ya, xb, yb, col, fade));
                 });
             }
-            if heat > 0.0 {
-                p.glow(x0, HEAT.0, HEAT.1, c[4], HEAT.2 * heat * fade);
-            }
+            });
             p.on(Layer::Base);
             // the near half of the shock ring
             let k = q / 0.45;
             if k < 1.0 {
-                band(p, x0, RING_CY, RING_AT + self.k.ring * ease::out_cubic(k), RING_SY, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &[st.body, st.light, c[4], c[6]], |g| js::sin(g) >= 0.0, false);
+                p.glowing(self.k.glow[1], |p| band(p, x0, RING_CY, RING_AT + self.k.ring * ease::out_cubic(k), RING_SY, js::max(1.0, 3.0 * (1.0 - k)), 1.15 - k, &[st.body, st.light, c[4], c[6]], |g| js::sin(g) >= 0.0, false));
             }
         }
         // the arc and its echo, then a dotted trace of embers where it has been
-        self.arc(p, &self.e, WE, 0.02, false);
-        self.arc(p, &self.a, self.k.w, 0.0, true);
-        let a = &self.a;
-        let tail = u1 * smooth(HIT + HOLD, HIT + HOLD + TRAIL, t);
-        let th = 0.8 * (1.0 - clamp01((t - HIT - HOLD) / (TRAIL + 0.25)));
-        if tail > 0.02 && th > 0.0 {
-            trace(p, a, a.r - TRACE_IN, 0.0, tail, c[3], |u: f64| th * (0.4 + 0.6 * u / u1), 0.0, 0.6);
-        }
-        if t > RAISE && t < HIT + 0.05 {
-            let [hx, hy] = on_swing(a, a.r - HEAD_GLOW.0, u1 * head(t));
-            p.glow(hx, hy, HEAD_GLOW.1, c[4], HEAD_GLOW.2);
-        }
-        // the white slam: an impact star flat on the floor, then slivers flying off and a hot pool
-        if (0.0..0.035).contains(&q) {
-            star(p, x0, -1.0, &self.spikes, POP[0].0 * self.k.slam, POP[0].1, WHITE, c[6], c[7], c[5]);
-        } else if (0.035..0.07).contains(&q) {
-            star(p, x0, -1.0, &self.spikes, POP[1].0 * self.k.slam, POP[1].1, c[7], c[6], c[6], c[4]);
-        }
-        if (0.05..0.16).contains(&q) {
-            let k = (q - 0.05) / 0.11;
-            for s in &self.shards {
-                sliver(p, x0, -1.0, s.a, s.r + s.v * (q - 0.05), s.arc * (1.0 - 0.4 * k), if k < 0.4 { c[6] } else if k < 0.7 { c[5] } else { c[4] }, 1.0 - k);
+        p.glowing(self.k.glow[0], |p| {
+            self.arc(p, &self.e, WE, 0.02, false);
+            self.arc(p, &self.a, self.k.w, 0.0, true);
+            let a = &self.a;
+            let tail = u1 * smooth(HIT + HOLD, HIT + HOLD + TRAIL, t);
+            let th = 0.8 * (1.0 - clamp01((t - HIT - HOLD) / (TRAIL + 0.25)));
+            if tail > 0.02 && th > 0.0 {
+                trace(p, a, a.r - TRACE_IN, 0.0, tail, c[3], |u: f64| th * (0.4 + 0.6 * u / u1), 0.0, 0.6);
             }
-        }
-        if (0.0..0.2).contains(&q) {
-            let pop = js::exp(-q / 0.05);
-            p.glow(x0, POP_GLOWS[0].0, POP_GLOWS[0].1, c[5], POP_GLOWS[0].2 * pop);
-            p.glow(x0, POP_GLOWS[1].0, POP_GLOWS[1].1, WHITE, POP_GLOWS[1].2 * pop);
-        }
+        });
+        // the white slam: an impact star flat on the floor, then slivers flying off and a hot pool
+        p.glowing(self.k.glow[1], |p| {
+            if (0.0..0.035).contains(&q) {
+                star(p, x0, -1.0, &self.spikes, POP[0].0 * self.k.slam, POP[0].1, WHITE, c[6], c[7], c[5]);
+            } else if (0.035..0.07).contains(&q) {
+                star(p, x0, -1.0, &self.spikes, POP[1].0 * self.k.slam, POP[1].1, c[7], c[6], c[6], c[4]);
+            }
+            if (0.05..0.16).contains(&q) {
+                let k = (q - 0.05) / 0.11;
+                for s in &self.shards {
+                    sliver(p, x0, -1.0, s.a, s.r + s.v * (q - 0.05), s.arc * (1.0 - 0.4 * k), if k < 0.4 { c[6] } else if k < 0.7 { c[5] } else { c[4] }, 1.0 - k);
+                }
+            }
+        });
         for b in &self.bits.list {
             rock(p, b, st);
         }
         self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
     }
 }

@@ -2,7 +2,7 @@
 // adapted from Sprite Fusion's open-source movement (https://www.spritefusion.com/pixel-art-vfx/movement),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{body_of, rim_of, Body, RimPx};
-use pixelfx::core::bounds::{cell_box, drift, ellipse_reach, glow_radius, glow_reach, ray_reach, reach, sweep, times, twinkle, Fly};
+use pixelfx::core::bounds::{cell_box, drift, ellipse_reach, glow_reach, reach, times, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -27,16 +27,22 @@ pub static EFFECT: Effect = Effect {
             "fine": 0.42,
             "crackle": 0.55,
             "burst": 14,
+            "disintegration_glow": 1,
+            "motes_glow": 1,
+            "charge_glow": 1,
             "seed": 5
         }"##,
         controls: &[
             Control { key: "peel", label: "Peel time", group: "Disintegration", help: "Seconds the body takes to peel away, head to feet.", kind: ControlKind::Num { min: 0.5, max: 1.2, step: 0.05 } },
+            Control::glow("disintegration_glow", "Disintegration"),
             Control { key: "wind", label: "Wind", group: "Motes", help: "How hard the motes are blown sideways.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.05 } },
             Control { key: "rise", label: "Updraft", group: "Motes", help: "How strongly the motes drift upward.", kind: ControlKind::Num { min: 0.3, max: 1.5, step: 0.05 } },
             Control { key: "ash", label: "Ash on the floor", group: "Motes", help: "Share of low pixels that fall and rest on the ground.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
             Control { key: "fine", label: "Fine specks", group: "Motes", help: "Share of pixels that burn off as quick short-lived specks.", kind: ControlKind::Num { min: 0.1, max: 0.8, step: 0.02 } },
+            Control::glow("motes_glow", "Motes"),
             Control { key: "crackle", label: "Crackle", group: "Charge", help: "How often light streaks pull in while the body charges.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
             Control { key: "burst", label: "Flash stars", group: "Charge", help: "Stars thrown out by the white flash.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control::glow("charge_glow", "Charge"),
             Control { key: "palette", label: "Light colours", group: "Colour", help: "Glow and mote ramp, dark to light.", kind: ControlKind::Palette },
             Control { key: "accent", label: "Accent colours", group: "Colour", help: "Colours of the tinted motes.", kind: ControlKind::Palette },
         ],
@@ -67,11 +73,6 @@ const WHITE_T: f64 = 0.07;
 const P0: f64 = FLASH + WHITE_T;
 const CORE_Y: f64 = -20.0;
 
-// what reaches: the charge (the rim's glows, the streaks pulled in: start distance and flattening), the flash (white
-// glow, sparkle, lights, the ring), the peel's line and glow, the pool of light on the floor; the motes (outward
-// speed share of the start x and its push, the lift, life, how the gust and the noise push, the drag, how far a
-// trail and a glow reach) and the stars thrown at the flash and by the peel
-const RIM_GLOW: [(f64, f64); 2] = [(26.0, 0.42), (12.0, 0.25)];
 const STREAK_D: [f64; 2] = [22.0, 44.0];
 const STREAK_FLAT: f64 = 0.9;
 const STREAK_REACH: f64 = 7.0;
@@ -79,12 +80,8 @@ const STREAK_FLOOR: f64 = -3.0;
 const ASH_LIFE: [f64; 2] = [0.7, 1.2];
 const ASH_PUSH: f64 = 30.0;
 const ASH_DRAG: f64 = 1.2;
-const WHITE_GLOW: (f64, f64) = (34.0, 0.7);
-const WHITE_SPARKLE: (f64, f64, f64) = (-3.0, 9.0, 0.5);
-const LIGHT: [(f64, f64); 2] = [(64.0, 0.85), (30.0, 0.8)];
+const WHITE_SPARKLE: (f64, f64) = (-3.0, 9.0);
 const RING: [f64; 3] = [6.0, 30.0, 0.18];
-const PEEL_LINE: (f64, f64, f64, f64) = (10.0, 8.0, 0.32, 0.2);
-const PEEL_GLOW: (f64, f64) = (22.0, 0.2);
 const POOL: (f64, f64) = (30.0, 0.22);
 const BURST_AT: [f64; 2] = [6.0, 10.0];
 const BURST_V: [f64; 2] = [50.0, 150.0];
@@ -110,8 +107,6 @@ const UP_PUSH: f64 = 30.0;
 const UP_NOISE: f64 = 42.0;
 const MOTE_DRAG: f64 = 1.5;
 const TRAIL: f64 = 2.4;
-const MOTE_GLOW: (f64, f64) = (2.5, 0.16);
-const ASH_GLOW: (f64, f64) = (3.0, 0.3);
 
 pub fn actor_alpha(t: f64, _o: &Opts) -> f64 {
     if t < FLASH - 0.1 {
@@ -151,7 +146,7 @@ struct Disintegrate {
     body: Body,
     rim: Vec<RimPx>,
     ps: Particles,
-    lights: Lights,
+    glow: [f64; 3],
     motes: Vec<Mote>,
     t: f64,
     flashed: bool,
@@ -165,13 +160,17 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let mut body = body_of(o.actor().unwrap(), &c);
     let rim = rim_of(&body);
     let (top, h) = (body.y, body.h);
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[3]]), ..Default::default() });
+    let glow = [o.num("charge_glow"), o.num("disintegration_glow"), o.num("motes_glow")];
+    for k in [P::STAR, P::STREAK] {
+        ps.glow[k as usize] = glow[0];
+    }
     for b in &mut body.list {
         let u = (b.y - top) / h;
         b.key = u + 0.14 * (rand!(b.mx, b.my, 3) - 0.5) + 0.05 * noise(b.mx * 0.45, 7.0) - (if b.edge { 0.03 } else { 0.0 });
         b.gone = false;
     }
-    Box::new(Disintegrate { c, cool, r, wind: o.num("wind"), peel: o.num("peel"), rise: o.num("rise"), ash: o.num("ash"), fine: o.num("fine"), crackle: o.num("crackle"), burst: o.num("burst") as usize, body, rim, ps, lights: Lights::new(), motes: Vec::new(), t: 0.0, flashed: false })
+    Box::new(Disintegrate { c, cool, r, wind: o.num("wind"), peel: o.num("peel"), rise: o.num("rise"), ash: o.num("ash"), fine: o.num("fine"), crackle: o.num("crackle"), burst: o.num("burst") as usize, body, rim, ps, glow, motes: Vec::new(), t: 0.0, flashed: false })
 }
 
 fn front(t: f64, peel: f64) -> f64 {
@@ -181,9 +180,9 @@ fn gust(t: f64) -> f64 {
     GUST[0] + GUST[1] * (noise(t * 1.6, 11.0) * 0.5 + 0.5)
 }
 
-// the body's box (its rim a cell more); the charge: its glows, the streaks pulled in from round the core (the
-// farthest start and the trail behind, not below the floor); the flash: lights, white glow, sparkle, ring; the peel's
-// line and glow along the body's height; the pool of light; the motes (start in the body, outward speed by start x,
+// the body's box (its rim a cell more); the charge: its rim, the streaks pulled in from round the core (the
+// farthest start and the trail behind, not below the floor); the flash: sparkle, ring; the peel's hot front along
+// the body's height; the pool of light; the motes (start in the body, outward speed by start x,
 // forces of the gust and noise, kept inside the ranges the noise and fade allow; the ash only on the floor) and the
 // stars thrown at the flash and by the peel
 fn extent(o: &Opts) -> Extent {
@@ -191,18 +190,19 @@ fn extent(o: &Opts) -> Extent {
     let (w, rise) = (o.num("wind"), o.num("rise"));
     let at = |r: f64| reach(0.0, CORE_Y, r);
     let mut e = cell_box(a.x, a.y, a.x + a.w, a.y + a.h).grow(1.0);
-    for (r, k) in RIM_GLOW.into_iter().chain(LIGHT).chain([WHITE_GLOW]) {
-        e = e.union(glow_reach(0.0, CORE_Y, r, k));
-    }
-    e = e.union(glow_reach(0.0, CORE_Y + WHITE_SPARKLE.0, 4.0 + 2.0 * WHITE_SPARKLE.1, WHITE_SPARKLE.2)).union(at(WHITE_SPARKLE.1 + 3.0));
+    let body = e;
+    // what lights the scene: the rim and the white body (the charge), the hot front (the peel), the motes and the stars
+    let mut charge = body.union(at(WHITE_SPARKLE.1 + 3.0));
+    e = e.union(at(WHITE_SPARKLE.1 + 3.0));
     if o.num("crackle") > 0.0 {
-        e = e.union(at(STREAK_D[1] + STREAK_REACH).intersect(Extent::new(1e9, 1e9, 1e9, -STREAK_FLOOR + STREAK_REACH + 0.5)));
+        let streaks = at(STREAK_D[1] + STREAK_REACH).intersect(Extent::new(1e9, 1e9, 1e9, -STREAK_FLOOR + STREAK_REACH + 0.5));
+        charge = charge.union(streaks);
+        e = e.union(streaks);
     }
     let ring = RING[0] + RING[1];
     e = e.union(ellipse_reach(0.0, 0.0, ring, ring * RING[2]));
-    e = e.union(sweep(ray_reach(0.0, 0.0, [0.0; 2], PEEL_LINE.0, glow_radius(PEEL_LINE.1, PEEL_LINE.2)), [0.0; 2], [a.y, a.y + a.h]));
-    e = e.union(sweep(glow_reach(0.0, 0.0, PEEL_GLOW.0, PEEL_GLOW.1), [0.0; 2], [a.y, a.y + a.h]));
-    e = e.union(glow_reach(0.0, -1.0, POOL.0, POOL.1));
+    e = e.union(glow_reach(0.0, -1.0, POOL.0, POOL.1 * o.num("charge_glow")));
+    e = e.union(charge).union(body);
     // a mote leaves a body cell outwards from the middle: speed by its x, drag, and what the wind (the gust between
     // its least and greatest, fading out), the updraft and the noise push it with
     let (x, y) = ([a.x + 0.5, a.x + a.w - 0.5], [a.y + 0.5, a.y + a.h - 0.5]);
@@ -211,17 +211,21 @@ fn extent(o: &Opts) -> Extent {
     let ax = [js::min(0.0, w * (WIND_PUSH * gust[0] - WIND_NOISE)), js::max(0.0, w * (WIND_PUSH * gust[1] + WIND_NOISE))];
     let ay = [js::min(0.0, -UP_PUSH * MOTE_LIFT[1] * rise - UP_NOISE), js::max(0.0, -UP_PUSH * MOTE_LIFT[0] * rise + UP_NOISE)];
     let f = Fly::over(x, y, [vx[0] + OUT_PUSH[0], vx[1] + OUT_PUSH[1]], MOTE_VY, MOTE_LIFE[1]);
-    e = e.union(drift(&f, ax, ay, MOTE_DRAG, MOTE_DRAG).grow(TRAIL + 1.0));
+    let motes = drift(&f, ax, ay, MOTE_DRAG, MOTE_DRAG).grow(TRAIL + 1.0);
+    e = e.union(motes);
     // the ash drifts along the floor
     let f = Fly::over(x, [-0.5, -0.5], [(vx[0] + OUT_PUSH[0]) * ASH_OUT, (vx[1] + OUT_PUSH[1]) * ASH_OUT], [0.0; 2], ASH_LIFE[1]);
-    e = e.union(drift(&f, [0.0, js::max(0.0, w * ASH_PUSH * gust[1])], [0.0; 2], ASH_DRAG, ASH_DRAG).grow(glow_radius(ASH_GLOW.0, ASH_GLOW.1) + 0.5));
+    let ash = drift(&f, [0.0, js::max(0.0, w * ASH_PUSH * gust[1])], [0.0; 2], ASH_DRAG, ASH_DRAG).grow(1.5);
+    e = e.union(ash);
     if o.num("burst") > 0.0 {
         let v = BURST_V[1];
         let f = Fly::over([-BURST_AT[0], BURST_AT[0]], [CORE_Y - BURST_AT[1], CORE_Y + BURST_AT[1]], [-v, v], [-v * BURST_FLAT - BURST_LIFT, v * BURST_FLAT - BURST_LIFT], BURST_LIFE[1]);
-        e = e.union(twinkle(&f, BURST_SIZE[1]));
+        let part = twinkle(&f, BURST_SIZE[1]);
+        e = e.union(part);
     }
     let f = Fly::over(x, y, [STAR_VX[0] * w, STAR_VX[1] * w], STAR_VY, STAR_LIFE[1]);
-    e.union(twinkle(&f, STAR_SIZE[1]))
+    let part = twinkle(&f, STAR_SIZE[1]);
+    e.union(part)
 }
 
 impl Disintegrate {
@@ -294,8 +298,6 @@ impl Sim for Disintegrate {
             }
             if !self.flashed && t >= FLASH {
                 self.flashed = true;
-                self.lights.add(0.0, CORE_Y, LIGHT[0].0, c[4], LIGHT[0].1, 0.6);
-                self.lights.add(0.0, CORE_Y, LIGHT[1].0, WHITE, LIGHT[1].1, 0.14);
                 for _ in 0..self.burst {
                     let a = r.range(0.0, TAU);
                     let sp = r.range(BURST_V[0], BURST_V[1]);
@@ -356,7 +358,6 @@ impl Sim for Disintegrate {
             m.y += m.vy * dt;
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
@@ -365,11 +366,11 @@ impl Sim for Disintegrate {
         let (t, c) = (self.t, &self.c);
         let k = (t - FLASH) / 0.5;
         if k > 0.0 && k < 1.0 {
-            band(p, 0.0, 0.0, RING[0] + RING[1] * ease::out_cubic(k), RING[2], js::max(1.0, 3.5 * (1.0 - k)), 1.15 - k, c, |g| js::sin(g) < 0.0, k < 0.12);
+            p.glowing(self.glow[0], |p| band(p, 0.0, 0.0, RING[0] + RING[1] * ease::out_cubic(k), RING[2], js::max(1.0, 3.5 * (1.0 - k)), 1.15 - k, c, |g| js::sin(g) < 0.0, k < 0.12));
         }
         let pool = smooth(0.1, FLASH, t) * (1.0 - smooth(P0 + self.peel * 0.8, P0 + self.peel + 0.6, t));
         if pool > 0.0 {
-            p.glow(0.0, -1.0, POOL.0, c[4], POOL.1 * pool);
+            p.glow(0.0, -1.0, POOL.0, c[4], POOL.1 * pool * self.glow[0]);
         }
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -379,28 +380,36 @@ impl Sim for Disintegrate {
         if t < FLASH {
             let k = t / FLASH;
             let fr = (t * 30.0).floor();
-            for q in &self.rim {
-                let h = rand!(q.mx * 61.0 + q.my, fr, 7);
-                if h < 0.12 + 0.62 * k * k {
-                    p.px(q.x, q.y, if k > 0.72 && rand!(q.mx, q.my, fr) < 0.5 { WHITE } else if h < 0.2 { c[6] } else { c[5] });
+            p.glowing(self.glow[0] * k, |p| {
+                for q in &self.rim {
+                    let h = rand!(q.mx * 61.0 + q.my, fr, 7);
+                    if h < 0.12 + 0.62 * k * k {
+                        p.px(q.x, q.y, if k > 0.72 && rand!(q.mx, q.my, fr) < 0.5 { WHITE } else if h < 0.2 { c[6] } else { c[5] });
+                    }
                 }
-            }
-            p.glow(0.0, CORE_Y, RIM_GLOW[0].0, c[4], RIM_GLOW[0].1 * k);
-            p.glow(0.0, CORE_Y, RIM_GLOW[1].0, c[6], RIM_GLOW[1].1 * k * k);
+            });
         }
         if t >= FLASH - 0.1 {
             let shake = if t < FLASH { (if (t * 60.0).floor() % 2.0 != 0.0 { 1.0 } else { -1.0 }) * 0.6 } else { 0.0 };
             let white = (FLASH..P0).contains(&t);
+            let glow = self.glow;
+            // the white body (the flash) and the hot front of the peel throw light
+            p.glowing(1.0, |p| {
             for b in &body.list {
                 if b.gone {
                     continue;
                 }
+                let mut lit = 0.0;
                 let col = if white {
+                    lit = glow[0];
                     if b.edge { c[6] } else { WHITE }
                 } else if t < FLASH {
                     if b.edge { mix(b.c, c[6], 0.7) } else { mix(b.c, c[5], 0.25) }
                 } else {
                     let d = b.key - f;
+                    if d < 0.1 {
+                        lit = glow[1];
+                    }
                     let above = !body.on(b.mx, b.my - 1.0) || body.list[body.cell(b.mx, b.my - 1.0).unwrap()].gone;
                     if above && d < 0.06 {
                         WHITE
@@ -414,24 +423,18 @@ impl Sim for Disintegrate {
                         mix(b.c, c[4], 0.16)
                     }
                 };
-                p.px(b.x + shake, b.y, col);
+                p.glowing(lit, |p| p.px(b.x + shake, b.y, col));
             }
             if white {
-                p.glow(0.0, CORE_Y, WHITE_GLOW.0, c[5], WHITE_GLOW.1);
-                sparkle(p, 0.0, CORE_Y + WHITE_SPARKLE.0, WHITE_SPARKLE.1, c[6], c[4], WHITE_SPARKLE.2);
+                p.glowing(glow[0], |p| sparkle(p, 0.0, CORE_Y + WHITE_SPARKLE.0, WHITE_SPARKLE.1, c[6], c[4], 0.0));
             }
-        }
-        if t >= P0 && f < 1.05 {
-            let fy = body.y + clamp01(f) * body.h;
-            let k = 1.0 - smooth(0.85, 1.05, f);
-            p.glow_line(-PEEL_LINE.0, fy, PEEL_LINE.0, fy, PEEL_LINE.1, c[5], PEEL_LINE.2 * k);
-            p.glow(0.0, fy, PEEL_GLOW.0, c[4], PEEL_GLOW.1 * k);
+            });
         }
         let k = (t - FLASH) / 0.5;
         if k > 0.0 && k < 1.0 {
-            band(p, 0.0, 0.0, RING[0] + RING[1] * ease::out_cubic(k), RING[2], js::max(1.0, 3.5 * (1.0 - k)), 1.15 - k, c, |g| js::sin(g) >= 0.0, k < 0.12);
+            p.glowing(self.glow[0], |p| band(p, 0.0, 0.0, RING[0] + RING[1] * ease::out_cubic(k), RING[2], js::max(1.0, 3.5 * (1.0 - k)), 1.15 - k, c, |g| js::sin(g) >= 0.0, k < 0.12));
         }
-        for m in &self.motes {
+        p.glowing(self.glow[2], |p| for m in &self.motes {
             let cool = &self.cool[m.cool];
             let age = m.max - m.life;
             let k2 = m.life / m.max;
@@ -453,7 +456,6 @@ impl Sim for Disintegrate {
             };
             if m.kind == 2 {
                 p.dot(m.x, m.y, col, a);
-                p.glow(m.x, m.y, ASH_GLOW.0, c[5], ASH_GLOW.1 * k2);
                 continue;
             }
             let sp = js::hypot(m.vx, m.vy);
@@ -467,11 +469,7 @@ impl Sim for Disintegrate {
                 p.dot(m.x - ux * TRAIL, m.y - uy * TRAIL, scale(col, 0.4), a * 0.6);
             }
             p.dot(m.x, m.y, col, a);
-            if k2 > 0.15 {
-                p.glow(m.x, m.y, MOTE_GLOW.0, col, (if m.kind == 1 { MOTE_GLOW.1 } else { 0.11 }) * k2);
-            }
-        }
+        });
         self.ps.draw(p, None);
-        self.lights.draw(p);
     }
 }

@@ -1,5 +1,5 @@
 use super::lib_::{cull, Pen, Roll, SPARK_R};
-use pixelfx::core::bounds::{self, box_reach, glow_reach, reach, sweep, Fly};
+use pixelfx::core::bounds::{self, box_reach, reach, sweep, Fly};
 use pixelfx::core::fx::js_string;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -17,14 +17,16 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "dark",
-        options: r##"{ "palette": ["#1a0e14", "#6e1a12", "#c8361a", "#f47a24", "#ffc23c", "#fff07a", "#ffffff"], "text": "POW!", "star": 1, "points": 14, "shake": 2.2, "lines": 16, "sparks": 22, "stars": 14, "seed": 5 }"##,
+        options: r##"{ "palette": ["#1a0e14", "#6e1a12", "#c8361a", "#f47a24", "#ffc23c", "#fff07a", "#ffffff"], "text": "POW!", "star": 1, "points": 14, "shake": 2.2, "lines": 16, "sparks": 22, "stars": 14, "burst_glow": 1, "sparks_glow": 1, "seed": 5 }"##,
         controls: &[
             Control { key: "star", label: "Star size", group: "Burst", help: "Size of the jagged burst star.", kind: ControlKind::Num { min: 0.5, max: 1.25, step: 0.05 } },
             Control { key: "points", label: "Star points", group: "Burst", help: "Spikes around the star, long and short in turn.", kind: ControlKind::Count { min: 5, max: 24 } },
             Control { key: "shake", label: "Shake", group: "Burst", help: "How hard the hit shakes the star and letters.", kind: ControlKind::Num { min: 0.0, max: 4.0, step: 0.1 } },
+            Control::glow("burst_glow", "Burst"),
             Control { key: "lines", label: "Action lines", group: "Lines", help: "Speed lines flying out of the star.", kind: ControlKind::Count { min: 0, max: 32 } },
             Control { key: "sparks", label: "Impact sparks", group: "Sparks", help: "Sparks thrown out by the slam.", kind: ControlKind::Count { min: 1, max: 60 } },
             Control { key: "stars", label: "Scatter stars", group: "Sparks", help: "Little stars it snaps away into.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "palette", label: "Colours", group: "Colour", help: "Ink, red, orange, yellow and white, dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -48,7 +50,6 @@ const OVERSHOOT: f64 = 0.18;
 const STAR_R: f64 = 50.0;
 const STAR_PAD: f64 = 4.0;
 const SQUASH: f64 = 0.82;
-const STAR_GLOW: [f64; 2] = [1.3, 0.3];
 const LINE_R: [f64; 2] = [0.92, 1.08];
 const LINE_L: [f64; 2] = [10.0, 17.0];
 const LINE_AT: [f64; 2] = [46.0, 22.0];
@@ -84,7 +85,8 @@ fn extent(o: &Opts) -> Extent {
     let outer = STAR_R * o.num("star") * js::max(SLAM[0] + SLAM[1], 1.0 + OVERSHOOT);
     let pad = outer + STAR_PAD;
     let jolt = |e: Extent| sweep(e, [-shake, shake], [-shake, shake]);
-    let mut e = jolt(box_reach(-pad, -pad, pad, pad)).union(jolt(glow_reach(0.0, 0.0, outer * STAR_GLOW[0], STAR_GLOW[1])));
+    let star = box_reach(-pad, -pad, pad, pad);
+    let mut e = jolt(star);
     // action lines out of the star, flattened like it, and the ring of impact
     if o.num("lines") > 0.0 {
         let out = (LINE_AT[0] + LINE_AT[1]) * LINE_R[1] + LINE_L[1] * LINE_SHRINK + 1.0;
@@ -93,13 +95,16 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(reach(0.0, 0.0, RING[0] + RING[1] + RING[2]));
     // sparks from the slam and the stars it snaps into
     let sparks = Fly::at(0.0, 0.0, SPARK_LIFE[1]).x(-SPARK_AT[0], SPARK_AT[0]).y(-SPARK_AT[1], SPARK_AT[1]).polar([0.0, TAU], SPARK_SP);
-    e = e.union(pen.clip(bounds::spark(&sparks, 0.0), SPARK_R));
+    let sparks = pen.clip(bounds::spark(&sparks, 0.0), SPARK_R);
+    e = e.union(sparks);
     if o.num("stars") > 0.0 {
         let stars = Fly::at(0.0, 0.0, STAR_LIFE[1]).x(-STAR_AT[0], STAR_AT[0]).y(-STAR_AT[1], STAR_AT[1]).polar([0.0, TAU], STAR_SP);
         let over = 4.0 + 2.0 * js::round(STAR_SIZE[1]) + 0.5;
-        e = e.union(pen.clip(bounds::twinkle(&stars, STAR_SIZE[1]), over));
+        let stars = pen.clip(bounds::twinkle(&stars, STAR_SIZE[1]), over);
+        e = e.union(stars);
     }
-    e = e.union(jolt(reach(SPARKLE[0], SPARKLE[1], SPARKLE[2] + 1.0)));
+    let sparkle = reach(SPARKLE[0], SPARKLE[1], SPARKLE[2] + 1.0);
+    e = e.union(jolt(sparkle));
     // the word: letters dropping in (a step down each, overshooting as they land) and shaking, with an ink edge
     // 2 px to the left and an extrusion 5 px to the right and down
     let word = word(o);
@@ -131,6 +136,7 @@ struct Pow {
     c: Vec<u32>,
     r: Rng,
     ps: Particles,
+    burst_glow: f64,
     spikes: Vec<Spike>,
     lines: Vec<Line>,
     t: f64,
@@ -141,7 +147,9 @@ struct Pow {
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 7);
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[6], c[5], c[4], c[3]]), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[6], c[5], c[4], c[3]]), ..Default::default() });
+    ps.glow[P::SPARK as usize] = o.num("sparks_glow");
+    ps.glow[P::STAR as usize] = o.num("sparks_glow");
     // the star's spikes: long and short in turn, each its own length, boiling a little every few frames
     let spikes = (0..o.num("points") as usize * 2)
         .map(|i| {
@@ -160,7 +168,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Line { a, r: rr, l, t0 }
         })
         .collect();
-    Box::new(Pow { c, r, ps, spikes, lines, t: 0.0, popped: false, burst: false })
+    Box::new(Pow { c, r, ps, burst_glow: o.num("burst_glow"), spikes, lines, t: 0.0, popped: false, burst: false })
 }
 
 impl Sim for Pow {
@@ -215,6 +223,7 @@ impl Sim for Pow {
             let m = self.spikes.len();
             let rad: Vec<f64> = self.spikes.iter().enumerate().map(|(i, q)| q.r * (1.0 + (rand!(i, boil, 7) - 0.5) * 0.08)).collect();
             let mf = m as f64;
+            p.glowing(self.burst_glow * js::min(1.0, s), |p| {
             p.shade(sx - outer - STAR_PAD, sy - outer - STAR_PAD, sx + outer + STAR_PAD, sy + outer + STAR_PAD, |x, y, _| {
                 let dx = x - sx;
                 let dy = (y - sy) / SQUASH;
@@ -239,7 +248,7 @@ impl Sim for Pow {
                 }
                 if e > outer * 0.44 { c[3] } else { c[4] }
             });
-            p.glow(sx, sy, outer * STAR_GLOW[0], c[5], STAR_GLOW[1] * js::min(1.0, s));
+            });
         }
         // action lines flying out, and a ring of impact
         for q in &self.lines {
@@ -287,7 +296,7 @@ impl Sim for Pow {
         }
         self.ps.draw(p, None);
         if t > IN && t < IN + 0.12 {
-            sparkle(p, sx + SPARKLE[0], sy + SPARKLE[1], SPARKLE[2] * (1.0 - (t - IN) / 0.12), c[6], c[5], 0.6);
+            p.glowing(self.burst_glow, |p| sparkle(p, sx + SPARKLE[0], sy + SPARKLE[1], SPARKLE[2] * (1.0 - (t - IN) / 0.12), c[6], c[5], 0.0));
         }
     }
 }

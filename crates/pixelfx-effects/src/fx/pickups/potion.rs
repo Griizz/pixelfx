@@ -1,7 +1,7 @@
 // The bubbles (lit and shaded rims, a highlight, a dotted pop) follow Sprite Fusion's open-source bubbles
 // (https://www.spritefusion.com/pixel-art-vfx/bubbles), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, glint, glint_reach, pool, Offscreen};
-use pixelfx::core::bounds::{box_reach, glow_radius, reach, sweep};
+use pixelfx::core::bounds::{box_reach, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -24,7 +24,8 @@ pub static EFFECT: Effect = Effect {
             "slosh": 1,
             "bubbles": 10,
             "wisps": 7,
-            "glow": 0.22,
+            "brew_glow": 1,
+            "wisps_glow": 1,
             "seed": 5
         }"##,
         controls: &[
@@ -32,8 +33,9 @@ pub static EFFECT: Effect = Effect {
             Control { key: "rock", label: "Rock", group: "Flask", help: "How far the flask rocks back and forth.", kind: ControlKind::Num { min: 0.0, max: 0.3, step: 0.01 } },
             Control { key: "slosh", label: "Slosh", group: "Brew", help: "How much the brew sloshes.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
             Control { key: "bubbles", label: "Bubbles", group: "Brew", help: "Bubbles rising through the brew.", kind: ControlKind::Count { min: 0, max: 20 } },
-            Control { key: "glow", label: "Brew glow", group: "Brew", help: "Strength of the light glowing through the glass.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.02 } },
+            Control::glow("brew_glow", "Brew"),
             Control { key: "wisps", label: "Cork wisps", group: "Wisps", help: "Wisps curling up off the cork.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control::glow("wisps_glow", "Wisps"),
             Control { key: "palette", label: "Brew colours", group: "Colour", help: "Brew ramp, dark to light.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -48,16 +50,10 @@ const NECK: f64 = 2.0;
 const LIP: f64 = -12.0;
 const CORK_TOP: f64 = -16.0;
 const CORK: &[&str] = &["#2a160c", "#4e2c16", "#7a4a26", "#a8703a", "#d09a5a"];
-// what reaches: how far the flask bobs, the brew's glow (radius, down from the flask's centre) and the glow of its
-// heart (radius, strength and swing, down), the glint's arm and strength, the floor's shadow half-width and light
-// pool (half-width, half-height, centre, strength), and the cork's wisps: life, speed, sway (base, growth), start
-// out, start up, glow and its strength
+// what reaches: how far the flask bobs, the glint's arm, the floor's shadow half-width and light pool (half-width, half-
+// height, centre, strength), the cork's wisps: life, speed, sway (base, growth), start out, start up
 const BOB: f64 = 1.4;
-const BREW_GLOW: [f64; 2] = [26.0, 1.5];
-const HEART_GLOW: [f64; 2] = [10.0, 2.0];
-const HEART_K: [f64; 2] = [0.38, 0.08];
 const GLINT_ARM: f64 = 2.6;
-const GLINT_K: f64 = 0.4;
 const SHADOW_RX: f64 = 7.5;
 const POOL: [f64; 4] = [18.0, 3.0, 0.5, 0.3];
 const WISP_LIFE: [f64; 2] = [1.2, 1.8];
@@ -65,7 +61,6 @@ const WISP_SPEED: [f64; 2] = [11.0, 16.0];
 const WISP_SWAY: [f64; 2] = [0.8, 3.2];
 const WISP_X0: f64 = 1.0;
 const WISP_UP: f64 = 1.0;
-const WISP_GLOW: [f64; 2] = [4.0, 0.3];
 
 // the flask hovers and rocks; the brew's surface stays level in the world and lags behind the rock
 fn pose(ph: f64, o: &Opts) -> (f64, f64) {
@@ -76,23 +71,26 @@ fn surface(x: f64, ph: f64, slosh: f64) -> f64 {
 }
 
 // the flask bobs by `BOB` about `hover` and rocks by up to `rock`: its cork top (`CORK_TOP` up, `NECK + 0.2` across)
-// swings out, round it goes the outline and cell slop (2); its glows, the glint, the wisps (swaying out to
+// swings out, round it goes the outline and cell slop (2); the glint, the wisps (swaying out to
 // `WISP_X0 + WISP_SWAY` and rising `WISP_SPEED` for their life) and, on the floor, the shadow and light pool
 fn extent(o: &Opts) -> Extent {
     let (hover, rock) = (o.num("hover"), o.num("rock"));
     let cork = NECK + 0.2;
     let side = js::max(RB, -CORK_TOP * js::sin(rock) + cork) + 2.0;
-    let mut e = Extent::new(side, js::hypot(-CORK_TOP, cork) + 2.0, side, RB + 2.0)
-        .union(reach(0.0, BREW_GLOW[1], glow_radius(BREW_GLOW[0], o.num("glow"))))
-        .union(reach(0.0, HEART_GLOW[1], glow_radius(HEART_GLOW[0], HEART_K[0] + HEART_K[1])))
-        .union(sweep(glint_reach(GLINT_ARM, GLINT_K), [-4.0, -4.0], [-4.0, -4.0]));
+    let ys = [-(hover + BOB), -(hover - BOB)];
+    let flask = sweep(Extent::new(side, js::hypot(-CORK_TOP, cork) + 2.0, side, RB + 2.0).union(sweep(glint_reach(GLINT_ARM), [-4.0, -4.0], [-4.0, -4.0])), [0.0, 0.0], ys);
+    let mut wisps = Extent::ZERO;
     if o.num("wisps") > 0.0 {
         let x = WISP_X0 + WISP_SWAY[0] + WISP_SWAY[1] * WISP_LIFE[1];
         let up = -CORK_TOP + WISP_UP + WISP_SPEED[1] * WISP_LIFE[1];
-        e = e.union(sweep(reach(0.0, 0.0, glow_radius(WISP_GLOW[0], WISP_GLOW[1])), [-x, x], [-up, -(-CORK_TOP + WISP_UP)]));
+        wisps = sweep(sweep(Extent::ZERO.grow(2.0), [-x, x], [-up, -(-CORK_TOP + WISP_UP)]), [0.0, 0.0], ys);
     }
-    let e = sweep(e, [0.0, 0.0], [-(hover + BOB), -(hover - BOB)]);
-    e.union(blob_shadow_reach([0.0, 0.0], SHADOW_RX, 0.0)).union(box_reach(-POOL[0], POOL[2] - POOL[1], POOL[0], POOL[2] + POOL[1]))
+    flask
+        .union(wisps)
+        .union(blob_shadow_reach([0.0, 0.0], SHADOW_RX, 0.0))
+        .union(box_reach(-POOL[0], POOL[2] - POOL[1], POOL[0], POOL[2] + POOL[1]))
+        .union(flask)
+        .union(wisps)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -211,7 +209,6 @@ fn flask(p: &mut Painter, c: &[u32], t: f64, ph: f64, cy: f64, tilt: f64, o: &Op
                     p.px(x, y + 1.0, c[4]);
                 }
             }
-            p.glow(x + 0.5, y, 3.0, c[6], 0.15);
         } else {
             // the pop: a little arc of light and two flecks thrown up
             let k = clamp01((top + 0.8 - y) / 3.0);
@@ -234,11 +231,11 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let ph = t / D;
     let (y, _) = pose(ph, o);
     blob_shadow(p, 0.0, SHADOW_RX, 0.8 - (-y - o.num("hover") + BOB) * 0.06, 0.0);
-    // light thrown on the floor through the brew
-    pool(p, 0.0, POOL[2], POOL[0], POOL[1], c[5], POOL[3]);
+    // light thrown on the floor through the brew: no drawn source, so the brew's glow scales it
+    pool(p, 0.0, POOL[2], POOL[0], POOL[1], c[5], POOL[3] * o.num("brew_glow"));
     // wisps curling up off the cork: thin trails of light that sway wider as they rise and fade
     p.on(Layer::Base);
-    cycle(t, D, o.num("wisps") as usize, o.num("seed") + 1.0, |g: &Rng| g.range(WISP_LIFE[0], WISP_LIFE[1]), |age, life, r, _| {
+    p.glowing(o.num("wisps_glow"), |p| cycle(t, D, o.num("wisps") as usize, o.num("seed") + 1.0, |g: &Rng| g.range(WISP_LIFE[0], WISP_LIFE[1]), |age, life, r, _| {
         let side = r.sign();
         let f = r.range(3.0, 4.5);
         let ph0 = r.range(0.0, TAU);
@@ -254,11 +251,8 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
             let [x, yy] = at(a);
             let k = (1.0 - a / life) * js::min(1.0, a / 0.15) * (1.0 - fi / 9.0);
             p.dot(x, yy, if i == 0 { WHITE } else if i < 3 { c[6] } else { c[5] }, k * 1.4);
-            if i == 0 {
-                p.glow(x, yy, WISP_GLOW[0], c[5], WISP_GLOW[1] * k);
-            }
         }
-    });
+    }));
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -266,12 +260,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let ph = t / D;
     let (y, tilt) = pose(ph, o);
     // the brew glows through the glass
-    p.glow(0.0, y + BREW_GLOW[1], BREW_GLOW[0], c[4], o.num("glow"));
-    flask(p, &c, t, ph, y, tilt, o);
-    p.glow(0.0, y + HEART_GLOW[1], HEART_GLOW[0], c[5], HEART_K[0] + HEART_K[1] * js::sin(ph * TAU * 2.0));
-    // a glint on the glass now and then
-    let g = ((ph + 0.2) % 0.5) / 0.5;
-    if g < 0.16 {
-        glint(p, -4.0, y - 4.0, GLINT_ARM * js::sin((g / 0.16) * PI), WHITE, GLINT_K, scale(WHITE, 0.8));
-    }
+    p.glowing(o.num("brew_glow"), |p| {
+        flask(p, &c, t, ph, y, tilt, o);
+        // a glint on the glass now and then
+        let g = ((ph + 0.2) % 0.5) / 0.5;
+        if g < 0.16 {
+            glint(p, -4.0, y - 4.0, GLINT_ARM * js::sin((g / 0.16) * PI), WHITE, scale(WHITE, 0.8));
+        }
+    });
 }

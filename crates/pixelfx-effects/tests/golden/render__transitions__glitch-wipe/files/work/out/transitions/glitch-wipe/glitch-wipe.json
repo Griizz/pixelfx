@@ -5,130 +5,130 @@
    "frame": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 1",
    "frame": {
-    "x": 320,
+    "x": 373,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 2",
    "frame": {
-    "x": 640,
+    "x": 746,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 3",
    "frame": {
-    "x": 960,
+    "x": 1119,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 4",
    "frame": {
-    "x": 1280,
+    "x": 1492,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 5",
    "frame": {
-    "x": 1600,
+    "x": 1865,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
@@ -136,131 +136,131 @@
    "filename": "glitch-wipe 6",
    "frame": {
     "x": 0,
-    "y": 180,
-    "w": 320,
-    "h": 180
+    "y": 231,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 7",
    "frame": {
-    "x": 320,
-    "y": 180,
-    "w": 320,
-    "h": 180
+    "x": 373,
+    "y": 231,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 8",
    "frame": {
-    "x": 640,
-    "y": 180,
-    "w": 320,
-    "h": 180
+    "x": 746,
+    "y": 231,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 9",
    "frame": {
-    "x": 960,
-    "y": 180,
-    "w": 320,
-    "h": 180
+    "x": 1119,
+    "y": 231,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 10",
    "frame": {
-    "x": 1280,
-    "y": 180,
-    "w": 320,
-    "h": 180
+    "x": 1492,
+    "y": 231,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 11",
    "frame": {
-    "x": 1600,
-    "y": 180,
-    "w": 320,
-    "h": 180
+    "x": 1865,
+    "y": 231,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
@@ -268,131 +268,131 @@
    "filename": "glitch-wipe 12",
    "frame": {
     "x": 0,
-    "y": 360,
-    "w": 320,
-    "h": 180
+    "y": 462,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 13",
    "frame": {
-    "x": 320,
-    "y": 360,
-    "w": 320,
-    "h": 180
+    "x": 373,
+    "y": 462,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 14",
    "frame": {
-    "x": 640,
-    "y": 360,
-    "w": 320,
-    "h": 180
+    "x": 746,
+    "y": 462,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 15",
    "frame": {
-    "x": 960,
-    "y": 360,
-    "w": 320,
-    "h": 180
+    "x": 1119,
+    "y": 462,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 16",
    "frame": {
-    "x": 1280,
-    "y": 360,
-    "w": 320,
-    "h": 180
+    "x": 1492,
+    "y": 462,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 17",
    "frame": {
-    "x": 1600,
-    "y": 360,
-    "w": 320,
-    "h": 180
+    "x": 1865,
+    "y": 462,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
@@ -400,131 +400,131 @@
    "filename": "glitch-wipe 18",
    "frame": {
     "x": 0,
-    "y": 540,
-    "w": 320,
-    "h": 180
+    "y": 693,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 19",
    "frame": {
-    "x": 320,
-    "y": 540,
-    "w": 320,
-    "h": 180
+    "x": 373,
+    "y": 693,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 20",
    "frame": {
-    "x": 640,
-    "y": 540,
-    "w": 320,
-    "h": 180
+    "x": 746,
+    "y": 693,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 21",
    "frame": {
-    "x": 960,
-    "y": 540,
-    "w": 320,
-    "h": 180
+    "x": 1119,
+    "y": 693,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 22",
    "frame": {
-    "x": 1280,
-    "y": 540,
-    "w": 320,
-    "h": 180
+    "x": 1492,
+    "y": 693,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 23",
    "frame": {
-    "x": 1600,
-    "y": 540,
-    "w": 320,
-    "h": 180
+    "x": 1865,
+    "y": 693,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
@@ -532,131 +532,131 @@
    "filename": "glitch-wipe 24",
    "frame": {
     "x": 0,
-    "y": 720,
-    "w": 320,
-    "h": 180
+    "y": 924,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 25",
    "frame": {
-    "x": 320,
-    "y": 720,
-    "w": 320,
-    "h": 180
+    "x": 373,
+    "y": 924,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 26",
    "frame": {
-    "x": 640,
-    "y": 720,
-    "w": 320,
-    "h": 180
+    "x": 746,
+    "y": 924,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 27",
    "frame": {
-    "x": 960,
-    "y": 720,
-    "w": 320,
-    "h": 180
+    "x": 1119,
+    "y": 924,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 28",
    "frame": {
-    "x": 1280,
-    "y": 720,
-    "w": 320,
-    "h": 180
+    "x": 1492,
+    "y": 924,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 29",
    "frame": {
-    "x": 1600,
-    "y": 720,
-    "w": 320,
-    "h": 180
+    "x": 1865,
+    "y": 924,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
@@ -664,131 +664,131 @@
    "filename": "glitch-wipe 30",
    "frame": {
     "x": 0,
-    "y": 900,
-    "w": 320,
-    "h": 180
+    "y": 1155,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 31",
    "frame": {
-    "x": 320,
-    "y": 900,
-    "w": 320,
-    "h": 180
+    "x": 373,
+    "y": 1155,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 32",
    "frame": {
-    "x": 640,
-    "y": 900,
-    "w": 320,
-    "h": 180
+    "x": 746,
+    "y": 1155,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 33",
    "frame": {
-    "x": 960,
-    "y": 900,
-    "w": 320,
-    "h": 180
+    "x": 1119,
+    "y": 1155,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 34",
    "frame": {
-    "x": 1280,
-    "y": 900,
-    "w": 320,
-    "h": 180
+    "x": 1492,
+    "y": 1155,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 35",
    "frame": {
-    "x": 1600,
-    "y": 900,
-    "w": 320,
-    "h": 180
+    "x": 1865,
+    "y": 1155,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
@@ -796,131 +796,131 @@
    "filename": "glitch-wipe 36",
    "frame": {
     "x": 0,
-    "y": 1080,
-    "w": 320,
-    "h": 180
+    "y": 1386,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 37",
    "frame": {
-    "x": 320,
-    "y": 1080,
-    "w": 320,
-    "h": 180
+    "x": 373,
+    "y": 1386,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 38",
    "frame": {
-    "x": 640,
-    "y": 1080,
-    "w": 320,
-    "h": 180
+    "x": 746,
+    "y": 1386,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 39",
    "frame": {
-    "x": 960,
-    "y": 1080,
-    "w": 320,
-    "h": 180
+    "x": 1119,
+    "y": 1386,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 40",
    "frame": {
-    "x": 1280,
-    "y": 1080,
-    "w": 320,
-    "h": 180
+    "x": 1492,
+    "y": 1386,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 41",
    "frame": {
-    "x": 1600,
-    "y": 1080,
-    "w": 320,
-    "h": 180
+    "x": 1865,
+    "y": 1386,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
@@ -928,131 +928,131 @@
    "filename": "glitch-wipe 42",
    "frame": {
     "x": 0,
-    "y": 1260,
-    "w": 320,
-    "h": 180
+    "y": 1617,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 43",
    "frame": {
-    "x": 320,
-    "y": 1260,
-    "w": 320,
-    "h": 180
+    "x": 373,
+    "y": 1617,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 44",
    "frame": {
-    "x": 640,
-    "y": 1260,
-    "w": 320,
-    "h": 180
+    "x": 746,
+    "y": 1617,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 45",
    "frame": {
-    "x": 960,
-    "y": 1260,
-    "w": 320,
-    "h": 180
+    "x": 1119,
+    "y": 1617,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 46",
    "frame": {
-    "x": 1280,
-    "y": 1260,
-    "w": 320,
-    "h": 180
+    "x": 1492,
+    "y": 1617,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 47",
    "frame": {
-    "x": 1600,
-    "y": 1260,
-    "w": 320,
-    "h": 180
+    "x": 1865,
+    "y": 1617,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
@@ -1060,131 +1060,131 @@
    "filename": "glitch-wipe 48",
    "frame": {
     "x": 0,
-    "y": 1440,
-    "w": 320,
-    "h": 180
+    "y": 1848,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 49",
    "frame": {
-    "x": 320,
-    "y": 1440,
-    "w": 320,
-    "h": 180
+    "x": 373,
+    "y": 1848,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 50",
    "frame": {
-    "x": 640,
-    "y": 1440,
-    "w": 320,
-    "h": 180
+    "x": 746,
+    "y": 1848,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 51",
    "frame": {
-    "x": 960,
-    "y": 1440,
-    "w": 320,
-    "h": 180
+    "x": 1119,
+    "y": 1848,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 52",
    "frame": {
-    "x": 1280,
-    "y": 1440,
-    "w": 320,
-    "h": 180
+    "x": 1492,
+    "y": 1848,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
   {
    "filename": "glitch-wipe 53",
    "frame": {
-    "x": 1600,
-    "y": 1440,
-    "w": 320,
-    "h": 180
+    "x": 1865,
+    "y": 1848,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   },
@@ -1192,21 +1192,21 @@
    "filename": "glitch-wipe 54",
    "frame": {
     "x": 0,
-    "y": 1620,
-    "w": 320,
-    "h": 180
+    "y": 2079,
+    "w": 373,
+    "h": 231
    },
    "rotated": false,
    "trimmed": false,
    "spriteSourceSize": {
     "x": 0,
     "y": 0,
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "sourceSize": {
-    "w": 320,
-    "h": 180
+    "w": 373,
+    "h": 231
    },
    "duration": 33
   }
@@ -1217,8 +1217,8 @@
   "image": "glitch-wipe.png",
   "format": "RGBA8888",
   "size": {
-   "w": 1920,
-   "h": 1800
+   "w": 2238,
+   "h": 2310
   },
   "scale": "1",
   "frameTags": [
@@ -1236,12 +1236,12 @@
    "loop": false,
    "frames": 55,
    "frameSize": [
-    320,
-    180
+    373,
+    231
    ],
    "pivot": [
-    0,
-    0
+    27,
+    25
    ],
    "columns": 6
   }

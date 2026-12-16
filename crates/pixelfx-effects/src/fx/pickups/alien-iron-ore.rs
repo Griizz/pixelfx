@@ -1,5 +1,6 @@
 use super::lib_::pool;
 use pixelfx::core::bounds::{glow_radius, rect};
+use pixelfx::core::extent::PAD;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -8,7 +9,7 @@ pub static EFFECT: Effect = Effect {
         name: "Alien iron ore",
         desc: "A top-down lump of dark iron ore cut with branching alien veins that breathe: glow swells, holds and ebbs, a pulse runs along them, a halo swells on the ground.",
         tags: &["pickups", "pickup", "ore", "alien", "iron", "rock", "veins", "glow", "topdown", "loop"],
-        canvas: reach!(extent, fit: [0.46, 0.44]),
+        canvas: reach!(extent, fit: FIT),
         duration: D,
         loop_: true,
         fps: 30.0,
@@ -19,15 +20,15 @@ pub static EFFECT: Effect = Effect {
             "size": 1,
             "veins": 3,
             "breath": 0.8,
-            "glow": 1,
+            "vein_glow": 1,
             "seed": 1
         }"##,
         controls: &[
             Control { key: "size", label: "Rock size", group: "Rock", help: "How big the lump of ore is.", kind: ControlKind::Num { min: 0.6, max: 1.4, step: 0.1 } },
             Control { key: "veins", label: "Veins", group: "Vein", help: "How many veins cross the rock.", kind: ControlKind::Count { min: 1, max: 6 } },
             Control { key: "breath", label: "Breath depth", group: "Vein", help: "How far the veins dim between breaths.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.1 } },
-            Control { key: "glow", label: "Glow strength", group: "Light", help: "Strength of the light along the veins and of the halo on the ground.", kind: ControlKind::Num { min: 0.1, max: 2.0, step: 0.1 } },
             Control { key: "palette", label: "Vein palette", group: "Vein", help: "Vein and glow colours, dark to bright.", kind: ControlKind::Palette },
+            Control::glow("vein_glow", "Vein"),
             Control { key: "rock", label: "Rock palette", group: "Rock", help: "Rock colours, dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -38,6 +39,8 @@ pub static EFFECT: Effect = Effect {
 };
 
 const D: f64 = 2.4;
+// the canvas is cut to this much of the reach
+const FIT: [f64; 2] = [0.46, 0.44];
 // the rock's half-width and half-height (before the vertices' wobble of up to HI), and how far the cells reach
 const RX: f64 = 15.0;
 const RY: f64 = 11.5;
@@ -48,9 +51,6 @@ const SITES: usize = 6;
 // the cell grid the rock is built on: half-width and half-height, for the biggest rock
 const GW: i32 = 28;
 const GH: i32 = 24;
-// the glow along the veins: radius and strength per breath; the halo on the ground: its reach past the rock (x, y)
-// and strength; the shadow's offset
-const VEIN_GLOW: [f64; 2] = [5.0, 0.11];
 const HALO: [f64; 3] = [12.0, 9.0, 0.2];
 const HALO_BIG: [f64; 2] = [10.0, 0.06];
 const SHADOW: [f64; 2] = [2.0, 3.0];
@@ -59,13 +59,15 @@ const MOTES: usize = 4;
 // the rock and its halo at the biggest size, and the glows at their strongest
 fn extent(o: &Opts) -> Extent {
     let s = o.num("size");
-    let g = o.num("glow");
+    let g = o.num("vein_glow");
     let hx = RX * HI * s + HALO[0] + 2.0;
     let hy = RY * HI * s + HALO[1] + 2.0;
-    let veins = RX * HI * s + glow_radius(VEIN_GLOW[0], VEIN_GLOW[1] * g * 1.6) + 1.0;
     let big = glow_radius(HALO_BIG[0] + RX * s, HALO[2] * g);
-    let x = js::max(js::max(hx, veins), big);
-    let y = js::max(js::max(hy, RY * HI * s + glow_radius(VEIN_GLOW[0], VEIN_GLOW[1] * g * 1.6) + 1.0), big);
+    // the pool's light, as far as it still lights a pixel at its brightest: the canvas is a fit of the reach plus PAD,
+    // so that is what the reach must be for the canvas to hold it
+    let pool = |r: f64, lift: f64, fit: f64| (glow_radius(r, HALO[2] * 1.5 * g) + lift - PAD) / fit;
+    let x = js::max(js::max(hx, big), pool(RX * HI * s + HALO[0], 0.0, FIT[0]));
+    let y = js::max(js::max(hy, big), pool(RY * HI * s + HALO[1], 1.0, FIT[1]));
     rect([-x, x], [-y, y]).grow(SHADOW[0] + SHADOW[1])
 }
 
@@ -376,7 +378,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let ph = t / D;
     let c = fit(&o.ramp("palette"), 8);
     let rc = fit(&o.ramp("rock"), 6);
-    let (s, g, depth) = (o.num("size"), o.num("glow"), o.num("breath"));
+    let (s, g, depth) = (o.num("size"), o.num("vein_glow"), o.num("breath"));
     let b = breath(ph);
     // how lit the veins are now: dim down to 1 - depth of full
     let lit = 1.0 - depth * (1.0 - b);
@@ -384,46 +386,46 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     for j in -GH..GH {
         for i in -GW..GW {
             let k = Rock::at(i, j).unwrap();
-            if !rock.mask[k] {
+            if !rock.mask[k] || rock.vein[k].is_some() {
                 continue;
             }
-            let col = match rock.vein[k] {
-                Some(v) => {
+            p.px(i as f64 + 0.5, j as f64 + 0.5, rc[rock.tone[k] as usize]);
+        }
+    }
+    // the veins light the scene, less as they dim between breaths
+    p.glowing(g * (0.35 + 0.65 * lit), |p| {
+        for j in -GH..GH {
+            for i in -GW..GW {
+                let k = Rock::at(i, j).unwrap();
+                if !rock.mask[k] {
+                    continue;
+                }
+                if let Some(v) = rock.vein[k] {
                     // a pulse of brightness running along the vein, once a loop
                     let pos = ((ph + v.off) % 1.0) * 1.5 - 0.25;
                     let pulse = clamp01(1.0 - (v.u - pos).abs() / 0.16);
-                    c[(1.0 + (lit * v.w * 4.999).floor() + (pulse * 2.99).floor()).min(7.0) as usize]
+                    p.px(i as f64 + 0.5, j as f64 + 0.5, c[(1.0 + (lit * v.w * 4.999).floor() + (pulse * 2.99).floor()).min(7.0) as usize]);
                 }
-                None => rc[rock.tone[k] as usize],
-            };
-            p.px(i as f64 + 0.5, j as f64 + 0.5, col);
+            }
         }
-    }
-    // light along the veins, every third cell
-    let k = VEIN_GLOW[1] * g * (0.35 + 0.65 * lit);
-    for (n, &(i, j)) in rock.cells.iter().enumerate() {
-        if n % 3 == 0 {
-            p.glow(i as f64 + 0.5, j as f64 + 0.5, VEIN_GLOW[0], c[4], k);
-        }
-    }
-    // the halo on the ground, swelling with the breath
+    });
+    // the halo on the ground has no drawn source: the veins' glow scales it, swelling with the breath
     let hb = 0.2 + 0.8 * lit;
     p.glow(0.0, 0.0, HALO_BIG[0] + RX * s, c[3], HALO[2] * 0.9 * g * hb);
     pool(p, 0.0, 1.0, RX * HI * s + HALO[0] * hb, RY * HI * s + HALO[1] * hb, c[2], HALO[2] * 1.5 * g * hb);
     // a few motes lifting off the veins as they breathe in
     if !rock.cells.is_empty() {
         let r = Rng::new(o.num("seed") + 17.0);
-        for m in 0..MOTES {
+        p.glowing(1.0, |p| for m in 0..MOTES {
             let (i, j) = rock.cells[(r.range(0.0, rock.cells.len() as f64)).floor() as usize % rock.cells.len()];
             let at = ((ph + m as f64 / MOTES as f64 + r.range(0.0, 0.2)) % 1.0) / 0.22;
             if at < 1.0 && b > 0.35 {
                 let tw = js::sin(at * PI_);
                 let (x, y) = (i as f64 + 0.5, j as f64 + 0.5 - at * 3.0);
                 if tw > 0.3 {
-                    p.px(x, y, c[if tw > 0.8 { 7 } else { 5 }]);
-                    p.glow(x, y, 3.0, c[5], 0.3 * g * tw);
+                    p.glowing(g * tw, |p| p.px(x, y, c[if tw > 0.8 { 7 } else { 5 }]));
                 }
             }
-        }
+        });
     }
 }

@@ -1,5 +1,5 @@
 use super::lib_::{cull, fade_edges, fan, lobe, outline, pool, slices, Pen, Roll, SPARK_R};
-use pixelfx::core::bounds::{self, box_reach, drift, glow_radius, glow_reach, reach, sweep, Fly};
+use pixelfx::core::bounds::{self, box_reach, drift, glow_reach, reach, sweep, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -27,6 +27,7 @@ pub static EFFECT: Effect = Effect {
             "wisps": 1,
             "popSparks": 30,
             "grit": 26,
+            "pop_glow": 1,
             "seed": 3
         }"##,
         controls: &[
@@ -36,6 +37,7 @@ pub static EFFECT: Effect = Effect {
             Control { key: "wisps", label: "Wisp density", group: "Smoke", help: "Wisps shed as the cloud thins.", kind: ControlKind::Num { min: 0.0, max: 4.0, step: 0.1 } },
             Control { key: "popSparks", label: "Pop sparks", group: "Pop", help: "Sparks thrown out when the canister pops.", kind: ControlKind::Count { min: 0, max: 80 } },
             Control { key: "grit", label: "Pop grit", group: "Pop", help: "Specks of grit thrown up by the pop.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control::glow("pop_glow", "Pop"),
             Control { key: "palette", label: "Smoke palette", group: "Colour", help: "Smoke colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "canister", label: "Canister palette", group: "Colour", help: "Colours of the canister, dark to bright.", kind: ControlKind::Palette },
             Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the fuse and pop sparks.", kind: ControlKind::Palette },
@@ -61,7 +63,6 @@ const Y1: f64 = SIZE[1] - ORIGIN[1] - 3.0;
 const THROW: Can = Can { x: -70.0, y: -60.0, vx: 125.0, vy: -80.0, va: 7.0, a: 0.0, rest: false };
 const JOLT: [f64; 3] = [-95.0, 25.0, 9.0];
 const CAN_PAD: f64 = 2.5;
-const FUSE_GLOW: [f64; 2] = [6.0, 0.65];
 const CLINK_SP_VX: [f64; 2] = [-70.0, 70.0];
 const CLINK_SP_VY: [f64; 2] = [40.0, 110.0];
 const CLINK_SP_LIFE: [f64; 2] = [0.06, 0.14];
@@ -82,7 +83,7 @@ const SPENT_VY: [f64; 2] = [8.0, 16.0];
 const SPENT_LIFE: [f64; 2] = [0.6, 0.9];
 const SPENT_SIZE: [f64; 2] = [1.5, 2.5];
 const POP_Y: f64 = -5.0;
-const POP_LIGHTS: [[f64; 3]; 2] = [[-9.0, 64.0, 0.75], [-5.0, 22.0, 0.7]];
+const POP_LIGHT: [f64; 3] = [-9.0, 64.0, 0.75];
 const POP_SPARK_A: [f64; 2] = [-PI - 0.35, 0.35];
 const POP_SPARK_SP: [f64; 2] = [120.0, 300.0];
 const POP_SPARK_LIFT: f64 = -40.0;
@@ -217,30 +218,33 @@ fn extent(o: &Opts) -> Extent {
     let pen = Pen::fade(X0, Y0, X1, Y1);
     let on = |k: &str| o.num(k) > 0.0;
     let (billow, breeze) = (o.num("billow"), o.num("breeze").abs());
+    let pg = o.num("pop_glow");
     let (xs, ys, pop) = can_span();
     // the canister, its fuse and its glow, and what it spits, drops and smokes
     let can = CAN_PAD + R0 + 0.5;
-    let mut e = sweep(box_reach(-can, -can, can, can), xs, ys).union(sweep(reach(0.0, 0.0, R0 + CAN_PAD + glow_radius(FUSE_GLOW[0], FUSE_GLOW[1])), xs, ys));
+    let mut e = sweep(box_reach(-can, -can, can, can), xs, ys).union(sweep(reach(0.0, 0.0, R0 + CAN_PAD), xs, ys));
     let tip = ([xs[0] - R0 - CAN_PAD, xs[1] + R0 + CAN_PAD], [ys[0] - R0 - CAN_PAD, ys[1] + R0 + CAN_PAD]);
     let spit = Fly::over(tip.0, tip.1, FUSE_SP_VX, [-FUSE_SP_VY[1], -FUSE_SP_VY[0]], FUSE_SP_LIFE[1]);
-    e = e.union(pen.clip(bounds::spark(&spit, 0.0), SPARK_R));
+    let spit = pen.clip(bounds::spark(&spit, 0.0), SPARK_R);
+    e = e.union(spit);
     let thread = Fly::over(tip.0, [tip.1[0] - 1.0, tip.1[1] - 1.0], FUSE_VAP_VX, [-FUSE_VAP_VY[1], -FUSE_VAP_VY[0]], FUSE_VAP_LIFE[1]);
     e = e.union(pen.clip_soft(bounds::dust(&thread, FUSE_VAP_SIZE[1]), FUSE_VAP_SIZE[1], 1.5 * FUSE_VAP_SIZE[1] + 0.5));
     let smoulder = Fly::over(xs, [ys[0] - 3.0, ys[1] - 3.0], SPENT_VX, [-SPENT_VY[1], -SPENT_VY[0]], SPENT_LIFE[1]);
     e = e.union(pen.clip_soft(bounds::dust(&smoulder, SPENT_SIZE[1]), SPENT_SIZE[1], 1.5 * SPENT_SIZE[1] + 0.5));
     let clink = Fly::over(xs, [-1.0; 2], CLINK_SP_VX, [-CLINK_SP_VY[1], -CLINK_SP_VY[0]], CLINK_SP_LIFE[1]);
-    e = e.union(pen.clip(bounds::spark(&clink, 0.0), SPARK_R));
+    let clink = pen.clip(bounds::spark(&clink, 0.0), SPARK_R);
+    e = e.union(clink);
     let kick = Fly::over([xs[0] - CLINK_DUST_AT, xs[1] + CLINK_DUST_AT], [-0.5; 2], [-CLINK_DUST_VX[1], CLINK_DUST_VX[1]], [-CLINK_DUST_VY[1], -CLINK_DUST_VY[0]], CLINK_DUST_LIFE[1]);
     e = e.union(pen.clip_soft(bounds::dust(&kick, CLINK_DUST_SIZE[1]), CLINK_DUST_SIZE[1], 1.5 * CLINK_DUST_SIZE[1] + 0.5));
     // the pop where the canister was
-    for [y, r, k] in POP_LIGHTS {
-        e = e.union(sweep(glow_reach(0.0, y, r, k), pop, [0.0; 2]));
-    }
-    e = e.union(sweep(reach(0.0, POP_Y, FLASH_R), pop, [0.0; 2])).union(sweep(reach(0.0, POP_Y, FLARE_L + 1.0), pop, [0.0; 2]));
+    let flash = reach(0.0, POP_Y, FLASH_R).union(reach(0.0, POP_Y, FLARE_L + 1.0));
+    e = e.union(sweep(flash, pop, [0.0; 2]));
+    e = e.union(sweep(glow_reach(0.0, POP_LIGHT[0], POP_LIGHT[1], POP_LIGHT[2] * pg), pop, [0.0; 2]));
     e = e.union(sweep(box_reach(-POOL[0], 1.0 - POOL[1], POOL[0], 1.0 + POOL[1]), pop, [0.0; 2]));
     if on("popSparks") {
         let f = fan([0.0, POP_Y], POP_SPARK_A, [0.0; 2], POP_SPARK_SP, 1.0, POP_SPARK_LIFT, POP_SPARK_LIFE[1]).x(pop[0], pop[1]);
-        e = e.union(pen.clip(bounds::spark(&f, 0.0), SPARK_R));
+        let sparks = pen.clip(bounds::spark(&f, 0.0), SPARK_R);
+        e = e.union(sparks);
     }
     if on("grit") {
         e = e.union(slices([0.0, 1.0], 6, |u| {
@@ -301,7 +305,7 @@ struct SmokeBomb {
     grit: [u32; 3],
     r: Rng,
     ps: Particles,
-    lights: Lights,
+    pop_glow: f64,
     can: Can,
     lobes: Vec<Lobe>,
     t: f64,
@@ -314,7 +318,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let r = Rng::new(o.num("seed"));
     let sm = vec![c[5], c[4], c[3], c[2], c[1]];
     let sparks = o.ramp("sparks");
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(sparks.clone()), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(sparks.clone()), ..Default::default() });
+    ps.glow[P::SPARK as usize] = o.num("pop_glow");
     let can = can_start();
     // the smoke, gushing out front-loaded: rollers that slide out low along the floor, a fat core that stays over the
     // canister, a plume driven up, and a low trickle that keeps the base filled; they rise as they billow
@@ -339,7 +344,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Lobe { kind, t0, vx: js::cos(ang) * sp, vh: -js::sin(ang) * sp, d, r0, r1, f, wob, on: false, x: 0.0, h: 0.0, age: 0.0 }
         })
         .collect();
-    Box::new(SmokeBomb { c, k, sm, sparks, grit: [hex("#5a4f6b"), hex("#3e3650"), hex("#776c88")], r, ps, lights: Lights::new(), can, lobes, t: 0.0, popped: false })
+    Box::new(SmokeBomb { c, k, sm, sparks, grit: [hex("#5a4f6b"), hex("#3e3650"), hex("#776c88")], r, ps, pop_glow: o.num("pop_glow"), can, lobes, t: 0.0, popped: false })
 }
 
 fn thin(b: &Lobe, t: f64) -> f64 {
@@ -431,8 +436,6 @@ impl Sim for SmokeBomb {
             self.popped = true;
             let cx = self.can.x;
             // the pop: a flash, a soft light that dies fast, sparks and grit, the canister jolted
-            self.lights.add(cx, POP_LIGHTS[0][0], POP_LIGHTS[0][1], c[6], POP_LIGHTS[0][2], 0.22);
-            self.lights.add(cx, POP_LIGHTS[1][0], POP_LIGHTS[1][1], WHITE, POP_LIGHTS[1][2], 0.06);
             for _ in 0..o.num("popSparks") as i64 {
                 let a = r.roll(POP_SPARK_A);
                 let sp = r.roll(POP_SPARK_SP);
@@ -498,7 +501,6 @@ impl Sim for SmokeBomb {
         self.ps.update(dt);
         cull(&mut self.ps, X0, Y0, X1, Y1);
         fade_edges(&mut self.ps, X0, X1, 20.0, Y1);
-        self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
@@ -517,8 +519,7 @@ impl Sim for SmokeBomb {
         }
         if t < POP {
             let [fx, fy] = self.fuse_tip();
-            p.px(fx, fy, if js::sin(t * 50.0) > 0.0 { WHITE } else { self.sparks[1] });
-            p.glow(fx, fy, FUSE_GLOW[0], self.sparks[2], FUSE_GLOW[1] - 0.2 + 0.2 * js::sin(t * 37.0));
+            p.glowing(self.pop_glow, |p| p.px(fx, fy, if js::sin(t * 50.0) > 0.0 { WHITE } else { self.sparks[1] }));
         }
         p.on(Layer::Front);
         self.clouds(p, false);
@@ -527,17 +528,19 @@ impl Sim for SmokeBomb {
         // the flash of the pop
         let u = t - POP;
         let cx = self.can.x;
-        if (0.0..0.067).contains(&u) {
-            p.circle(cx, POP_Y, FLASH_R, c[5], 1.0);
-            p.circle(cx, POP_Y, 4.5, WHITE, 1.0);
-        }
-        if (0.0..0.16).contains(&u) {
-            flare(p, cx, POP_Y, FLARE_L * (1.0 - u / 0.16), 1.0 - u / 0.16, &[c[3], c[4], c[5], c[6]]);
-        }
+        p.glowing(self.pop_glow, |p| {
+            if (0.0..0.067).contains(&u) {
+                p.circle(cx, POP_Y, FLASH_R, c[5], 1.0);
+                p.circle(cx, POP_Y, 4.5, WHITE, 1.0);
+            }
+            if (0.0..0.16).contains(&u) {
+                flare(p, cx, POP_Y, FLARE_L * (1.0 - u / 0.16), 1.0 - u / 0.16, &[c[3], c[4], c[5], c[6]]);
+            }
+        });
+        // the floor lit by the pop: light with no drawn source
         if (0.0..0.35).contains(&u) {
-            pool(p, cx, 1.0, POOL[0], POOL[1], c[6], 0.5 * (1.0 - u / 0.35));
+            pool(p, cx, 1.0, POOL[0], POOL[1], c[6], 0.5 * (1.0 - u / 0.35) * self.pop_glow);
         }
-        self.lights.draw(p);
     }
 }
 

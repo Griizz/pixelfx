@@ -85,9 +85,44 @@ The server keeps one variant counter per effect and rounded look, shared by ever
 
 The route is picked by renderer. `FxConfig::route = Some(Route::Rs)` forces the Compatibility route (for testing); `Some(Route::Rd)` asks for RenderingDevice and falls back with a warning when there is none.
 
+## Glow
+
+Pixels an effect paints inside `glowing` scopes carry an emission strength. The sheets keep it in an `R8` companion texture per colour layer (a byte a pixel, `EMIT_MAX` = 2.0 at 255), and the layer shader adds `hue × strength × emit scale` to the pixel's colour, where `hue` is the colour divided by its largest channel (at least 0.35). Boosted values go above 1.0; Godot's 2D glow blooms them. The library draws no glow itself, so a game needs two project settings:
+
+- `rendering/viewport/hdr_2d = true`. Without it the 2D buffer is 8-bit and the boost clamps: effects look as they do with glow off, only brighter. Costs about +0.2 ms GPU at 200 plays on Forward+.
+- A `WorldEnvironment` with an `Environment` that has `background_mode = Canvas` and glow on, additive, threshold 1.0, intensity 1.0, strength 1.0, bloom 0, `glow_hdr_scale` 2.0, levels 1-4 on and 5-7 off. `demo/main.tscn` is a working one. Both Forward+ and Compatibility support 2D HDR and glow.
+
+### Compatibility looks different from Forward+
+
+The same effects, shaders and sheets give the same colour on both renderers (with glow off, Compatibility and Forward+ screenshots of eight effects differ by 0.0-0.1 grey levels on average, except translucent layers, below). What differs is Godot, not the plugin (measured with Godot 4.7.2, plain GDScript scenes without pixelfx, and the engine sources):
+
+- **Glow is a different, simpler effect.** Compatibility runs a fixed four-level dual-filter blur (levels 1-4 = ½ to 1/16 resolution) on the sRGB-encoded buffer and always blends it with *screen* (`color + glow - color * glow`), the glow clamped to 1.0 (`drivers/gles3/shaders/effects/post.glsl`, `effects/glow.cpp`). `glow_levels/*`, `glow_strength`, `glow_blend_mode`, `glow_mix` and `glow_normalized` have no effect there (`doc/classes/Environment.xml`); only `glow_intensity`, `glow_bloom`, `glow_hdr_threshold`, `glow_hdr_scale` and `glow_hdr_luminance_cap` do. Forward+ blurs in linear light with seven levels and adds. Result at the same settings: the halo is tighter (about 20 px against more than 70 px) and carries 8-12× less light (a 16×16 px emitter adds 54 against 626 on Forward+ in a summed-pixel measure), and the core whitens sooner because screen blending cannot exceed white.
+- **Shadows get darker whenever glow is on.** The post pass converts sRGB to linear and back with polynomial approximations that do not round-trip near black: a 0.0625 grey comes out as 0.045 (11 instead of 16 of 255), 0.125 as 0.117, and anything under about 0.05 as 0. A dark ground (the showcase's 0.012 / 0.014 / 0.025) goes to pure black; the whole picture, not just the effects, is affected. This happens with `hdr_2d` off too, as soon as the environment's glow is enabled.
+- **Translucent layers are darker.** With `hdr_2d` on, Forward+ renders and blends 2D in *linear* light (`Viewport.use_hdr_2d`: "2D rendering will be performed on linear values"); Compatibility keeps its buffer sRGB-encoded and blends in gamma space. A 1/16 white over mid grey is 0.55 on Forward+ and 0.53 on Compatibility; fog, smoke and soft particles over a dark ground come out about 40% darker (weather/fog: 57 against 34 of 255). With `hdr_2d` off both blend in gamma space and match.
+
+Settings that reduce it on Compatibility:
+
+- `glow_intensity` 2-3 (the only gain Compatibility honours). Added light, as a share of Forward+'s: confetti 23% at intensity 1, 55% at 2, 79% at 3; fire/torch 8%, 32%, 50%. Flames whiten (screen blending), so 2 is a good start, 3 only for small sparks and lights.
+- Raise `emit_scale` (`FxConfig::emit_scale` / `Placement::emit_scaled`) only for sparse emitters. At 6-12 the energy matches but large emitters blow out to white blobs.
+- Do not expect to match by tuning `glow_levels`, `glow_strength` or `glow_blend_mode`; they are ignored.
+- Keep scene darks above about 0.1 (sRGB) when glow is on, or accept that they crush.
+
+Screenshots of the demo (`--shot`) are converted to sRGB per renderer: Forward+'s HDR buffer is linear, Compatibility's already sRGB-encoded. A capture that encodes both the same way shows Compatibility washed out (every mid-grey 0.5 stored as 0.73); that was the tool, not the renderer.
+
+The emit scale is how hard the boost is, default 1.5:
+
+```rust
+let fx = FxServer::new(FxConfig { emit_scale: 1.0, ..FxConfig::default() });   // every play
+fx.spawn(h, Placement::frame(pos).emit_scaled(3.0))?;                            // this play; place() can change it
+```
+
+`0` turns a play's glow off; the range is 0 to 8 in steps of about 0.03 (`EMIT_SCALE_MAX`). `Placement::emit_scale` is `None` for the server's. Plays with their own scale are recorded as triangle arrays whatever the thread model (the scale rides in the vertices), and batch with other plays of their texture as usual.
+
+Effect colour is lit by Godot's 2D lighting: `Light2D`s, `LightOccluder2D` shadows and `CanvasModulate` act on it as on any sprite. The glow boost is a separate pass above each of Back, Base and Front, drawn unlit and added, so lights and `CanvasModulate` neither dim it nor read the emission texture as a specular map. A look without emission has no `R8` texture, no glow pass commands and costs nothing extra. The `R8` pages count in the VRAM budget.
+
 ## VRAM budget
 
-Finished sheets are kept under `FxConfig::vram_budget_bytes`, default 512 MiB. Released looks (no attachment shows them, no play uses them) are evicted least-recently-used first; pinned looks are never evicted, so pinned bytes alone may exceed the budget (logged, and visible in stats). Sheets still baking are outside the budget; their in-flight canvas is estimated for all four layers, since which layers a look draws on is known only from its frames (on the RenderingDevice route only the layers a frame has drawn on get a canvas texture, so real use is at most that). Change it with:
+Finished sheets (colour pages and the `R8` emission pages beside them) are kept under `FxConfig::vram_budget_bytes`, default 512 MiB. Released looks (no attachment shows them, no play uses them) are evicted least-recently-used first; pinned looks are never evicted, so pinned bytes alone may exceed the budget (logged, and visible in stats). Sheets still baking are outside the budget; their in-flight canvas is estimated for all four layers, since which layers a look draws on is known only from its frames (on the RenderingDevice route only the layers a frame has drawn on get a canvas texture, so real use is at most that). Change it with:
 
 ```rust
 let fx = FxServer::new(FxConfig { vram_budget_bytes: 512 * 1024 * 1024, ..FxConfig::default() });

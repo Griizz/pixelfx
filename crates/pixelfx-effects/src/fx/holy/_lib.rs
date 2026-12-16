@@ -305,12 +305,10 @@ impl Feathers {
                     continue;
                 }
             }
-            let k = f.life / f.max;
             let a = js::min_n(&[1.0, f.life / 0.45, f.age / 0.06]);
             let ca = js::cos(f.a);
             let sa = js::sin(f.a);
             feather(p, f.x - (ca * f.len) / 2.0, f.y - (sa * f.len) / 2.0, f.a, f.len, f.wid, r, a, f.side, if f.age < 0.06 { 1.0 } else { 0.0 }, 0.2);
-            p.glow(f.x, f.y, 4.0 + f.len * 0.5, r[r.len() - 3], 0.22 * a * (0.4 + 0.6 * k));
         }
     }
 }
@@ -383,12 +381,12 @@ pub fn actor_box(a: &Actor) -> Extent {
     box_reach(a.x, a.y, a.x + a.w, a.y + a.h)
 }
 
-/// The cells a sparkle of `arm` reaches: its glow of `4 + 2 round(arm)`.
+/// The cells a sparkle of `arm` reaches: its arms of `round(arm)`.
 pub fn sparkle_reach(x: f64, y: f64, arm: f64) -> Extent {
-    reach(x, y, 4.0 + 2.0 * js::round(arm))
+    reach(x, y, js::round(arm) + 1.5)
 }
 
-/// A streak (`P::STREAK`) that runs from (`x0`, `y0`) to (`x1`, `y1`): its trail is up to 7 long, its glow 4.
+/// A streak (`P::STREAK`) that runs from (`x0`, `y0`) to (`x1`, `y1`): its trail is up to 7 long.
 pub fn streak(x0: f64, y0: f64, x1: f64, y1: f64) -> Extent {
     reach(x0, y0, 7.5).union(reach(x1, y1, 7.5))
 }
@@ -432,9 +430,9 @@ pub fn feather_path(f: &Fly, sink: [f64; 2], amp: [f64; 2]) -> Extent {
     Extent::new(-(f.x[0] + m[0]) + 1.0, -(f.y[0] + m[2]) + 1.0, f.x[1] + m[1] + 1.0, f.y[1] + m[3] + 1.0)
 }
 
-/// A loose feather of length `len` over its path: its glow of `4 + len / 2` is wider than the vane.
+/// A loose feather of length `len` over its path: its vane reaches `len / 2` from its middle.
 pub fn loose_feather(f: &Fly, sink: [f64; 2], amp: [f64; 2], len: f64) -> Extent {
-    feather_path(f, sink, amp).grow(4.0 + len / 2.0 + 0.5)
+    feather_path(f, sink, amp).grow(len / 2.0 + 1.5)
 }
 
 /// How far the least and greatest `ease::out_back_s(_, s)` overshoots 1.

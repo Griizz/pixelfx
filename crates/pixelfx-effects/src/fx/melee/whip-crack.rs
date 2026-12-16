@@ -1,6 +1,6 @@
 // The pop's star and slivers follow Sprite Fusion's open-source impact, and the sparks his slash
 // (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{between, lit, neg, sliver, star, Span, Spike};
+use super::lib_::{between, neg, sliver, star, Span, Spike};
 use pixelfx::core::bounds::{self, ellipse_reach, ray_reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -22,26 +22,28 @@ pub static EFFECT: Effect = Effect {
             "length": 76,
             "loop": 6.5,
             "sag": 6,
-            "loop_glow": 0.4,
             "pop": 1,
             "ring": 16,
-            "glow": 0.7,
             "sparks_n": 16,
             "smoke": 3,
             "twinkles": 4,
+            "whip_glow": 1,
+            "crack_glow": 1,
+            "debris_glow": 1,
             "seed": 3
         }"##,
         controls: &[
             Control { key: "length", label: "Whip length", group: "Whip", help: "How far the whip reaches, in pixels.", kind: ControlKind::Num { min: 40.0, max: 130.0, step: 1.0 } },
             Control { key: "loop", label: "Loop size", group: "Whip", help: "How big the running loop is at the handle end, in pixels.", kind: ControlKind::Num { min: 3.0, max: 9.0, step: 0.25 } },
             Control { key: "sag", label: "Recoil sag", group: "Whip", help: "How far the whip sags as it is pulled back.", kind: ControlKind::Num { min: 0.0, max: 10.0, step: 0.5 } },
-            Control { key: "loop_glow", label: "Loop glow", group: "Whip", help: "Strength of the light on the running loop.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.02 } },
+            Control::glow("whip_glow", "Whip"),
             Control { key: "pop", label: "Pop size", group: "Crack", help: "How large the white pop at the tip is.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
             Control { key: "ring", label: "Air ring reach", group: "Crack", help: "How far the ring of air spreads, in pixels.", kind: ControlKind::Num { min: 6.0, max: 30.0, step: 1.0 } },
-            Control { key: "glow", label: "Pop glow", group: "Crack", help: "Strength of the flash at the tip.", kind: ControlKind::Num { min: 0.0, max: 1.2, step: 0.05 } },
+            Control::glow("crack_glow", "Crack"),
             Control { key: "sparks_n", label: "Sparks", group: "Debris", help: "Sparks thrown off the tip.", kind: ControlKind::Count { min: 1, max: 32 } },
             Control { key: "smoke", label: "Smoke puffs", group: "Debris", help: "Puffs of smoke left at the tip.", kind: ControlKind::Count { min: 0, max: 8 } },
             Control { key: "twinkles", label: "Twinkles", group: "Debris", help: "Twinkles left hanging round the tip.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control::glow("debris_glow", "Debris"),
             Control { key: "palette", label: "Leather colours", group: "Colour", help: "Ramp for the whip and pop, dark to light.", kind: ControlKind::Palette },
             Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the flung sparks.", kind: ControlKind::Palette },
         ],
@@ -86,10 +88,9 @@ const HY: f64 = -21.0;
 struct Knobs {
     loop_r: f64,
     sag: f64,
-    loop_glow: f64,
+    glow: [f64; 3],
     pop: f64,
     ring: f64,
-    glow: f64,
     sparks: usize,
     smoke: usize,
     twinkles: usize,
@@ -111,7 +112,6 @@ struct WhipCrack {
     c: Vec<u32>,
     rg: Rng,
     ps: Particles,
-    lights: Lights,
     l: f64,
     tip: [f64; 2],
     spikes: Vec<Spike>,
@@ -184,15 +184,11 @@ const SLIVER_R: Span = [4.0, 6.0];
 const SLIVER_V: Span = [80.0, 120.0];
 const SLIVER_ARC: Span = [0.4, 0.7];
 const SLIVER_FLY: f64 = 0.12;
-// the ring of air (where it starts, how flat it is, how far its glow reaches past it and its strength) and the pop's glow
+// the ring of air (where it starts, how flat it is)
 const RING_AT: f64 = 4.0;
 const RING_SY: f64 = 0.8;
-const RING_GLOW: (f64, f64) = (6.0, 0.25);
-const POP_GLOW: f64 = 26.0;
-const LOOP_GLOW: f64 = 12.0;
-// the lights at the tip (radius, strength), the sparks (aim, speed, lift, life), the smoke (across, up, speed, rise, life,
-// size), the twinkles (across, up, rise, life, size)
-const TIP_LIGHT: [(f64, f64); 2] = [(46.0, 0.6), (14.0, 0.8)];
+// the sparks (aim, speed, lift, life), the smoke (across, up, speed, rise, life, size), the twinkles (across, up, rise,
+// life, size)
 const SPARK_AIM: Span = [-1.3, 1.2];
 const SPARK_V: Span = [130.0, 300.0];
 const SPARK_LIFT: f64 = 40.0;
@@ -214,11 +210,11 @@ fn tip_at(o: &Opts) -> [f64; 2] {
     [HX + o.num("length"), HY - 1.0]
 }
 
-// every place the whip is drawn over its life (sampled finely), the running loop's glow, the pop with its ring, glow and
-// slivers, and what flies off the tip
+// every place the whip is drawn over its life (sampled finely), the pop with its ring and slivers, what flies off the
+// tip, and the light the loop, the crack and the sparks throw
 fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
-    let (l, loop_r, glow) = (o.num("length"), o.num("loop"), o.num("loop_glow"));
+    let (l, loop_r) = (o.num("length"), o.num("loop"));
     let none = [f64::INFINITY, f64::NEG_INFINITY];
     let (mut x, mut y, mut gx, mut gy) = (none, none, none, none);
     let widen = |v: &mut [f64; 2], p: f64| *v = [v[0].min(p), v[1].max(p)];
@@ -238,28 +234,27 @@ fn extent(o: &Opts) -> Extent {
         }
     }
     let mut e = rect(x, y).grow(1.0).plus(rect([0.0; 2], [0.0, 1.0]));
-    e = e.union(lit(rect(gx, gy), LOOP_GLOW, glow));
+    let lp = rect(gx, gy);
+    e = e.union(lp);
     let tip = tip_at(o);
     let (px, py) = (Extent::point(tip[0], tip[1]), o.num("pop"));
     let len = SPIKE_LEN.0.max(SPIKE_LEN.1).max(SPIKE_LEN.2) + SPIKE_GROW[1];
     let w = SPIKE_W.0 + SPIKE_W.1;
+    let mut crack = Extent::ZERO;
     for (sc, th) in POP {
-        e = e.union(px.grow(sc * py * len + w * th + 1.3));
+        crack = crack.union(px.grow(sc * py * len + w * th + 1.3));
     }
     let ring = RING_AT + o.num("ring");
-    e = e.union(ellipse_reach(tip[0], tip[1], ring, ring * RING_SY).grow(1.0));
-    e = e.union(lit(px, ring + RING_GLOW.0, RING_GLOW.1));
+    crack = crack.union(ellipse_reach(tip[0], tip[1], ring, ring * RING_SY).grow(1.0));
     for a in SLIVER_AT {
         let reach = SLIVER_R[1] + SLIVER_V[1] * SLIVER_FLY;
         let turn = SLIVER_TURN + SLIVER_ARC[1] / 2.0;
-        e = e.union(ray_reach(tip[0], tip[1], [a - turn, a + turn], reach, 1.2));
+        crack = crack.union(ray_reach(tip[0], tip[1], [a - turn, a + turn], reach, 1.2));
     }
-    e = e.union(lit(px, POP_GLOW, o.num("glow")));
-    for (r, k) in TIP_LIGHT {
-        e = e.union(lit(px, r, k));
-    }
+    e = e.union(crack);
+    let mut bits = Extent::ZERO;
     if on("sparks_n") {
-        e = e.union(super::lib_::spark_reach([tip[0]; 2], [tip[1]; 2], SPARK_AIM, SPARK_V, [SPARK_LIFT; 2], SPARK_LIFE[1]));
+        bits = bits.union(super::lib_::spark_reach([tip[0]; 2], [tip[1]; 2], SPARK_AIM, SPARK_V, [SPARK_LIFT; 2], SPARK_LIFE[1]));
     }
     if on("smoke") {
         let f = Fly::over([tip[0] + SMOKE_X[0], tip[0] + SMOKE_X[1]], [tip[1] + SMOKE_Y[0], tip[1] + SMOKE_Y[1]], SMOKE_VX, neg(SMOKE_RISE), SMOKE_LIFE[1]);
@@ -267,15 +262,18 @@ fn extent(o: &Opts) -> Extent {
     }
     if on("twinkles") {
         let f = Fly::over([tip[0] + TWINKLE_X[0], tip[0] + TWINKLE_X[1]], [tip[1] + TWINKLE_Y[0], tip[1] + TWINKLE_Y[1]], [0.0; 2], [-TWINKLE_RISE; 2], TWINKLE_LIFE[1]);
-        e = e.union(bounds::twinkle(&f, TWINKLE_SIZE[1]));
+        bits = bits.union(bounds::twinkle(&f, TWINKLE_SIZE[1]));
     }
-    e
+    e.union(bits)
 }
 
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 7);
     let rg = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    for k in [P::SPARK, P::STAR] {
+        ps.glow[k as usize] = o.num("debris_glow");
+    }
     let l = o.num("length");
     let tip = tip_at(o);
     let spikes = SPIKE_AT
@@ -307,15 +305,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let k = Knobs {
         loop_r: o.num("loop"),
         sag: o.num("sag"),
-        loop_glow: o.num("loop_glow"),
+        glow: [o.num("whip_glow"), o.num("crack_glow"), o.num("debris_glow")],
         pop: o.num("pop"),
         ring: o.num("ring"),
-        glow: o.num("glow"),
         sparks: o.num("sparks_n") as usize,
         smoke: o.num("smoke") as usize,
         twinkles: o.num("twinkles") as usize,
     };
-    Box::new(WhipCrack { c, rg, ps, lights: Lights::new(), l, tip, spikes, slivers, t: 0.0, cracked: false, tip_trail: Vec::new(), k })
+    Box::new(WhipCrack { c, rg, ps, l, tip, spikes, slivers, t: 0.0, cracked: false, tip_trail: Vec::new(), k })
 }
 
 impl Sim for WhipCrack {
@@ -330,8 +327,6 @@ impl Sim for WhipCrack {
         let (rg, c, tip, k) = (&self.rg, &self.c, self.tip, self.k);
         if !self.cracked && t >= CRACK {
             self.cracked = true;
-            self.lights.add(tip[0], tip[1], TIP_LIGHT[0].0, c[4], TIP_LIGHT[0].1, 0.3);
-            self.lights.add(tip[0], tip[1], TIP_LIGHT[1].0, WHITE, TIP_LIGHT[1].1, 0.07);
             for _ in 0..k.sparks {
                 let a = between(rg, SPARK_AIM);
                 let sp = between(rg, SPARK_V);
@@ -359,7 +354,6 @@ impl Sim for WhipCrack {
             }
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t, tip, big_l, kn) = (&self.c, self.t, self.tip, self.l, self.k);
@@ -390,26 +384,22 @@ impl Sim for WhipCrack {
                 // the loop's leading half is moving fastest: it runs hot
                 let in_loop = t < CRACK && s > l && s < l + PI * r;
                 let lead = in_loop && (s - l - (PI * r) / 2.0).abs() < r * 0.9;
-                p.line(x0, y0, x1, y1, if lead { WHITE } else if in_loop { c[5] } else if u < 0.5 { c[4] } else { c[3] }, fade);
+                // the loop is the fastest part: it shines
+                p.glowing(if in_loop { kn.glow[0] } else { 0.0 }, |p| p.line(x0, y0, x1, y1, if lead { WHITE } else if in_loop { c[5] } else if u < 0.5 { c[4] } else { c[3] }, fade));
                 if u < 0.4 {
                     p.line(x0, y0 + 1.0, x1, y1 + 1.0, c[2], fade);
                 }
-            }
-            // the running loop is the fastest part: it shines
-            if t < CRACK {
-                let l = self.lam(t);
-                let r = kn.loop_r - 3.5 * (l / big_l);
-                p.glow(HX + l + r, HY + r, LOOP_GLOW, c[4], kn.loop_glow);
             }
         }
         // the tip's path just before the crack: a white-hot streak
         for i in 1..self.tip_trail.len() {
             let k = 1.0 - (t - self.tip_trail[i].t) / 0.06;
             let (a, b) = (self.tip_trail[i - 1].p, self.tip_trail[i].p);
-            p.line(a[0], a[1], b[0], b[1], if k > 0.6 { WHITE } else { c[5] }, k);
+            p.glowing(kn.glow[1], |p| p.line(a[0], a[1], b[0], b[1], if k > 0.6 { WHITE } else { c[5] }, k));
         }
         // the crack: a white pop, a ring of air, slivers
         let q = t - CRACK;
+        p.glowing(kn.glow[1], |p| {
         if (0.0..0.035).contains(&q) {
             star(p, tip[0], tip[1], &self.spikes, POP[0].0 * kn.pop, POP[0].1, WHITE, c[5], c[6], c[4]);
         } else if (0.035..0.07).contains(&q) {
@@ -437,7 +427,6 @@ impl Sim for WhipCrack {
                 }
                 a += 0.6 / r;
             }
-            p.glow(tip[0], tip[1], r + RING_GLOW.0, c[4], RING_GLOW.1 * (1.0 - k));
         }
         if (0.04..0.16).contains(&q) {
             let k = (q - 0.04) / 0.12;
@@ -445,10 +434,7 @@ impl Sim for WhipCrack {
                 sliver(p, tip[0], tip[1], s.a, s.r + s.v * (q - 0.04), s.arc * (1.0 - 0.4 * k), if k < 0.4 { c[6] } else { c[5] }, 1.0 - k);
             }
         }
-        if (0.0..0.15).contains(&q) {
-            p.glow(tip[0], tip[1], POP_GLOW, c[5], kn.glow * js::exp(-q / 0.04));
-        }
+        });
         self.ps.draw(p, None);
-        self.lights.draw(p);
     }
 }

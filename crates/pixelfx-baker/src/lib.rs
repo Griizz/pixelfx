@@ -28,6 +28,6 @@ pub use queue::{Job, Lane, Popped, TwoLaneQueue};
 pub use reclaim::free_later;
 pub use stats::Stats;
 pub use upload::{
-    FlushReport, LayerPixels, PAGE_WIDTH, PageLayout, Region, Route, SetId, SheetCell, SheetLayout, SheetPage, TextureRef,
+    FlushReport, LayerPixels, PAGE_WIDTH, PageFormat, PageLayout, Region, Route, SetId, SheetCell, SheetLayout, SheetPage, TextureRef,
     UploadError, Uploader, atlas_pages,
 };

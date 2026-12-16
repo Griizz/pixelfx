@@ -1,5 +1,5 @@
-//! Export sprite sheets for every effect (or some): a sheet per layer, sheets/<category>/<name>.<layer>.png, plus
-//! <name>.json, and sheets/index.json (port of tools/sheets.mjs).
+//! Export sprite sheets for every effect (or some): a sheet per layer, sheets/<category>/<name>.<layer>.png, a grey
+//! <name>.<layer>.emit.png for each layer that emits light, plus <name>.json, and sheets/index.json (port of tools/sheets.mjs).
 //!
 //!   pixelfx sheets            everything
 //!   pixelfx sheets fire ice   some categories
@@ -9,7 +9,7 @@ use super::fxlib::*;
 use pixelfx::core::act::act_timing;
 use pixelfx::core::bake::Bake;
 use pixelfx::core::js::{self, Json};
-use pixelfx::core::render::{render_frames, RenderOpts};
+use pixelfx::core::render::RenderOpts;
 use std::io::Write;
 
 pub fn run(args: &[String]) -> i32 {
@@ -24,18 +24,20 @@ pub fn run(args: &[String]) -> i32 {
         let name = id.split('/').nth(1).unwrap_or("");
         let (json, fps, frames, last) = if layered {
             let (pngs, json) = layer_sheets(id, fx, Bake::new(fx, &RenderOpts::default()), name);
-            let layers: Vec<_> = pngs.iter().map(|(l, _)| *l).collect();
+            let layers: Vec<_> = pngs.iter().map(LayerSheet::listed).collect();
             remove_stale_layers(&pjoin(&[&out, id]), &layers);
-            for (l, png) in pngs {
-                save(&pjoin(&[&out, &format!("{id}.{}.png", l.name())]), &png);
+            for LayerSheet { layer, png, emit } in pngs {
+                save(&pjoin(&[&out, &format!("{id}.{}.png", layer.name())]), &png);
+                if let Some(emit) = emit {
+                    save(&pjoin(&[&out, &format!("{id}.{}.emit.png", layer.name())]), &emit);
+                }
             }
             save(&pjoin(&[&out, &format!("{id}.json")]), js::json_stringify(&json, 1).as_bytes());
             let px = json.get("meta").and_then(|m| m.get("pixelfx")).unwrap();
             let (fps, n) = (px.get("fps").cloned().unwrap(), px.get("frames").cloned().unwrap());
             (json, fps, n, ("layers", layers_json(id, &layers)))
         } else {
-            let r = render_frames(fx, &RenderOpts { bg: Some("none".into()), ..RenderOpts::default() });
-            let (png, json) = sprite_sheet(id, fx, &r, name, true);
+            let (r, png, json) = flat_sheet(id, fx, &RenderOpts { bg: Some("none".into()), ..RenderOpts::default() }, name);
             save(&pjoin(&[&out, &format!("{id}.png")]), &png);
             save(&pjoin(&[&out, &format!("{id}.json")]), js::json_stringify(&json, 1).as_bytes());
             (json, Json::Num(r.fps), Json::Num(r.n as f64), ("image", Json::Str(format!("{id}.png"))))

@@ -270,3 +270,27 @@ fn a_render_with_a_margin_is_the_same_canvas_with_room_round_it() {
     assert_eq!(at(ground), [0x4a, 0x42, 0x63, 0xff], "the floor's edge");
     assert_eq!(at(ground - 1), [0x15, 0x13, 0x1d, 0xff], "sky above it");
 }
+
+#[test]
+fn a_glow_blooms_in_the_composite_and_its_emission_plane_and_off_removes_both() {
+    if !have_cargo() {
+        return;
+    }
+    let (mut sup, _) = start("fx_glow", Duration::from_secs(30));
+    let planes = [Plane::Composite, Plane::EmitBase];
+    let (d, on) = done(sup.render_blocking(request(1, &[0], &planes)).unwrap());
+    assert_eq!(d.layers, ["base"]);
+    sup.opts(json!({ "ember_glow": 0.0 })).unwrap();
+    let (_, off) = done(sup.render_blocking(request(2, &[0], &planes)).unwrap());
+    let of = |v: &[pixelfx_studio::protocol::PlaneFrame], p| v.iter().find(|f| f.plane == p).unwrap().rgba.clone();
+    // the disc is the same; what glow adds is the light around it, which the composite shows and the emission plane greys
+    let (lit_on, lit_off) = (lit(&pixelfx_plane(&on, Plane::Composite)), lit(&pixelfx_plane(&off, Plane::Composite)));
+    assert!(lit_on.len() > lit_off.len() + 20, "bloom widens the lit area: {} vs {}", lit_on.len(), lit_off.len());
+    let strength = |e: &[u8]| e.iter().step_by(4).map(|&b| u32::from(b)).sum::<u32>();
+    assert!(strength(&of(&on, Plane::EmitBase)) > 0);
+    assert_eq!(strength(&of(&off, Plane::EmitBase)), 0);
+}
+
+fn pixelfx_plane(v: &[pixelfx_studio::protocol::PlaneFrame], p: Plane) -> pixelfx_studio::protocol::PlaneFrame {
+    v.iter().find(|f| f.plane == p).unwrap().clone()
+}

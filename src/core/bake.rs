@@ -1,5 +1,6 @@
 //! Baking an effect into a sprite sheet per layer, one frame at a time.
 
+use super::emission::layer_emit_in;
 use super::fx::{clear_frame, create_split_frame, layer_rgba, layer_rgba_in, shows, Effect, Frame, FxInstance};
 use super::math::Rect;
 use super::painter::Layer;
@@ -7,11 +8,14 @@ use super::render::{canvas, instance, RenderOpts};
 
 /// One layer of a baked frame cut to its drawn rect: the box of the layer's pixels with alpha above 0 (the light: any
 /// colour), in frame pixels and always inside the frame. `rgba` is `rect.w * rect.h * 4` bytes of straight alpha.
+/// `emit` is the layer's emission over the same rect, a byte per pixel (`emission::layer_emit_in`); `None` when
+/// nothing in the layer emits this frame, and always for the light.
 #[derive(Clone, Debug)]
 pub struct DrawnLayer {
     pub layer: Layer,
     pub rect: Rect,
     pub rgba: Vec<u8>,
+    pub emit: Option<Vec<u8>>,
 }
 
 /// An effect being baked into a sprite sheet per layer: its frames come in the order they play (`step`), or in any
@@ -108,7 +112,7 @@ impl Bake {
             .into_iter()
             .filter_map(|layer| {
                 let rect = shown_box(f, layer)?;
-                Some(DrawnLayer { layer, rect, rgba: layer_rgba_in(f, layer, rect) })
+                Some(DrawnLayer { layer, rect, rgba: layer_rgba_in(f, layer, rect), emit: layer_emit_in(f, layer, rect) })
             })
             .collect()
     }
@@ -728,5 +732,42 @@ mod tests {
         let mut bake = Bake::new(&NOTHING, &RenderOpts::default());
         assert!(bake.step());
         assert!(bake.drawn().is_empty());
+    }
+    /// A glowing pixel and a plain one on Base, a raw light beside them, and a plain pixel on Front.
+    fn glows(p: &mut Painter<'_>, _t: f64, _o: &Opts) {
+        p.glowing(1.0, |p| p.px(1.0, 1.0, 0xff00_00ff));
+        p.px(3.0, 1.0, 0xff00_00ff);
+        p.light(5.0, 1.0, 0xffff_ffff, 1.0);
+        p.on(Layer::Front);
+        p.px(1.0, 1.0, 0xff00_ff00);
+    }
+    static GLOWS: Effect = Effect {
+        meta: Meta { name: "glows", canvas: crate::fixed!(size: [8.0, 4.0], origin: [0.0, 0.0]), duration: 0.2, ..Meta::DEFAULT },
+        draw: Some(glows),
+        ..Effect::EMPTY
+    };
+
+    #[test]
+    fn a_layer_carries_emission_bytes_over_its_rect_only_when_something_in_it_emits() {
+        let mut bake = Bake::new(&GLOWS, &RenderOpts::default());
+        assert!(bake.step());
+        let layers = bake.drawn();
+        assert_eq!(layers.iter().map(|l| l.layer).collect::<Vec<_>>(), [Layer::Base, Layer::Front, Layer::Light]);
+        let base = &layers[0];
+        let emit = base.emit.as_ref().expect("the glowing pixel emits");
+        assert_eq!(emit.len(), (base.rect.w * base.rect.h) as usize, "a byte for every pixel of the rect");
+        let (glowing, plain) = (1 - base.rect.x as usize, 3 - base.rect.x as usize);
+        assert!(emit[glowing] > 0 && emit[plain] == 0);
+        assert!(layers[1].emit.is_none(), "nothing on Front glows");
+        assert!(layers[2].emit.is_none(), "light never has any");
+        // the same effect drawn plain bakes the same colour and no emission
+        let plain_fx = {
+            let mut o = Opts::from_json(STRAY.meta.options());
+            o.set("stray", 0.0);
+            RenderOpts { options: Some(o), ..RenderOpts::default() }
+        };
+        let mut none = Bake::new(&STRAY, &plain_fx);
+        assert!(none.step());
+        assert!(none.drawn().iter().all(|l| l.emit.is_none()));
     }
 }

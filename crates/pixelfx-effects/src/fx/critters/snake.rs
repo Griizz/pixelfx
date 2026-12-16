@@ -20,12 +20,14 @@ pub static EFFECT: Effect = Effect {
             "hump": 7,
             "tongue": 7,
             "dust": 26,
+            "head_glow": 1,
             "seed": 1
         }"##,
         controls: &[
             Control { key: "length", label: "Body length", group: "Body", help: "How long the snake is behind its head.", kind: ControlKind::Num { min: 40.0, max: 74.0, step: 1.0 } },
             Control { key: "hump", label: "Hump height", group: "Body", help: "How high the humps rise as they roll back.", kind: ControlKind::Num { min: 0.0, max: 12.0, step: 0.5 } },
             Control { key: "tongue", label: "Tongue length", group: "Head", help: "How far the forked tongue flicks out.", kind: ControlKind::Num { min: 0.0, max: 12.0, step: 0.5 } },
+            Control::glow("head_glow", "Head"),
             Control { key: "dust", label: "Floor dust", group: "Dust", help: "Dust scuffed up where each hump touches down.", kind: ControlKind::Count { min: 1, max: 60 } },
             Control { key: "palette", label: "Scale palette", group: "Colour", help: "Scale colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "belly", label: "Belly palette", group: "Colour", help: "Belly colours, dark to bright.", kind: ControlKind::Palette },
@@ -57,6 +59,8 @@ const DUST_U: f64 = 18.0;
 const DUST_TAIL: f64 = 10.0;
 // the head's centre is HEAD_UP above the floor and its box 4 either side
 const HEAD_UP: f64 = 9.5;
+// the tag of the yellow of its eye, the part of the head that shines (two pixels)
+const EYE: f64 = 2.0;
 
 // the body in its grid (no longer than the snake) and as high and low as its columns get, the head, the tongue, the
 // dust it scuffs and the shadow beneath
@@ -85,6 +89,9 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(rect([HEAD + TONGUE_AT[0], HEAD + TONGUE_AT[0] + tongue + 2.0], [TONGUE_AT[1] - BOB - WIG - 1.0, TONGUE_AT[1] + BOB + WIG + 1.0]).grow(1.0));
     let dust = flown([HEAD - (len - DUST_TAIL) - DUST_X, HEAD - DUST_U + DUST_X], [-0.5; 2], [-DUST_DRIFT[1], -DUST_DRIFT[0]], [-DUST_RISE[1], -DUST_RISE[0]], 0.0, 0.0, DUST_LIFE[1]);
     e = e.union(dust.grow(DUST_SIZE[1] * 1.6 * 1.05 + 0.5));
+    // the yellow of its eye: two pixels, which bob with the head
+    let eye = rect([HEAD + 2.0, HEAD + 5.0], [-HEAD_UP - BOB - 3.0, -HEAD_UP + BOB]);
+    e = e.union(eye);
     // the shadow: an ellipse 2.2 + 0.4 r wide under each column, 5 under the head
     e.union(rect([HEAD - len - 4.0, HEAD + 7.5], [-1.4, 1.0]).grow(0.5))
 }
@@ -186,8 +193,8 @@ fn snake(g: &mut Grid, c: &[u32], b: &[u32], t: f64, amp: f64, len: f64) {
     });
     g.line(hx - 1.0, hy + 1.5, hx + 5.0, hy + 1.2, c[1], 1.0);
     g.set(hx + 1.0, hy - 2.0, c[0], 1.0, 0.0);
-    g.set(hx + 2.0, hy - 2.0, b[2], 1.0, 0.0);
-    g.set(hx + 1.0, hy - 1.0, b[2], 1.0, 0.0);
+    g.set(hx + 2.0, hy - 2.0, b[2], 1.0, EYE);
+    g.set(hx + 1.0, hy - 1.0, b[2], 1.0, EYE);
     g.set(hx + 2.0, hy - 1.0, c[0], 1.0, 0.0);
     g.set(hx + 1.0, hy - 3.0, c[6], 1.0, 0.0);
     g.set(hx + 5.0, hy - 1.0, c[1], 1.0, 0.0);
@@ -218,7 +225,7 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     let mut g = CELLS.grid();
     let (amp, len) = (o.num("hump"), o.num("length"));
     snake(&mut g, &c, &b, t, amp, len);
-    g.draw(p, 1.0, 0.0, 0.0);
+    g.draw_lit(p, 1.0, 0.0, 0.0, o.num("head_glow"), |tag| tag == EYE as u8);
     // dust scuffed along the floor where each hump presses back down, drifting off low and thin
     let mut sw = Swarm::new();
     sw.begin(t);
@@ -235,8 +242,6 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
         sw.add(P::SMOKE, x, y, 0.0, 0.0, age, l, dust, size, 0, 0.0);
     });
     sw.draw(p, None);
-    // a glint in its eye
-    p.glow(HEAD + 3.5, -11.0 + hb, 4.0, b[2], 0.35);
 }
 
 pub fn draw_back(p: &mut Painter, time: f64, o: &Opts) {

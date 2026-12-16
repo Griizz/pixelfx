@@ -6,7 +6,6 @@
 #![allow(dead_code)]
 #![allow(clippy::too_many_arguments)]
 
-use pixelfx::core::bounds::glow_reach;
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -194,10 +193,13 @@ pub struct SpikeOpts<'a> {
     pub crack: f64,
     pub heat: f64,
     pub glow_ramp: Option<&'a [u32]>,
+    /// The strength the seams of its lit cracks throw light at (`Painter::glowing`); its stone does not. 0 is none. A
+    /// white-hot spike lights only when the caller draws it inside a scope.
+    pub glow: f64,
 }
 impl Default for SpikeOpts<'_> {
     fn default() -> Self {
-        SpikeOpts { a: 1.0, white: false, glint: -1.0, clip: 1.0, half: 0.0, floor: f64::INFINITY, cracks: None, crack: f64::NAN, heat: 0.0, glow_ramp: None }
+        SpikeOpts { a: 1.0, white: false, glint: -1.0, clip: 1.0, half: 0.0, floor: f64::INFINITY, cracks: None, crack: f64::NAN, heat: 0.0, glow_ramp: None, glow: 0.0 }
     }
 }
 
@@ -346,6 +348,7 @@ pub fn draw_spike(p: &mut Painter, x: f64, base: f64, h: f64, w: f64, lean: f64,
     // cracks spreading over it, a lit lip on one side of each
     if let Some(cracks) = opts.cracks {
         if opts.crack > 0.0 {
+            p.glowing(1.0, |p| {
             for path in cracks {
                 let m = js::max(1.0, (path.len() as f64 * opts.crack).floor());
                 let mut k = 1usize;
@@ -366,20 +369,20 @@ pub fn draw_spike(p: &mut Painter, x: f64, base: f64, h: f64, w: f64, lean: f64,
                     match opts.glow_ramp {
                         Some(gl) if hot > 0.05 => {
                             // a seam of light inside the crack, a dark lip below it
-                            p.line(ax + 1.0, ay, bx + 1.0, by, st[0], a);
-                            p.line(ax, ay, bx, by, if hot > 0.7 { gl[4] } else if hot > 0.4 { gl[3] } else if hot > 0.2 { gl[2] } else { gl[1] }, a);
-                            if k.is_multiple_of(2) {
-                                p.glow(bx, by, SPIKE_CRACK_GLOW[0], gl[2], SPIKE_CRACK_GLOW[1] * hot);
-                            }
+                            p.glowing(0.0, |p| p.line(ax + 1.0, ay, bx + 1.0, by, st[0], a));
+                            p.glowing(opts.glow * hot, |p| p.line(ax, ay, bx, by, if hot > 0.7 { gl[4] } else if hot > 0.4 { gl[3] } else if hot > 0.2 { gl[2] } else { gl[1] }, a));
                         }
                         _ => {
-                            p.line(ax, ay, bx, by, st[0], a);
-                            p.dot(bx + 1.0, by - 1.0, st[6], a * 0.7);
+                            p.glowing(0.0, |p| {
+                                p.line(ax, ay, bx, by, st[0], a);
+                                p.dot(bx + 1.0, by - 1.0, st[6], a * 0.7);
+                            });
                         }
                     }
                     k += 1;
                 }
             }
+            });
         }
     }
 }
@@ -427,9 +430,6 @@ pub fn spike_crack(r: &Rng, u0: f64, v0: f64, dir: f64) -> Vec<[f64; 2]> {
 /// How far a floor crack steps along each time.
 pub const FLOOR_STEP: [f64; 2] = [2.0, 5.0];
 pub const FLOOR_DEPTH: f64 = 2.0;
-
-/// A lit crack in a spike: the radius and strength of the glow at each of its joints.
-pub const SPIKE_CRACK_GLOW: [f64; 2] = [7.0, 0.35];
 
 /// A jagged floor crack from x = 0 out to side * len: points [x, y], y 0..3 into the floor.
 pub fn floor_crack(r: &Rng, side: f64, len: f64) -> Vec<[f64; 2]> {
@@ -567,14 +567,15 @@ impl Drops {
                 p.px(d.x - ux, d.y - uy, c[n - 2]);
                 p.px(d.x + 1.0, d.y, c[n - 3]);
             }
-            p.glow(d.x, d.y, 3.0 + d.s * 1.5, c[n - 2], 0.3);
+            if !p.emitting() {
+                p.glow(d.x, d.y, 3.0 + d.s * 1.5, c[n - 2], 0.3);
+            }
         }
     }
 }
 
-/// How far a drawn drop reaches from its centre: the glow of a size-2 drop (3 + 1.5 s, strength 0.3) or its
-/// 5-cell streak, whichever is more.
-pub const DROP_R: f64 = 6.5;
+/// How far a drawn drop reaches from its centre: its 5-cell streak and a cell.
+pub const DROP_R: f64 = 5.5;
 
 /// The launches `[vx, vy]` of bodies that leave at an angle in `a` and a speed in `v`: the angles scanned at the
 /// ends and the middle of the speeds.
@@ -597,8 +598,8 @@ pub fn grid_launches(vx: [f64; 2], vy: [f64; 2]) -> Vec<[f64; 2]> {
 }
 
 /// Where `Drops` fly: each launch of `launches` from each corner of the start box (`x` and `y`, each `[lo, hi]`), at
-/// each of `sizes`, stepped at the sim's finest step until it lands on a floor at `floor`; the cells they and
-/// their glow cover.
+/// each of `sizes`, stepped at the sim's finest step until it lands on a floor at `floor`; the cells they cover
+/// (drawn inside `Painter::glowing` they light themselves).
 pub fn drops_reach(x: [f64; 2], y: [f64; 2], launches: &[[f64; 2]], sizes: &[f64], floor: f64) -> Extent {
     let mut ds = Drops::new(Some(Box::new(move |_| floor)));
     for sx in x {
@@ -730,17 +731,14 @@ impl Gas {
         let r = q.r0 + (q.r1 - q.r0) * (1.0 - js::pow(1.0 - js::min(1.0, age / GAS_SWELL), 3.0));
         GasAt { x, y, r, a: clamp01(age / 0.15) * (1.0 - clamp01((u - 0.4) / 0.6)), u }
     }
-    /// `draw(p, t, belly, body, cap, hi = 0, k = 1, glow = 0)`
-    pub fn draw(&self, p: &mut Painter, t: f64, belly: u32, body: u32, cap: u32, hi: u32, k: f64, glow: u32) {
+    /// `draw(p, t, belly, body, cap, hi = 0, k = 1)`; inside `Painter::glowing` the puffs light themselves.
+    pub fn draw(&self, p: &mut Painter, t: f64, belly: u32, body: u32, cap: u32, hi: u32, k: f64) {
         for q in &self.list {
             let g = self.at(q, t);
             if g.a <= 0.02 {
                 continue;
             }
             gas_puff(p, g.x, g.y, g.r, g.a * k, belly, body, cap, if g.u < 0.5 { hi } else { 0 });
-            if glow != 0 && g.r > 4.0 {
-                p.glow(g.x, g.y, g.r * 1.6, glow, 0.07 * g.a * k);
-            }
         }
     }
 }
@@ -755,9 +753,8 @@ pub const GAS_BELLY: [f64; 3] = [0.06, 0.28, 0.9];
 
 /// What puffs launched alike cover, drawn by `Gas::draw`: they start anywhere in `x` and `y` (each `[lo, hi]`), are
 /// pushed at `vx` and `vy` (px/s) and lifted by `rise` (px/s), live `life` seconds and never swell past radius `r`.
-/// `glow` is `Gas::draw`'s glow strength (the `k` passed), 0 without one.
 #[allow(clippy::too_many_arguments)]
-pub fn gas_reach(x: [f64; 2], y: [f64; 2], vx: [f64; 2], vy: [f64; 2], rise: [f64; 2], r: f64, life: f64, glow: f64) -> Extent {
+pub fn gas_reach(x: [f64; 2], y: [f64; 2], vx: [f64; 2], vy: [f64; 2], rise: [f64; 2], r: f64, life: f64) -> Extent {
     // the push is spent as `1 - exp(-age drag)`, which only grows: its far end is that of the whole life
     let far = (1.0 - js::exp(-life * GAS_DRAG)) / GAS_DRAG;
     let cx = [x[0] + js::min(0.0, vx[0] * far) - GAS_SWAY[0], x[1] + js::max(0.0, vx[1] * far) + GAS_SWAY[0]];
@@ -776,9 +773,5 @@ pub fn gas_reach(x: [f64; 2], y: [f64; 2], vx: [f64; 2], vy: [f64; 2], rise: [f6
     let centre = Extent::new(-cx[0], -cy[0], cx[1], cy[1]);
     // discs reach the radius and half a cell; the belly hangs lowest
     let disc = Extent::new(r + 0.5, r + 0.5, r + 0.5, r * (GAS_BELLY[1] + GAS_BELLY[2]) + 0.5);
-    let mut e = centre.plus(disc);
-    if glow > 0.0 {
-        e = e.union(centre.plus(glow_reach(0.0, 0.0, r * 1.6, 0.07 * glow)));
-    }
-    e
+    centre.plus(disc)
 }

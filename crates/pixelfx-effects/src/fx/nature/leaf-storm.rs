@@ -2,7 +2,7 @@
 // from Sprite Fusion's open-source falling leaves (https://www.spritefusion.com/pixel-art-vfx/falling-leaves),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_leaf, leaf_reach};
-use pixelfx::core::bounds::{glow_radius, glow_reach, reach, rect};
+use pixelfx::core::bounds::{glow_reach, reach, rect};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -26,6 +26,8 @@ pub static EFFECT: Effect = Effect {
             "radius": 15,
             "leaves_n": 28,
             "wind_bands": 16,
+            "leaves_glow": 1,
+            "wind_glow": 1,
             "litter": 14,
             "seed": 5
         }"##,
@@ -34,8 +36,10 @@ pub static EFFECT: Effect = Effect {
             Control { key: "radius", label: "Spiral radius", group: "Spiral", help: "How wide the spiral is round the character.", kind: ControlKind::Num { min: 8.0, max: 20.0, step: 1.0 } },
             Control { key: "leaves_n", label: "Leaves", group: "Leaves", help: "Leaves riding the spiral.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "leaves", label: "Leaf colours", group: "Leaves", help: "Three ramps: green, autumn gold and red, four colours each.", kind: ControlKind::Palette },
+            Control::glow("leaves_glow", "Leaves"),
             Control { key: "wind_bands", label: "Wind bands", group: "Wind", help: "Bright streaks of wind winding round the spiral.", kind: ControlKind::Count { min: 0, max: 32 } },
             Control { key: "palette", label: "Wind colours", group: "Wind", help: "Ramp of the wind and litter.", kind: ControlKind::Palette },
+            Control::glow("wind_glow", "Wind"),
             Control { key: "litter", label: "Floor litter", group: "Litter", help: "Litter and dust swirling at the feet.", kind: ControlKind::Count { min: 0, max: 30 } },
         ],
         ..Meta::DEFAULT
@@ -68,14 +72,12 @@ const LEAF_UP: f64 = 6.0;
 const LEAF_R: [f64; 2] = [0.85, 1.15];
 const FLING: f64 = 22.0;
 const LEAF_LEN: [f64; 2] = [6.5, 9.0];
-const GLINT: [f64; 2] = [5.0, 0.35];
-// a wind band: its distance from the ends, its spread of the spiral, how long it is, how steeply it rises, its glow
+// a wind band: its distance from the ends, its spread of the spiral, how long it is, how steeply it rises
 const WIND_EDGE: f64 = 4.0;
 const WIND_R: [f64; 2] = [1.0, 1.25];
 const WIND_SPAN: [f64; 2] = [1.1, 2.4];
 const WIND_RISE: f64 = 0.18;
 const WIND_TILT: f64 = 4.0;
-const WIND_GLOW: [f64; 2] = [5.0, 0.25];
 // the litter: how far out it swirls and spreads, how high it lifts, its size, its flatness; the streaks on the floor
 const LITTER_R: [f64; 2] = [10.0, 22.0];
 const LITTER_OUT: f64 = 8.0;
@@ -84,7 +86,7 @@ const LITTER_SIZE: [f64; 2] = [2.0, 3.5];
 const LITTER_FLAT: f64 = 0.25;
 const STREAK_R: [f64; 2] = [12.0, 24.0];
 const STREAK_FLAT: f64 = 0.2;
-// the soft glows: round the storm and at its feet (height, radius, strength)
+// the soft light with no pixels of its own: round the storm (at the wind's glow) and at its feet (at the leaves'); height, radius, strength
 const HALO: [f64; 3] = [-30.0, 46.0, 0.12];
 const FEET: [f64; 3] = [-2.0, 26.0, 0.12];
 
@@ -93,17 +95,18 @@ fn extent(o: &Opts) -> Extent {
     let st = storm(o);
     let top = st.top;
     let ring = st.rad + WIDEN;
-    let mut e = Extent::ZERO.union(glow_reach(0.0, HALO[0], HALO[1], HALO[2])).union(glow_reach(0.0, FEET[0], FEET[1], FEET[2]));
+    let mut e = Extent::ZERO.union(glow_reach(0.0, HALO[0], HALO[1], HALO[2] * st.wind_glow)).union(glow_reach(0.0, FEET[0], FEET[1], FEET[2] * st.leaves_glow));
     if st.leaves > 0 {
         let rr = ring * LEAF_R[1] + FLING;
-        let r = leaf_reach(LEAF_LEN[1]).max(glow_radius(GLINT[0], GLINT[1]) + 0.5);
-        e = e.union(rect([-rr, rr], [-(top + LEAF_UP) - rr * SY, -1.0 + rr * SY]).plus(reach(0.0, 0.0, r)));
+        let seen = rect([-rr, rr], [-(top + LEAF_UP) - rr * SY, -1.0 + rr * SY]);
+        e = e.union(seen.plus(reach(0.0, 0.0, leaf_reach(LEAF_LEN[1])))).union(seen.plus(reach(0.0, 0.0, 1.0)));
     }
     if st.wind > 0 {
         let rad = ring * WIND_R[1];
         let tilt = WIND_SPAN[1] * WIND_RISE * WIND_TILT;
         e = e.union(rect([-rad, rad], [-(top - WIND_EDGE) - rad * SY - tilt, -WIND_EDGE + rad * SY + tilt]).plus(reach(0.0, 0.0, 1.0)));
-        e = e.union(rect([-rad, rad], [-(top - WIND_EDGE) - rad * SY, -WIND_EDGE + rad * SY]).plus(glow_reach(0.0, 0.0, WIND_GLOW[0], WIND_GLOW[1])));
+        let bands = rect([-rad, rad], [-(top - WIND_EDGE) - rad * SY - tilt, -WIND_EDGE + rad * SY + tilt]).plus(reach(0.0, 0.0, 1.0));
+        e = e.union(bands);
     }
     if st.litter > 0 {
         let rr = LITTER_R[1] + LITTER_OUT;
@@ -120,9 +123,11 @@ struct Storm {
     leaves: usize,
     wind: usize,
     litter: usize,
+    leaves_glow: f64,
+    wind_glow: f64,
 }
 fn storm(o: &Opts) -> Storm {
-    Storm { top: o.num("height"), rad: o.num("radius"), leaves: o.num("leaves_n") as usize, wind: o.num("wind_bands") as usize, litter: o.num("litter") as usize }
+    Storm { top: o.num("height"), rad: o.num("radius"), leaves: o.num("leaves_n") as usize, wind: o.num("wind_bands") as usize, litter: o.num("litter") as usize, leaves_glow: o.num("leaves_glow"), wind_glow: o.num("wind_glow") }
 }
 fn ring_r(y: f64, s: &Storm) -> f64 {
     s.rad + WIDEN * clamp01(-y / s.top)
@@ -153,8 +158,7 @@ fn leaves(p: &mut Painter, l: &[u32], t: f64, seed: f64, back: bool, st: &Storm)
         draw_leaf(p, x, yy, len, wid, spin, fl, &pal, a);
         // a glint as it turns face on to the light
         if !back && js::cos(fl).abs() > 0.97 {
-            p.px(x, yy, WHITE);
-            p.glow(x, yy, GLINT[0], l[o + 3], GLINT[1] * a);
+            p.glowing(st.leaves_glow * a, |p| p.px(x, yy, WHITE));
         }
     });
 }
@@ -202,9 +206,6 @@ fn wind(p: &mut Painter, c: &[u32], t: f64, seed: f64, back: bool, st: &Storm) {
             }
             s += 0.45 / rad;
         }
-        if !back && js::sin(head) > 0.0 {
-            p.glow(js::cos(head) * rad, y0 + js::sin(head) * rad * SY, WIND_GLOW[0], c[4], WIND_GLOW[1]);
-        }
     }
 }
 
@@ -244,10 +245,10 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let l = fit(&o.ramp("leaves"), 12);
     let seed = o.num("seed");
     let st = storm(o);
-    p.glow(0.0, HALO[0], HALO[1], c[4], HALO[2]);
-    p.glow(0.0, FEET[0], FEET[1], l[2], FEET[2]);
+    p.glow(0.0, HALO[0], HALO[1], c[4], HALO[2] * st.wind_glow);
+    p.glow(0.0, FEET[0], FEET[1], l[2], FEET[2] * st.leaves_glow);
     swirl(p, &c, t, seed * 3.0 + 1.0, true, &st);
-    wind(p, &c, t, seed * 5.0 + 2.0, true, &st);
+    p.glowing(st.wind_glow, |p| wind(p, &c, t, seed * 5.0 + 2.0, true, &st));
     leaves(p, &l, t, seed * 7.0 + 3.0, true, &st);
 }
 
@@ -257,6 +258,6 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let seed = o.num("seed");
     let st = storm(o);
     swirl(p, &c, t, seed * 3.0 + 1.0, false, &st);
-    wind(p, &c, t, seed * 5.0 + 2.0, false, &st);
+    p.glowing(st.wind_glow, |p| wind(p, &c, t, seed * 5.0 + 2.0, false, &st));
     leaves(p, &l, t, seed * 7.0 + 3.0, false, &st);
 }

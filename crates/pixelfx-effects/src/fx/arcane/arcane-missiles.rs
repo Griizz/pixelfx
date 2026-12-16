@@ -11,17 +11,16 @@ const HY: f64 = -24.0;
 const TX: f64 = 152.0;
 const TY: f64 = -22.0;
 // what reaches: the heading of each bolt (fan angle, jitter, speed), its homing (launch speed, gain, steer base and
-// gain), the target's jitter, the glows of head, launch and pop, the motes at the hand and shed on the way (speed,
-// share of the bolt's, life), the pop's ring and the sparks and stars it throws, the lock's brackets
+// gain), the target's jitter, the head's rays, the motes at the hand and shed on the way (speed, share of the bolt's,
+// life), the pop's ring and the sparks and stars it throws, the lock's brackets; the floor's pool of light under a pop
 const FAN: [f64; 8] = [-1.05, 0.7, -0.5, 1.1, -1.4, 0.2, -0.8, 1.4];
 const AIM_JIT: f64 = 0.12;
 const LAUNCH_V: [f64; 2] = [130.0, 165.0];
 const HOME: [f64; 4] = [150.0, 560.0, 1.4, 15.0];
 const TARGET_JIT: [f64; 2] = [3.0, 6.0];
-const HEAD_GLOW: (f64, f64) = (24.0, 0.6);
-const HAND_LIGHT: (f64, f64) = (28.0, 0.7);
-const POP_LIGHT: (f64, f64) = (70.0, 0.9);
+const HEAD_REACH: f64 = 8.0;
 const POP_RING: f64 = 21.5;
+const POOL: (f64, f64) = (22.0, 0.25);
 const HAND_V: [f64; 2] = [60.0, 140.0];
 const HAND_LIFE: [f64; 2] = [0.12, 0.25];
 const HAND_SPREAD: f64 = 0.6;
@@ -49,7 +48,7 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         // palette: PAL.arcane
-        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "missiles": 5, "spread": 1, "stagger": 0.1, "width": 2.6, "trail": 18, "trail_sparks": 0.6, "impact_sparks": 16, "impact_stars": 7, "lock": true, "seed": 3 }"##,
+        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "missiles": 5, "spread": 1, "stagger": 0.1, "width": 2.6, "trail": 18, "trail_sparks": 0.6, "bolts_glow": 1, "impact_sparks": 16, "impact_stars": 7, "lock": true, "impact_glow": 1, "seed": 3 }"##,
         controls: &[
             Control { key: "missiles", label: "Missiles", group: "Volley", help: "How many bolts leave the hand (the dummy's hit reactions are timed for five).", kind: ControlKind::Count { min: 1, max: 8 } },
             Control { key: "spread", label: "Fan spread", group: "Volley", help: "How widely the bolts fan out before curling in.", kind: ControlKind::Num { min: 0.3, max: 1.3, step: 0.05 } },
@@ -57,9 +56,11 @@ pub static EFFECT: Effect = Effect {
             Control { key: "width", label: "Bolt width", group: "Bolts", help: "How thick the ribbon behind each bolt is.", kind: ControlKind::Num { min: 1.2, max: 4.0, step: 0.1 } },
             Control { key: "trail", label: "Trail length", group: "Bolts", help: "How many steps of ribbon trail each bolt drags.", kind: ControlKind::Count { min: 6, max: 30 } },
             Control { key: "trail_sparks", label: "Trail sparks", group: "Bolts", help: "How often a bolt sheds a mote.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control::glow("bolts_glow", "Bolts"),
             Control { key: "impact_sparks", label: "Impact sparks", group: "Impact", help: "Sparks thrown out when a bolt lands.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "impact_stars", label: "Impact stars", group: "Impact", help: "Stars and motes thrown up when a bolt lands.", kind: ControlKind::Count { min: 0, max: 16 } },
             Control { key: "lock", label: "Target lock", group: "Impact", help: "Brackets that close on the target.", kind: ControlKind::Flag },
+            Control::glow("impact_glow", "Impact"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -127,8 +128,11 @@ struct Pop {
 struct Missiles {
     c: Vec<u32>,
     r: Rng,
+    // the motes of the bolts, and the sparks and stars of the impact
     ps: Particles,
-    lights: Lights,
+    burst: Particles,
+    // the glow of the bolts and of the impact
+    glow: [f64; 2],
     bolts: Vec<Bolt>,
     pops: Vec<Pop>,
     t: f64,
@@ -143,12 +147,20 @@ struct Missiles {
 pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts {
-        rng: Some(r.clone()),
-        ground: Some(Box::new(|_| 0.0)),
-        sparks: Some(vec![WHITE, c[6], c[5], c[4]]),
-        ..Default::default()
-    });
+    let make = || {
+        Particles::new(ParticlesOpts {
+            rng: Some(r.clone()),
+            ground: Some(Box::new(|_| 0.0)),
+            sparks: Some(vec![WHITE, c[6], c[5], c[4]]),
+            ..Default::default()
+        })
+    };
+    let (mut ps, mut burst) = (make(), make());
+    let glow = [o.num("bolts_glow"), o.num("impact_glow")];
+    ps.glow[P::MOTE as usize] = glow[0];
+    burst.glow[P::MOTE as usize] = glow[1];
+    burst.glow[P::STAR as usize] = glow[1];
+    burst.glow[P::SPARK as usize] = glow[1];
     // each bolt leaves the hand on its own heading, then homes in harder and faster until it lands
     let fan = FAN;
     let (spread, stagger) = (o.num("spread"), o.num("stagger"));
@@ -169,7 +181,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         c,
         r,
         ps,
-        lights: Lights::new(),
+        burst,
+        glow,
         bolts,
         pops: Vec::new(),
         t: 0.0,
@@ -192,7 +205,7 @@ impl Missiles {
             return;
         }
         let nf = n as f64;
-        for i in 0..n - 1 {
+        p.glowing(self.glow[0], |p| for i in 0..n - 1 {
             let fi = i as f64;
             let [x0, y0] = pts[i];
             let [x1, y1] = pts[i + 1];
@@ -250,10 +263,7 @@ impl Missiles {
                 }
                 d += 0.5;
             }
-            if i % 3 == 0 {
-                p.glow(x0, y0, 9.0 * (1.0 - fi / nf) + 3.0, c[5], 0.3 * (1.0 - fi / nf) * fade);
-            }
-        }
+        });
     }
 
     fn head(&self, p: &mut Painter, b: &Bolt) {
@@ -268,12 +278,11 @@ impl Missiles {
         p.circle(x, y, 3.0, c[5], 1.0);
         p.circle(x, y, 2.1, c[6], 1.0);
         p.circle(x, y, 1.2, WHITE, 1.0);
-        p.glow(x, y, HEAD_GLOW.0, c[5], HEAD_GLOW.1);
-        p.glow(x, y, 7.0, WHITE, 0.4);
     }
 
     fn pop(&self, p: &mut Painter, q: f64, x: f64, y: f64) {
         let c = &self.c;
+        p.glowing(self.glow[1], |p| {
         if q < 0.16 {
             let r = 9.0 * (1.0 - q / 0.16) + 1.5;
             p.circle(x, y, r + 1.5, c[5], 1.0);
@@ -298,6 +307,7 @@ impl Missiles {
         }
         let rr = 3.0 + 18.0 * ease::out_cubic(q);
         p.ring(x, y, rr + 0.5, js::max(1.0, 3.0 * (1.0 - q)), if q < 0.3 { WHITE } else { c[6] }, 1.2 - q);
+        });
     }
 
     // the lock: four brackets close on the target and pulse as each bolt lands
@@ -313,15 +323,16 @@ impl Missiles {
         }
         let r = 9.0 + 10.0 * (1.0 - ease::out_cubic(smooth(0.0, 0.22, t))) + 3.0 * kick;
         let spin = t * 1.5;
-        for i in 0..4 {
-            let a0 = spin + (i as f64 * TAU) / 4.0 - 0.38;
-            let mut a = a0;
-            while a <= a0 + 0.76 {
-                p.dot(TX + js::cos(a) * r, TY + js::sin(a) * r, if kick > 0.4 { WHITE } else { c[5] }, k);
-                a += 0.06;
+        p.glowing(self.glow[1], |p| {
+            for i in 0..4 {
+                let a0 = spin + (i as f64 * TAU) / 4.0 - 0.38;
+                let mut a = a0;
+                while a <= a0 + 0.76 {
+                    p.dot(TX + js::cos(a) * r, TY + js::sin(a) * r, if kick > 0.4 { WHITE } else { c[5] }, k);
+                    a += 0.06;
+                }
             }
-        }
-        p.glow(TX, TY, 12.0, c[4], 0.2 * k);
+        });
     }
 }
 
@@ -342,8 +353,8 @@ fn home(s: &mut [f64; 4], tx: f64, ty: f64, age: f64, dt: f64) -> f64 {
 }
 
 // the bolts' paths at the ends of what they start with and aim at (stepped as the sim does at its finest), where
-// they land and how fast they go; round the paths the head's glow, round the landings the pop and its light, the
-// motes, sparks and stars they throw, and the lock round the target
+// they land and how fast they go; round the paths the bolt and its head, round the landings the pop, the motes, sparks
+// and stars they throw, the light they throw, and the lock round the target
 fn extent(o: &Opts) -> Extent {
     const STEP: f64 = 1.0 / 120.0;
     let (n, spread) = (o.num("missiles") as usize, o.num("spread"));
@@ -379,32 +390,46 @@ fn extent(o: &Opts) -> Extent {
     }
     let boxed = |b: [f64; 4], r: f64| Extent::new(r + 0.5 - b[0], r + 0.5 - b[1], b[2] + r + 0.5, b[3] + r + 0.5);
     let launch = |life: f64| Fly::at(end[0], end[1], life).x(0.0, end[2] - end[0]).y(0.0, end[3] - end[1]);
-    let mut e = boxed(path, glow_radius(HEAD_GLOW.0, HEAD_GLOW.1)).union(boxed(end, POP_RING)).union(boxed(end, glow_radius(POP_LIGHT.0, POP_LIGHT.1)));
-    e = e.union(reach(HX, HY, glow_radius(HAND_LIGHT.0, HAND_LIGHT.1)));
+    let mut bolts = boxed(path, HEAD_REACH).union(reach(HX, HY, HEAD_REACH));
+    let mut impact = boxed(end, POP_RING);
+    let mut e = bolts.union(impact);
     // the hand's motes leave along a bolt's heading, within 0.6 either side of it (x and y each from their own roll)
     let ang = aim + HAND_SPREAD;
     let (c, s) = (js::cos(ang), js::sin(ang).min(1.0));
     let vx = [if c < 0.0 { c * HAND_V[1] } else { c * HAND_V[0] }, HAND_V[1]];
     let vy = if ang >= PI / 2.0 { [-HAND_V[1], HAND_V[1]] } else { [-s * HAND_V[1], s * HAND_V[1]] };
-    e = e.union(mote(&Fly::at(HX, HY, HAND_LIFE[1]).speed(vx, vy), 0.6));
+    let hand = mote(&Fly::at(HX, HY, HAND_LIFE[1]).speed(vx, vy), 0.6);
+    e = e.union(hand);
+    bolts = bolts.union(hand);
     if o.num("trail_sparks") > 0.0 {
         for s in &sheds {
             let v = SHED_BACK;
             let f = Fly::at(s[0], s[1], SHED_LIFE[1]).speed([-v * s[2] - SHED_V, -v * s[2] + SHED_V], [-v * s[3] - SHED_V, -v * s[3] + SHED_V]);
-            e = e.union(mote(&f, 0.55));
+            let shed = mote(&f, 0.55);
+            e = e.union(shed);
+            bolts = bolts.union(shed);
         }
     }
     if o.num("impact_sparks") > 0.0 {
-        e = e.union(spark(&launch(SPARK_LIFE[1]).polar([0.0, TAU], SPARK_V).push([0.0; 2], [-SPARK_LIFT; 2]), 0.0));
+        let sparks = spark(&launch(SPARK_LIFE[1]).polar([0.0, TAU], SPARK_V).push([0.0; 2], [-SPARK_LIFT; 2]), 0.0);
+        e = e.union(sparks);
+        impact = impact.union(sparks);
     }
     if o.num("impact_stars") > 0.0 {
         let stars = launch(STAR_LIFE[1]).polar(STAR_A, STAR_V);
-        e = e.union(twinkle(&stars, STAR_SIZE[1])).union(mote(&stars, STAR_SIZE[1]));
+        let stars = twinkle(&stars, STAR_SIZE[1]).union(mote(&stars, STAR_SIZE[1]));
+        e = e.union(stars);
+        impact = impact.union(stars);
     }
     if o.flag("lock") {
-        e = e.union(reach(TX, TY, LOCK_R));
+        let lock = reach(TX, TY, LOCK_R);
+        e = e.union(lock);
+        impact = impact.union(lock);
     }
-    e
+    // the floor's pool under each pop has no source drawn there: it stays a glow, at the impact's strength
+    e = e.union(boxed([end[0], -1.0, end[2], -1.0], glow_radius(POOL.0, POOL.1 * o.num("impact_glow"))));
+    e = e.union(bolts);
+    e.union(impact)
 }
 
 impl Sim for Missiles {
@@ -420,7 +445,6 @@ impl Sim for Missiles {
             }
             if !b.on {
                 b.on = true;
-                self.lights.add(HX, HY, HAND_LIGHT.0, c[5], HAND_LIGHT.1, 0.14);
                 for _ in 0..4 {
                     let vx = js::cos(js::atan2(b.vy, b.vx) + r.range(-HAND_SPREAD, HAND_SPREAD)) * r.range(HAND_V[0], HAND_V[1]);
                     let vy = js::sin(js::atan2(b.vy, b.vx) + r.range(-HAND_SPREAD, HAND_SPREAD)) * r.range(HAND_V[0], HAND_V[1]);
@@ -450,13 +474,11 @@ impl Sim for Missiles {
             if d < 3.0 || age > 1.3 {
                 b.hit = t;
                 self.pops.push(Pop { t, x: b.x, y: b.y });
-                self.lights.add(b.x, b.y, POP_LIGHT.0, c[5], POP_LIGHT.1, 0.3);
-                self.lights.add(b.x, b.y, 24.0, WHITE, 0.85, 0.09);
                 for _ in 0..sparks {
                     let a = r.range(0.0, TAU);
                     let v = r.range(SPARK_V[0], SPARK_V[1]);
                     let life = r.range(SPARK_LIFE[0], SPARK_LIFE[1]);
-                    self.ps.spawn(P::SPARK, b.x, b.y, js::cos(a) * v, js::sin(a) * v - SPARK_LIFT, life, WHITE, 1.0, 0.0, 0);
+                    self.burst.spawn(P::SPARK, b.x, b.y, js::cos(a) * v, js::sin(a) * v - SPARK_LIFT, life, WHITE, 1.0, 0.0, 0);
                 }
                 for i in 0..stars {
                     let a = r.range(STAR_A[0], STAR_A[1]);
@@ -464,12 +486,12 @@ impl Sim for Missiles {
                     let life = r.range(STAR_LIFE[0], STAR_LIFE[1]);
                     let col = r.pick(&[WHITE, c[6], c[5]]);
                     let size = r.range(STAR_SIZE[0], STAR_SIZE[1]);
-                    self.ps.spawn(if i % 2 != 0 { P::STAR } else { P::MOTE }, b.x, b.y, js::cos(a) * v, js::sin(a) * v, life, col, size, 0.0, 0);
+                    self.burst.spawn(if i % 2 != 0 { P::STAR } else { P::MOTE }, b.x, b.y, js::cos(a) * v, js::sin(a) * v, life, col, size, 0.0, 0);
                 }
             }
         }
         self.ps.update(dt);
-        self.lights.update(dt);
+        self.burst.update(dt);
     }
 
     fn has_draw_back(&self) -> bool {
@@ -480,7 +502,7 @@ impl Sim for Missiles {
         for q in &self.pops {
             let k = 1.0 - clamp((self.t - q.t) / 0.5, 0.0, 1.0);
             if k > 0.0 {
-                p.glow(q.x, -1.0, 22.0, self.c[5], 0.25 * k * k);
+                p.glow(q.x, -1.0, POOL.0, self.c[5], POOL.1 * k * k * self.glow[1]);
             }
         }
     }
@@ -497,7 +519,7 @@ impl Sim for Missiles {
         }
         for b in &self.bolts {
             if b.on && b.hit < 0.0 {
-                self.head(p, b);
+                p.glowing(self.glow[0], |p| self.head(p, b));
             }
         }
         for q in &self.pops {
@@ -507,9 +529,9 @@ impl Sim for Missiles {
             }
         }
         if t < 0.55 {
-            sparkle(p, HX, HY, 3.0 + 2.0 * js::sin(t * 40.0), self.c[6], self.c[5], 0.45 * (1.0 - t / 0.55));
+            p.glowing(self.glow[0], |p| sparkle(p, HX, HY, 3.0 + 2.0 * js::sin(t * 40.0), self.c[6], self.c[5], 0.0));
         }
         self.ps.draw(p, None);
-        self.lights.draw(p);
+        self.burst.draw(p, None);
     }
 }

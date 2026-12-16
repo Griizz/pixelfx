@@ -27,19 +27,23 @@ pub static EFFECT: Effect = Effect {
             "plume": 18,
             "star_size": 1,
             "trail_gap": 1.5,
-            "glow": 1,
+            "flight_glow": 1,
+            "burst_glow": 1,
+            "star_glow": 1,
             "seed": 2
         }"##,
-        steps: &[("burn", Step::Num(0.1)), ("star_size", Step::Num(0.1)), ("trail_gap", Step::Num(0.1)), ("glow", Step::Num(0.1))],
+        steps: &[("burn", Step::Num(0.1)), ("star_size", Step::Num(0.1)), ("trail_gap", Step::Num(0.1))],
         controls: &[
             Control { key: "height", label: "Burst height", group: "Flight", help: "How high the flare climbs before it bursts.", kind: ControlKind::Num { min: 40.0, max: 200.0, step: 5.0 } },
             Control { key: "trail_gap", label: "Trail puff spacing", group: "Flight", help: "Pixels of climb between puffs of trail smoke; smaller is denser.", kind: ControlKind::Num { min: 0.8, max: 4.0, step: 0.1 } },
+            Control::glow("flight_glow", "Flight"),
             Control { key: "burst_sparks", label: "Burst sparks", group: "Burst", help: "Sparks thrown out when the flare bursts.", kind: ControlKind::Count { min: 0, max: 80 } },
             Control { key: "burst_smoke", label: "Burst smoke", group: "Burst", help: "Puffs of smoke thrown out by the burst.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control::glow("burst_glow", "Burst"),
             Control { key: "burn", label: "Burn time", group: "Star", help: "Seconds the star hangs burning before it gutters out.", kind: ControlKind::Num { min: 1.0, max: 4.0, step: 0.1 } },
             Control { key: "star_size", label: "Star size", group: "Star", help: "Size of the burning star and its cross of light.", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.1 } },
             Control { key: "drip", label: "Dripping sparks", group: "Star", help: "Sparks per second dripping off the star.", kind: ControlKind::Num { min: 0.0, max: 60.0, step: 1.0 } },
-            Control { key: "glow", label: "Glow", group: "Star", help: "Strength of the red light.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.1 } },
+            Control::glow("star_glow", "Star"),
             Control { key: "plume", label: "Smoke plume", group: "Smoke", help: "Puffs per second boiling up off the burning star.", kind: ControlKind::Num { min: 0.0, max: 40.0, step: 1.0 } },
             Control { key: "smoke", label: "Smoke colours", group: "Smoke", help: "Ramp of the smoke.", kind: ControlKind::Palette },
             Control { key: "palette", label: "Flare colours", group: "Colour", help: "Ramp of the flare, dark to bright.", kind: ControlKind::Palette },
@@ -57,7 +61,6 @@ const RISE: f64 = 0.85;
 // burst (its lights, sparks, smoke), the star (its size and how much it flickers, the light round it, the flare
 // of the burst), the sparks it drips and the plume
 const HEAD_TAIL: f64 = 5.0;
-const HEAD_GLOWS: [[f64; 2]; 2] = [[14.0, 0.6], [4.0, 0.4]];
 const TRAIL: [f64; 3] = [0.6, 4.0, 6.0];
 const TRAIL_VY: [f64; 2] = [0.0, 8.0];
 const TRAIL_R: [f64; 3] = [1.3, 3.0, 4.8];
@@ -76,7 +79,6 @@ const FIRST_R: [f64; 3] = [2.0, 4.0, 6.0];
 const FIRST_LIFE: [f64; 2] = [1.0, 1.6];
 const FIRST_A: f64 = 0.5;
 const FIRST_RISE: f64 = 6.0;
-const BURST_LIGHTS: [[f64; 2]; 2] = [[64.0, 0.9], [24.0, 0.8]];
 const BURST_SPARK_V: [f64; 2] = [70.0, 190.0];
 const BURST_SPARK_PUSH: f64 = -30.0;
 const BURST_SPARK_LIFE: [f64; 2] = [0.25, 0.7];
@@ -93,8 +95,6 @@ const SPARKLE: [f64; 3] = [5.0, 3.0, 0.5];
 const SPARKLE_DIE: f64 = 0.15;
 const BURST_TIME: f64 = 0.25;
 const STAR_STEPS: usize = 512;
-// (radius, strength): the big glow shrinks with the star's life, then the others
-const STAR_GLOWS: [[f64; 2]; 3] = [[70.0, 0.55], [22.0, 0.5], [6.0, 0.35]];
 const BURST_FLARE: [f64; 2] = [22.0, 3.0];
 const DRIP: [f64; 4] = [1.5, 2.0, 30.0, 0.0];
 const DRIP_VY: [f64; 2] = [10.0, 60.0];
@@ -120,30 +120,29 @@ fn star_at(h: f64, t: f64) -> [f64; 2] {
 // the head's path and what it leaves, the burst where the star is born, the star's path while it burns and what it
 // sheds and lights
 fn extent(o: &Opts) -> Extent {
-    let (h, burn, gl) = (o.num("height"), o.num("burn"), o.num("glow"));
+    let (h, burn) = (o.num("height"), o.num("burn"));
+    let fg = o.num("flight_glow");
     let (rx, ry) = trace(RISE, |t| rise_at(h, t));
     let (bx, by) = trace(SIM_STEP, |u| star_at(h, RISE + u));
     let (sx, sy) = trace(burn, |u| star_at(h, RISE + u));
     let around = |e: Extent, x: [f64; 2], y: [f64; 2]| sweep(e, x, y);
-    let mut e = rect(rx, [ry[0] - 1.0, ry[1] + HEAD_TAIL]).grow(1.0);
-    for [r, k] in HEAD_GLOWS {
-        e = e.union(around(glow_reach(0.0, 0.0, r, k * gl), rx, ry));
-    }
+    let head = rect(rx, [ry[0] - 1.0, ry[1] + HEAD_TAIL]).grow(1.0);
+    let mut e = head;
     let puffs = |e: Extent, x: [f64; 2], y: [f64; 2], p: Puffs| e.union(puffs_reach(&Puffs { x, y, ..p }));
     let trail = Puffs { x: [0.0; 2], y: [0.0; 2], launch: corners([-TRAIL[2], TRAIL[2]], TRAIL_VY), rise: [TRAIL_RISE; 2], drag: [TRAIL_DRAG; 2], curl: [0.0; 2], life: TRAIL_LIFE[1], a: TRAIL_A, r: [TRAIL_R[0], TRAIL_R[2], TRAIL_GROW] };
     e = puffs(e, [rx[0] - TRAIL[0], rx[1] + TRAIL[0]], [ry[0] + TRAIL[1], ry[1] + TRAIL[1]], trail);
     let first_y = rise_at(h, SIM_STEP)[1];
     // the first step is already off the ground
     let drop = bounds::spark(&Fly::over(rx, [ry[0] + TRAIL_SPARK[0], first_y + TRAIL_SPARK[0]], [-TRAIL_SPARK[1], TRAIL_SPARK[1]], [TRAIL_SPARK[2], TRAIL_SPARK[3]], TRAIL_SPARK_LIFE[1]), 0.0);
-    e = e.union(drop).union(glow_reach(FIRST_LIGHT[0], FIRST_LIGHT[1], FIRST_LIGHT[2], FIRST_LIGHT_K));
+    e = e.union(drop).union(glow_reach(FIRST_LIGHT[0], FIRST_LIGHT[1], FIRST_LIGHT[2], FIRST_LIGHT_K * fg));
     let first = Puffs { x: [-FIRST[0], FIRST[0]], y: [FIRST[1]; 2], launch: corners([-FIRST[2], FIRST[2]], [-FIRST_VY[1], -FIRST_VY[0]]), rise: [FIRST_RISE; 2], drag: [SmokeAdd::DEFAULT.drag; 2], curl: [0.0; 2], life: FIRST_LIFE[1], a: FIRST_A, r: [FIRST_R[0], FIRST_R[2], SmokeAdd::DEFAULT.grow] };
     e = e.union(puffs_reach(&first));
-    for [r, k] in BURST_LIGHTS {
-        e = e.union(around(glow_reach(0.0, 0.0, r, k), bx, by));
-    }
+    let flare = around(reach(0.0, 0.0, BURST_FLARE[0] + BURST_FLARE[1]), bx, by);
+    e = e.union(flare);
     if o.num("burst_sparks") > 0.0 {
         let burst = Fly::over(bx, by, [0.0; 2], [0.0; 2], BURST_SPARK_LIFE[1]).polar([0.0, TAU], BURST_SPARK_V).push([0.0; 2], [BURST_SPARK_PUSH; 2]);
-        e = e.union(bounds::spark(&burst, 0.0));
+        let burst = bounds::spark(&burst, 0.0);
+        e = e.union(burst);
     }
     if o.num("burst_smoke") > 0.0 {
         let smoke = Puffs { x: [0.0; 2], y: [0.0; 2], launch: corners([-BURST_SMOKE[1], BURST_SMOKE[1]], BURST_SMOKE_VY), rise: [BURST_SMOKE_RISE; 2], drag: [SmokeAdd::DEFAULT.drag; 2], curl: [0.0; 2], life: BURST_SMOKE_LIFE[1], a: BURST_SMOKE_A, r: [BURST_SMOKE_R[0], BURST_SMOKE_R[2], SmokeAdd::DEFAULT.grow] };
@@ -153,25 +152,25 @@ fn extent(o: &Opts) -> Extent {
     let fl = FLICKER[0] + FLICKER[1] + FLICKER[2];
     let steps = if burn > 0.0 { STAR_STEPS } else { 0 };
     let mut star = Extent::ZERO;
+    let mut burst_at = Extent::ZERO;
     for i in 0..=steps {
         let u = burn * i as f64 / STAR_STEPS as f64;
         let die = 1.0 - smooth(0.78, 1.0, u / burn);
         let [x, y] = star_at(h, RISE + u);
         star = star.union(reach(x, y, (STAR_R[0] + STAR_R[1] * fl) * (0.4 + 0.6 * die) * o.num("star_size") + STAR_RING));
         if die > SPARKLE_DIE {
-            star = star.union(glow_reach(x, y, 4.0 + 2.0 * js::round((SPARKLE[0] + SPARKLE[1] * fl) * die), SPARKLE[2] * die));
+            star = star.union(reach(x, y, js::round((SPARKLE[0] + SPARKLE[1] * fl) * die) + 1.0));
         }
         if u < BURST_TIME {
-            star = star.union(reach(x, y, BURST_FLARE[0] + BURST_FLARE[1]));
+            burst_at = burst_at.union(reach(x, y, BURST_FLARE[0] + BURST_FLARE[1]));
         }
-        star = star.union(glow_reach(x, y, STAR_GLOWS[0][0] * (0.6 + 0.4 * die), STAR_GLOWS[0][1] * fl * die * gl));
-        star = star.union(glow_reach(x, y, STAR_GLOWS[1][0], STAR_GLOWS[1][1] * fl * die * gl));
-        star = star.union(glow_reach(x, y, STAR_GLOWS[2][0], STAR_GLOWS[2][1] * die * gl));
     }
-    e = e.union(star.grow(0.5));
+    let star = star.grow(0.5);
+    e = e.union(star).union(burst_at).union(star).union(burst_at);
     if o.num("drip") > 0.0 {
         let drip = Fly::over([sx[0] - DRIP[0], sx[1] + DRIP[0]], [sy[0] + DRIP[1], sy[1] + DRIP[1]], [-DRIP[2], DRIP[2]], DRIP_VY, DRIP_LIFE[1]);
-        e = e.union(bounds::spark(&drip, 0.0));
+        let drip = bounds::spark(&drip, 0.0);
+        e = e.union(drip);
     }
     if o.num("plume") > 0.0 {
         let plume = Puffs { x: [0.0; 2], y: [0.0; 2], launch: corners([-PLUME[2], PLUME[2]], [-PLUME_VY[1], -PLUME_VY[0]]), rise: [PLUME_RISE; 2], drag: [PLUME_DRAG; 2], curl: [0.0; 2], life: PLUME_LIFE[1], a: PLUME_A, r: [PLUME_R[0], PLUME_R[2], PLUME_GROW] };
@@ -192,9 +191,14 @@ struct Flare {
     plume: f64,
     star_size: f64,
     trail_gap: f64,
-    glow: f64,
+    flight_glow: f64,
+    burst_glow: f64,
+    star_glow: f64,
     r: Rng,
+    // the sparks of the flight, of the burst and of the star, each lit at its own group's strength
     ps: Particles,
+    ps_burst: Particles,
+    ps_drip: Particles,
     smoke: Smoke,
     lights: Lights,
     t: f64,
@@ -218,13 +222,18 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let sm = fit(&o.ramp("smoke"), 7);
     let h = o.num("height");
     let (burn, burst_sparks, burst_smoke) = (o.num("burn"), o.num("burst_sparks") as usize, o.num("burst_smoke") as usize);
-    let (drip_rate, plume, star_size, trail_gap, glow) = (o.num("drip"), o.num("plume"), o.num("star_size"), o.num("trail_gap"), o.num("glow"));
+    let (drip_rate, plume, star_size, trail_gap) = (o.num("drip"), o.num("plume"), o.num("star_size"), o.num("trail_gap"));
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[4], c[2]]), ..Default::default() });
+    let sparks = |glow: f64| {
+        let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, c[6], c[4], c[2]]), ..Default::default() });
+        ps.glow[P::SPARK as usize] = glow;
+        ps
+    };
+    let (ps, ps_burst, ps_drip) = (sparks(o.num("flight_glow")), sparks(o.num("burst_glow")), sparks(o.num("star_glow")));
     let mut smoke = Smoke::new(r.clone());
     let mut lights = Lights::new();
     let wr = vec![c[0], c[1], mix(c[2], sm[2], 0.45), mix(c[3], sm[3], 0.35), c[4], c[5], c[6]];
-    lights.add(FIRST_LIGHT[0], FIRST_LIGHT[1], FIRST_LIGHT[2], c[4], FIRST_LIGHT_K, 0.25);
+    lights.add(FIRST_LIGHT[0], FIRST_LIGHT[1], FIRST_LIGHT[2], c[4], FIRST_LIGHT_K * o.num("flight_glow"), 0.25);
     for _ in 0..5 {
         smoke.add(SmokeAdd {
             x: r.range(-FIRST[0], FIRST[0]),
@@ -240,14 +249,13 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             ..SmokeAdd::DEFAULT
         });
     }
-    Box::new(Flare { c, sm, wr, h, burn, burst_sparks, burst_smoke, drip_rate, plume, star_size, trail_gap, glow, r, ps, smoke, lights, t: 0.0, burst: false, emit: 0.0, drip: 0.0 })
+    Box::new(Flare { c, sm, wr, h, burn, burst_sparks, burst_smoke, drip_rate, plume, star_size, trail_gap, flight_glow: o.num("flight_glow"), burst_glow: o.num("burst_glow"), star_glow: o.num("star_glow"), r, ps, ps_burst, ps_drip, smoke, lights, t: 0.0, burst: false, emit: 0.0, drip: 0.0 })
 }
 
 impl Sim for Flare {
     fn update(&mut self, dt: f64, _o: &Opts) {
         self.t += dt;
         let t = self.t;
-        let c = &self.c;
         let r = self.r.clone();
         if t < RISE {
             let [x, y] = self.rise(t);
@@ -281,13 +289,11 @@ impl Sim for Flare {
         } else if !self.burst {
             self.burst = true;
             let [x, y] = self.star(t);
-            self.lights.add(x, y, BURST_LIGHTS[0][0], c[4], BURST_LIGHTS[0][1], 0.5);
-            self.lights.add(x, y, BURST_LIGHTS[1][0], WHITE, BURST_LIGHTS[1][1], 0.12);
             for _ in 0..self.burst_sparks {
                 let a = r.range(0.0, TAU);
                 let sp = r.range(BURST_SPARK_V[0], BURST_SPARK_V[1]);
                 let life = r.range(BURST_SPARK_LIFE[0], BURST_SPARK_LIFE[1]);
-                self.ps.spawn(P::SPARK, x, y, js::cos(a) * sp, js::sin(a) * sp + BURST_SPARK_PUSH, life, WHITE, 1.0, 0.0, 0);
+                self.ps_burst.spawn(P::SPARK, x, y, js::cos(a) * sp, js::sin(a) * sp + BURST_SPARK_PUSH, life, WHITE, 1.0, 0.0, 0);
             }
             for _ in 0..self.burst_smoke {
                 self.smoke.add(SmokeAdd {
@@ -316,7 +322,7 @@ impl Sim for Flare {
                 let vx = r.range(-DRIP[2], DRIP[2]);
                 let vy = r.range(DRIP_VY[0], DRIP_VY[1]);
                 let life = r.range(DRIP_LIFE[0], DRIP_LIFE[1]);
-                self.ps.spawn(P::SPARK, px, y + DRIP[1], vx, vy, life, WHITE, 1.0, 0.0, 0);
+                self.ps_drip.spawn(P::SPARK, px, y + DRIP[1], vx, vy, life, WHITE, 1.0, 0.0, 0);
                 self.drip -= 1.0;
             }
             if r.chance(dt * self.plume * power) {
@@ -339,11 +345,13 @@ impl Sim for Flare {
             }
         }
         self.ps.update(dt);
+        self.ps_burst.update(dt);
+        self.ps_drip.update(dt);
         self.smoke.update(dt);
         self.lights.update(dt);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        let (c, t, burn, gl) = (&self.c, self.t, self.burn, self.glow);
+        let (c, t, burn) = (&self.c, self.t, self.burn);
         // the smoke lit red by the star, more the closer and the brighter it burns
         let mut list = self.smoke.puffs();
         let lit = if t > RISE && t < RISE + burn { 1.0 - smooth(0.75, 1.0, (t - RISE) / burn) } else { 0.0 };
@@ -354,15 +362,19 @@ impl Sim for Flare {
             }
         }
         cloud(p, &list, &self.sm, &self.wr, CloudOpts { dens: 1.4, max: 0.8, lit: 1.3, ..Default::default() });
-        self.ps.draw(p, None);
+        p.glowing(1.0, |p| {
+            self.ps.draw(p, None);
+            self.ps_burst.draw(p, None);
+            self.ps_drip.draw(p, None);
+        });
         if t < RISE {
             // the rising flare: a white-hot head, a short red flame under it
             let [x, y] = self.rise(t);
-            p.line(x, y + 1.0, x, y + HEAD_TAIL, |u: f64| if u < 0.3 { c[6] } else if u < 0.7 { c[4] } else { c[3] }, 1.0);
-            p.px(x, y, WHITE);
-            p.px(x, y - 1.0, c[6]);
-            p.glow(x, y, HEAD_GLOWS[0][0], c[4], HEAD_GLOWS[0][1] * gl);
-            p.glow(x, y, HEAD_GLOWS[1][0], WHITE, HEAD_GLOWS[1][1] * gl);
+            p.glowing(self.flight_glow, |p| {
+                p.line(x, y + 1.0, x, y + HEAD_TAIL, |u: f64| if u < 0.3 { c[6] } else if u < 0.7 { c[4] } else { c[3] }, 1.0);
+                p.px(x, y, WHITE);
+                p.px(x, y - 1.0, c[6]);
+            });
         } else if t < RISE + burn {
             let [x, y] = self.star(t);
             let u = t - RISE;
@@ -373,24 +385,25 @@ impl Sim for Flare {
             // the burst: a flash of white and rays for a moment
             if u < BURST_TIME {
                 let e = u / BURST_TIME;
-                flare(p, x, y, BURST_FLARE[0] * (1.0 - e) + BURST_FLARE[1], 1.0 - e, c);
-                if e < 0.25 {
-                    p.circle(x, y, 5.0 * (1.0 - e * 3.0) + 1.0, WHITE, 1.0);
-                }
+                p.glowing(self.burst_glow * (1.0 - e), |p| {
+                    flare(p, x, y, BURST_FLARE[0] * (1.0 - e) + BURST_FLARE[1], 1.0 - e, c);
+                    if e < 0.25 {
+                        p.circle(x, y, 5.0 * (1.0 - e * 3.0) + 1.0, WHITE, 1.0);
+                    }
+                });
             }
             // the star: a hot ball with a long cross of light that pulses, guttering at the end
             let r = (STAR_R[0] + STAR_R[1] * fl) * (0.4 + 0.6 * die) * self.star_size;
-            p.circle(x, y, r + STAR_RING, c[3], 1.0);
-            p.circle(x, y, r, if die > 0.4 { c[5] } else { c[4] }, 1.0);
-            if die > 0.25 {
-                p.circle(x - 0.3, y - 0.3, r * 0.55, if die > 0.6 { WHITE } else { c[6] }, 1.0);
-            }
-            if die > SPARKLE_DIE && rand!(fr, 9) > 0.15 {
-                sparkle(p, x, y, js::round((SPARKLE[0] + SPARKLE[1] * fl) * die), c[6], c[4], SPARKLE[2] * die);
-            }
-            p.glow(x, y, STAR_GLOWS[0][0] * (0.6 + 0.4 * die), c[3], STAR_GLOWS[0][1] * fl * die * gl);
-            p.glow(x, y, STAR_GLOWS[1][0], c[4], STAR_GLOWS[1][1] * fl * die * gl);
-            p.glow(x, y, STAR_GLOWS[2][0], WHITE, STAR_GLOWS[2][1] * die * gl);
+            p.glowing(self.star_glow * fl * die, |p| {
+                p.circle(x, y, r + STAR_RING, c[3], 1.0);
+                p.circle(x, y, r, if die > 0.4 { c[5] } else { c[4] }, 1.0);
+                if die > 0.25 {
+                    p.circle(x - 0.3, y - 0.3, r * 0.55, if die > 0.6 { WHITE } else { c[6] }, 1.0);
+                }
+                if die > SPARKLE_DIE && rand!(fr, 9) > 0.15 {
+                    sparkle(p, x, y, js::round((SPARKLE[0] + SPARKLE[1] * fl) * die), c[6], c[4], 0.0);
+                }
+            });
         }
         self.lights.draw(p);
     }

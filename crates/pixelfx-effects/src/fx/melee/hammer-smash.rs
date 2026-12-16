@@ -1,7 +1,7 @@
 // The rocks, grit, rolling dust and floor ring are adapted from Sprite Fusion's open-source explosion, and the
 // dome from his ice nova (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{along, band as swing_band, between, cracks, lit, on_swing, rock, smear, stone, xs, Crack, Span, Stone, Swing};
-use pixelfx::core::bounds::{self, ellipse_reach, glow_radius, ray_reach, rect, Fly};
+use super::lib_::{along, band as swing_band, between, cracks, on_swing, rock, smear, stone, xs, Crack, Span, Stone, Swing};
+use pixelfx::core::bounds::{self, ellipse_reach, ray_reach, rect, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -29,17 +29,23 @@ pub static EFFECT: Effect = Effect {
             "sparks": 24,
             "dust": 20,
             "puffs": 7,
+            "hammer_glow": 1,
+            "shockwave_glow": 1,
+            "debris_glow": 1,
             "seed": 9
         }"##,
         controls: &[
             Control { key: "width", label: "Hammer width", group: "Hammer", help: "How broad the hammer head's smear is, in pixels.", kind: ControlKind::Num { min: 8.0, max: 18.0, step: 0.5 } },
+            Control::glow("hammer_glow", "Hammer"),
             Control { key: "ring", label: "Floor ring reach", group: "Shockwave", help: "How far the ring races out along the floor, in pixels.", kind: ControlKind::Num { min: 20.0, max: 56.0, step: 1.0 } },
             Control { key: "dome", label: "Dome size", group: "Shockwave", help: "How far the dome of force swells, in pixels.", kind: ControlKind::Num { min: 14.0, max: 40.0, step: 1.0 } },
+            Control::glow("shockwave_glow", "Shockwave"),
             Control { key: "cracks", label: "Cracks", group: "Dent", help: "Cracks splitting the floor from the dent.", kind: ControlKind::Count { min: 1, max: 8 } },
             Control { key: "rocks", label: "Rocks", group: "Debris", help: "Rocks thrown up that bounce and settle.", kind: ControlKind::Count { min: 1, max: 30 } },
             Control { key: "chips", label: "Hot chips", group: "Debris", help: "Glowing chips struck off the stone.", kind: ControlKind::Count { min: 1, max: 22 } },
             Control { key: "grit", label: "Grit", group: "Debris", help: "Specks of grit thrown out.", kind: ControlKind::Count { min: 0, max: 80 } },
             Control { key: "sparks", label: "Sparks", group: "Debris", help: "Sparks struck off the stone.", kind: ControlKind::Count { min: 1, max: 48 } },
+            Control::glow("debris_glow", "Debris"),
             Control { key: "dust", label: "Dust rolls", group: "Dust", help: "Dust clouds rolling out along the floor.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "puffs", label: "Dust puffs", group: "Dust", help: "Big puffs lifting off the dent.", kind: ControlKind::Count { min: 0, max: 14 } },
             Control { key: "palette", label: "Force colours", group: "Colour", help: "Ramp for the slam, dome and rays, dark to light.", kind: ControlKind::Palette },
@@ -86,6 +92,7 @@ fn head(t: f64) -> f64 {
 #[derive(Clone, Copy)]
 struct Knobs {
     hw: f64,
+    glow: [f64; 3],
     ring: f64,
     dome: f64,
     rocks: usize,
@@ -101,7 +108,6 @@ const AT: [f64; 2] = [5.0, -25.0];
 const R: f64 = 32.0;
 const A0: f64 = -2.25;
 const LINE_NEAR: (f64, f64) = (2.0, 5.0);
-const HEAD_GLOW: (f64, f64) = (34.0, 0.5);
 // the dent (how far out it goes each way and how deep), the cracks (reach, depth, how far the shade line sits below),
 // the floor ring (where it starts, its height and its centre's height)
 const DENT_HALF: i32 = 11;
@@ -112,20 +118,17 @@ const CRACK_DROP: f64 = 3.0;
 const RING_AT: f64 = 6.0;
 const RING_SY: f64 = 0.16;
 const RING_CY: f64 = 0.5;
-// the dome (where it starts, the arc its glows sit on as a start and a share of a half turn, their radius and strength)
+// the dome (where it starts)
 const DOME_AT: f64 = 12.0;
-const DOME_ARC: (f64, f64) = (0.08, 0.84);
-const DOME_GLOW: (f64, f64) = (14.0, 0.36);
 // the rays: each one's angle off straight up and its length, how far they jitter and vary
 const RAYS: [(f64, f64); 7] = [(-0.95, 12.0), (-0.6, 18.0), (-0.3, 26.0), (-0.05, 34.0), (0.22, 26.0), (0.5, 18.0), (0.85, 12.0)];
 const RAY_TURN: f64 = 0.06;
 const RAY_LONG: Span = [0.9, 1.1];
-const RAY_GLOW: (f64, f64) = (4.0, 0.18);
-// the slam's flat flash (half width and height, on the first frame and the second), the glows at the hit and the lights
+// the slam's flat flash (half width and height, on the first frame and the second) and the glow the struck stone keeps
+// (down, radius, strength: it has no pixels of its own, so it stays a raw glow, at the shockwave's strength)
 const SLAM_RX: (f64, f64) = (16.0, 12.0);
 const SLAM_RY: (f64, f64) = (3.0, 2.0);
-const GLOWS: [(f64, f64, f64); 2] = [(-5.0, 26.0, 0.3), (-1.0, 16.0, 0.28)];
-const LIGHTS: [(f64, f64, f64); 2] = [(-5.0, 16.0, 0.35), (-10.0, 64.0, 0.42)];
+const WARM: (f64, f64, f64) = (-1.0, 16.0, 0.28);
 // the rocks: start across, speed across and up, life, spin, sizes, gravity, drag and bounce
 const ROCK_X: Span = [0.0, 5.0];
 const ROCK_VX: Span = [20.0, 105.0];
@@ -141,14 +144,13 @@ const LAND_RISE: Span = [2.0, 14.0];
 const LAND_LIFE: Span = [0.3, 0.6];
 const LAND_SIZE: Span = [1.3, 2.6];
 // the hot chips: aim spread, speed, start across, life, gravity, drag and bounce, how far their trail is dragged back
-// along their speed and their glow
+// along their speed
 const CHIP_AIM: f64 = 1.2;
 const CHIP_V: Span = [90.0, 230.0];
 const CHIP_X: Span = [-4.0, 4.0];
 const CHIP_LIFE: Span = [0.9, 1.5];
 const CHIP_PHYS: (f64, f64, f64) = (0.9, 0.5, 0.35);
 const CHIP_TRAIL: f64 = 0.012;
-const CHIP_GLOW: (f64, f64) = (4.0, 0.35);
 // the grit: aim spread, speed, start across, life, its largest size
 const GRIT_AIM: f64 = 1.1;
 const GRIT_V: Span = [50.0, 210.0];
@@ -203,39 +205,32 @@ fn strike(o: &Opts) -> (Swing, f64, f64, f64) {
     (a, u1, rm, x)
 }
 
-// the smear and its lines and glow, the dent, cracks, ring, dome, rays and slam at the landing, and the rocks, chips,
-// grit, motes, sparks and dust thrown off it
+// the smear and its lines, the dent, cracks, ring, dome, rays and slam at the landing, and the rocks, chips, grit,
+// motes, sparks and dust thrown off it, and the light they throw
 fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let (a, u1, rm, x) = strike(o);
     let hw = o.num("width");
     let at = |dx: [f64; 2]| [x + dx[0], x + dx[1]];
-    let head = swing_band(&a, [0.0, u1], [rm; 2]);
-    let mut e = swing_band(&a, [0.0, u1], [rm - hw / 2.0 - LINE_NEAR.1, rm + hw / 2.0 + LINE_NEAR.1]).grow(2.0);
-    e = e.union(lit(head, HEAD_GLOW.0, HEAD_GLOW.1));
+    let hammer = swing_band(&a, [0.0, u1], [rm - hw / 2.0 - LINE_NEAR.1, rm + hw / 2.0 + LINE_NEAR.1]).grow(2.0);
+    let mut e = Extent::ZERO;
     let half = DENT_HALF as f64;
     e = e.union(rect(at([-half, half]), [-2.0, DENT_DEPTH + 1.0]).grow(1.0));
     if on("cracks") {
         e = e.union(super::lib_::cracks_reach(x, CRACK_REACH, CRACK_DEPTH, CRACK_DROP));
     }
     let ring = RING_AT + o.num("ring");
-    e = e.union(ellipse_reach(x, RING_CY, ring, ring * RING_SY).grow(1.0));
+    let mut shock = ellipse_reach(x, RING_CY, ring, ring * RING_SY).grow(1.0);
     let r = DOME_AT + o.num("dome");
-    e = e.union(rect(at([-r - 1.0, r + 1.0]), [-r - 1.0, 0.0]).grow(1.0));
-    let arc = DOME_ARC.0 * PI;
-    e = e.union(lit(rect(at([-r * js::cos(arc), r * js::cos(arc)]), [-r, -r * js::sin(arc)]), DOME_GLOW.0, DOME_GLOW.1));
+    shock = shock.union(rect(at([-r - 1.0, r + 1.0]), [-r - 1.0, 0.0]).grow(1.0));
     for (d, l) in RAYS {
         let long = l * RAY_LONG[1];
-        e = e.union(ray_reach(x, -1.0, [-PI / 2.0 + d - RAY_TURN, -PI / 2.0 + d + RAY_TURN], long, 1.0));
-        e = e.union(lit(ray_reach(x, -1.0, [-PI / 2.0 + d - RAY_TURN, -PI / 2.0 + d + RAY_TURN], long, 0.0), RAY_GLOW.0, RAY_GLOW.1));
+        shock = shock.union(ray_reach(x, -1.0, [-PI / 2.0 + d - RAY_TURN, -PI / 2.0 + d + RAY_TURN], long, 1.0));
     }
-    e = e.union(ellipse_reach(x, 0.0, SLAM_RX.0 + 2.0, SLAM_RY.0 + 1.0).grow(1.0));
-    for (dy, rad, k) in GLOWS {
-        e = e.union(lit(Extent::point(x, dy), rad, k));
-    }
-    for (dy, rad, k) in LIGHTS {
-        e = e.union(lit(Extent::point(x, dy), rad, k));
-    }
+    shock = shock.union(ellipse_reach(x, 0.0, SLAM_RX.0 + 2.0, SLAM_RY.0 + 1.0).grow(1.0));
+    let sg = o.num("shockwave_glow");
+    e = e.union(bounds::glow_reach(x, WARM.0, WARM.1, WARM.2 * sg));
+    let mut bits = Extent::ZERO;
     if on("rocks") {
         let f = Fly::over(at([-ROCK_X[1], ROCK_X[1]]), [-2.0; 2], [-ROCK_VX[1], ROCK_VX[1]], [-ROCK_VY[1], -ROCK_VY[0]], ROCK_LIFE[1]);
         let big = ROCK_SIZES.iter().fold(0.0_f64, |m, s| m.max(*s));
@@ -246,17 +241,16 @@ fn extent(o: &Opts) -> Extent {
     }
     if on("chips") {
         let f = Fly::over(at(CHIP_X), [-2.0; 2], [0.0; 2], [0.0; 2], CHIP_LIFE[1]).polar([-PI / 2.0 - CHIP_AIM, -PI / 2.0 + CHIP_AIM], CHIP_V);
-        let draw = (CHIP_TRAIL * CHIP_V[1] + 1.0).max(glow_radius(CHIP_GLOW.0, CHIP_GLOW.1) + 0.5);
-        e = e.union(bounds::bits(B::SHARD, &f, CHIP_PHYS.0, CHIP_PHYS.1, CHIP_PHYS.2, 1.0, draw));
+        bits = bits.union(bounds::bits(B::SHARD, &f, CHIP_PHYS.0, CHIP_PHYS.1, CHIP_PHYS.2, 1.0, CHIP_TRAIL * CHIP_V[1] + 1.0));
     }
     if on("grit") {
         let f = Fly::over(at(GRIT_X), [-1.0; 2], [0.0; 2], [0.0; 2], GRIT_LIFE[1]).polar([-PI / 2.0 - GRIT_AIM, -PI / 2.0 + GRIT_AIM], GRIT_V);
         e = e.union(bounds::grit(&f, 0.0, GRIT_SIZE));
     }
     let motes = Fly::over(at([-MOTE_AT, MOTE_AT]), [-MOTE_Y[1], -MOTE_Y[0]], [-MOTE_V[1], MOTE_V[1]], [-MOTE_RISE[1], -MOTE_RISE[0]], MOTE_LIFE[1]);
-    e = e.union(bounds::mote(&motes, MOTE_SIZE));
+    shock = shock.union(bounds::mote(&motes, MOTE_SIZE));
     if on("sparks") {
-        e = e.union(super::lib_::spark_reach(at([-SPARK_AT.0, SPARK_AT.0]), [-2.0 - SPARK_AT.1, -2.0 + SPARK_AT.1], [-PI / 2.0 - SPARK_AIM, -PI / 2.0 + SPARK_AIM], SPARK_V, [SPARK_LIFT; 2], SPARK_LIFE[1]));
+        bits = bits.union(super::lib_::spark_reach(at([-SPARK_AT.0, SPARK_AT.0]), [-2.0 - SPARK_AT.1, -2.0 + SPARK_AT.1], [-PI / 2.0 - SPARK_AIM, -PI / 2.0 + SPARK_AIM], SPARK_V, [SPARK_LIFT; 2], SPARK_LIFE[1]));
     }
     if on("dust") {
         let f = Fly::over(at([-ROLL_X[1], ROLL_X[1]]), [-ROLL_Y[1], -ROLL_Y[0]], [-ROLL_V[1], ROLL_V[1]], [-ROLL_RISE[1], -ROLL_RISE[0]], ROLL_LIFE[1]);
@@ -268,7 +262,9 @@ fn extent(o: &Opts) -> Extent {
     }
     let fine = Fly::over(at(FINE_X), [-FINE_Y[1], -FINE_Y[0]], FINE_V, [-FINE_RISE[1], -FINE_RISE[0]], FINE_LIFE[1]);
     e = e.union(bounds::dust(&fine, FINE_SIZE[1]));
-    e
+    e = e.union(hammer);
+    e = e.union(shock);
+    e.union(bits)
 }
 
 struct Ray {
@@ -286,7 +282,6 @@ struct HammerSmash {
     bits: Bits,
     dusted: Vec<bool>,
     chips: Bits,
-    lights: Lights,
     a: Swing,
     u1: f64,
     x: f64,
@@ -302,7 +297,12 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
     let st = stone(o.color("stone"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), ..Default::default() });
+    // the force motes belong to the shockwave, the sparks and the stars the rocks catch to the debris
+    ps.glow[P::MOTE as usize] = o.num("shockwave_glow");
+    for k in [P::SPARK, P::STAR] {
+        ps.glow[k as usize] = o.num("debris_glow");
+    }
     let bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     let chips = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     // the hammer head's path: round the shoulders, from overhead down to the floor in front
@@ -320,6 +320,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let hot = [hex("#fff3a6"), hex("#ffc23d"), hex("#ff8a2a"), hex("#c9281f")];
     let k = Knobs {
         hw,
+        glow: [o.num("hammer_glow"), o.num("shockwave_glow"), o.num("debris_glow")],
         ring: o.num("ring"),
         dome: o.num("dome"),
         rocks: o.num("rocks") as usize,
@@ -329,7 +330,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         dust: o.num("dust") as usize,
         puffs: o.num("puffs") as usize,
     };
-    Box::new(HammerSmash { c, soot, hot, r, st, ps, bits, dusted: Vec::new(), chips, lights: Lights::new(), a, u1, x, lines, rays, rm, t: 0.0, hit: false, k })
+    Box::new(HammerSmash { c, soot, hot, r, st, ps, bits, dusted: Vec::new(), chips, a, u1, x, lines, rays, rm, t: 0.0, hit: false, k })
 }
 
 impl HammerSmash {
@@ -389,8 +390,6 @@ impl HammerSmash {
                 }
             }
         }
-        let [hx, hy] = on_swing(a, rm, uu);
-        p.glow(hx, hy, HEAD_GLOW.0, c[4], HEAD_GLOW.1 * (1.0 - smooth(DROP - 0.03, DROP, t)));
     }
 }
 
@@ -400,8 +399,6 @@ impl Sim for HammerSmash {
         let (r, c, t, st, x, hot, k) = (&self.r, &self.c, self.t, &self.st, self.x, self.hot, self.k);
         if !self.hit && t >= DROP {
             self.hit = true;
-            self.lights.add(x, LIGHTS[0].0, LIGHTS[0].1, WHITE, LIGHTS[0].2, 0.08);
-            self.lights.add(x, LIGHTS[1].0, LIGHTS[1].1, c[4], LIGHTS[1].2, 0.6);
             // rocks thrown up out of the dent: they tumble, land, bounce and settle
             for _ in 0..k.rocks {
                 let s = r.sign();
@@ -516,7 +513,6 @@ impl Sim for HammerSmash {
             }
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
@@ -549,7 +545,7 @@ impl Sim for HammerSmash {
             // the floor ring's far half
             let k = q / 0.5;
             if k < 1.0 {
-                band(p, x0, RING_CY, RING_AT + self.k.ring * ease::out_cubic(k), RING_SY, js::max(1.0, 2.0 * (1.0 - k)), 1.15 - k, &[st.body, c[3], c[5], c[7]], |g| js::sin(g) < 0.0, false);
+                p.glowing(self.k.glow[1], |p| band(p, x0, RING_CY, RING_AT + self.k.ring * ease::out_cubic(k), RING_SY, js::max(1.0, 2.0 * (1.0 - k)), 1.15 - k, &[st.body, c[3], c[5], c[7]], |g| js::sin(g) < 0.0, false));
             }
         }
         self.ps.draw(p, Some(Pass::Back));
@@ -557,7 +553,8 @@ impl Sim for HammerSmash {
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t, st, x0, soot, hot) = (&self.c, self.t, &self.st, self.x, self.soot, self.hot);
         let q = t - DROP;
-        self.wedge(p);
+        p.glowing(self.k.glow[0], |p| self.wedge(p));
+        let sg = self.k.glow[1];
         if q >= 0.0 {
             p.on(Layer::Back);
             // cracks split out of the dent: a white flash, then dark lines that fade with the dent
@@ -577,7 +574,7 @@ impl Sim for HammerSmash {
             // the near half of the floor ring
             let k = q / 0.5;
             if k < 1.0 {
-                band(p, x0, RING_CY, RING_AT + self.k.ring * ease::out_cubic(k), RING_SY, js::max(1.0, 2.0 * (1.0 - k)), 1.15 - k, &[st.body, c[3], c[5], c[7]], |g| js::sin(g) >= 0.0, false);
+                p.glowing(sg, |p| band(p, x0, RING_CY, RING_AT + self.k.ring * ease::out_cubic(k), RING_SY, js::max(1.0, 2.0 * (1.0 - k)), 1.15 - k, &[st.body, c[3], c[5], c[7]], |g| js::sin(g) >= 0.0, false));
             }
             // the dome of force swells off the floor, thins to dots and fades
             let d = (q - 0.045) / 0.4;
@@ -586,7 +583,7 @@ impl Sim for HammerSmash {
                 let r = DOME_AT + self.k.dome * ease::out_cubic(d);
                 let th = js::max(1.0, 3.6 * js::pow(1.0 - d, 0.8));
                 let a = if d < 0.6 { 1.0 } else { (1.0 - d) / 0.4 };
-                p.shade(x0 - r - 1.0, -r - 1.0, x0 + r + 1.0, 0.0, |x, y, out| {
+                p.glowing(sg, |p| p.shade(x0 - r - 1.0, -r - 1.0, x0 + r + 1.0, 0.0, |x, y, out| {
                     let e = r - js::hypot(x - x0, y);
                     if e < 0.0 || e > th || y > -0.5 {
                         return 0;
@@ -611,11 +608,7 @@ impl Sim for HammerSmash {
                     };
                     out.a = a;
                     0
-                });
-                for i in 0..7 {
-                    let g = -PI * (DOME_ARC.0 + (i as f64 / 6.0) * DOME_ARC.1);
-                    p.glow(x0 + js::cos(g) * r, js::sin(g) * r, DOME_GLOW.0, c[4], DOME_GLOW.1 * (1.0 - d));
-                }
+                }));
             }
             // rays of light shoot up out of the slam
             if q < 0.2 {
@@ -628,8 +621,7 @@ impl Sim for HammerSmash {
                         continue;
                     }
                     let (c5, c6) = (c[5], c[6]);
-                    p.line(x0 + ca * (2.0 + d0), -1.0 + sa * (2.0 + d0), x0 + ca * d1, -1.0 + sa * d1, move |u: f64| if u < 0.5 { WHITE } else if u < 0.8 { c6 } else { c5 }, 1.0);
-                    p.glow_line(x0 + ca * d0, -1.0 + sa * d0, x0 + ca * d1, -1.0 + sa * d1, RAY_GLOW.0, c[5], RAY_GLOW.1 * (1.0 - q / 0.2));
+                    p.glowing(sg, |p| p.line(x0 + ca * (2.0 + d0), -1.0 + sa * (2.0 + d0), x0 + ca * d1, -1.0 + sa * d1, move |u: f64| if u < 0.5 { WHITE } else if u < 0.8 { c6 } else { c5 }, 1.0));
                 }
             }
             p.on(Layer::Back);
@@ -638,20 +630,19 @@ impl Sim for HammerSmash {
                 let hh = q < 0.035;
                 let rx = if hh { SLAM_RX.0 } else { SLAM_RX.1 };
                 let ry = if hh { SLAM_RY.0 } else { SLAM_RY.1 };
-                p.ellipse(x0, 0.0, rx + 2.0, ry + 1.0, if hh { c[6] } else { c[5] }, 1.0);
-                p.ellipse(x0, 0.0, rx, ry, if hh { WHITE } else { c[7] }, 1.0);
+                p.glowing(sg, |p| {
+                    p.ellipse(x0, 0.0, rx + 2.0, ry + 1.0, if hh { c[6] } else { c[5] }, 1.0);
+                    p.ellipse(x0, 0.0, rx, ry, if hh { WHITE } else { c[7] }, 1.0);
+                });
             }
             p.on(Layer::Base);
-            if q < 0.2 {
-                let pop = js::exp(-q / 0.05);
-                p.glow(x0, GLOWS[0].0, GLOWS[0].1, c[5], GLOWS[0].2 * pop);
-            }
             // the struck stone stays warm for a moment
-            p.glow(x0, GLOWS[1].0, GLOWS[1].1, hot[2], GLOWS[1].2 * js::exp(-q / 0.35));
+            p.glow(x0, WARM.0, WARM.1, hot[2], WARM.2 * sg * js::exp(-q / 0.35));
         }
         for b in &self.bits.list {
             rock(p, b, st);
         }
+        p.glowing(self.k.glow[2], |p| {
         for b in &self.chips.list {
             let k = b.life / b.max;
             let col = if k > 0.7 {
@@ -667,9 +658,8 @@ impl Sim for HammerSmash {
             if !b.rest {
                 p.dot(b.x - b.vx * CHIP_TRAIL, b.y - b.vy * CHIP_TRAIL, hot[3], js::min(1.0, k * 4.0));
             }
-            p.glow(b.x, b.y, CHIP_GLOW.0, col, CHIP_GLOW.1 * k);
         }
+        });
         self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
     }
 }

@@ -568,9 +568,11 @@ fn align(old: &Image, og: &Grid, new: &Image, ng: &Grid, cut: [bool; 4], canvas:
     What::Inside { outside: grown, old: (og.w, og.h), new: (ng.w, ng.h), margins: [dx, dy, ng.w as i64 - og.w as i64 - dx, ng.h as i64 - og.h as i64 - dy] }
 }
 
-/// The JSON of the sheet PNG `png`: `<stem>.json`, or without the layer suffix of `<name>.<layer>.png`.
+/// The JSON of the sheet PNG `png`: `<stem>.json`, or without the layer suffix of `<name>.<layer>.png`; an emission
+/// sheet `<name>.<layer>.emit.png` has the grid of its layer's.
 fn json_name(files: &Files, png: &str) -> Option<String> {
     let stem = png.strip_suffix(".png")?;
+    let stem = stem.strip_suffix(".emit").unwrap_or(stem);
     let layerless = stem.rsplit_once('.').map(|(s, _)| s);
     [Some(stem), layerless].into_iter().flatten().map(|s| format!("{s}.json")).find(|j| files.contains_key(j))
 }
@@ -2022,6 +2024,24 @@ mod tests {
         let bad = judge(&old, &run_with(&[("a.base.png", &base_new), ("a.front.png", &front_bad), ("a.json", &new_json)]), Mode::Aligned, None);
         assert!(bad.notes.iter().any(|n| n.starts_with("a.front.png pixels differ inside old rect")), "{:?}", bad.notes);
         assert!(bad.notes.iter().any(|n| n.starts_with("a.json")), "the JSON change stays: {:?}", bad.notes);
+    }
+
+    #[test]
+    fn an_emission_sheet_is_compared_on_the_grid_of_its_layer_and_a_changed_strength_is_a_change() {
+        // grey emission sheets of `a.base`: they take the grid from a.json, and the pixels that emit are the drawn ones
+        let grey = |v: u8| {
+            let mut px = vec![0u8; 16];
+            px[5] = v;
+            super::super::png::encode_png_gray(4, 4, &px)
+        };
+        let (_, json) = sheet(4, 4, (2.0, 2.0), 1, 1, &[]);
+        let f = files(&[("a.base.emit.png", grey(200)), ("a.json", json.clone())]);
+        assert_eq!(json_name(&f, "a.base.emit.png").as_deref(), Some("a.json"));
+        assert_eq!(grid_for(&f, "a.base.emit.png").map(|g| g.w), Some(4));
+        let same = judge(&run_with(&[("a.base.emit.png", &grey(200)), ("a.json", &json)]), &run_with(&[("a.base.emit.png", &grey(200)), ("a.json", &json)]), Mode::Aligned, None);
+        assert!(same.notes.is_empty(), "{:?}", same.notes);
+        let v = judge(&run_with(&[("a.base.emit.png", &grey(200)), ("a.json", &json)]), &run_with(&[("a.base.emit.png", &grey(120)), ("a.json", &json)]), Mode::Plain, None);
+        assert_eq!(v.notes, ["a.base.emit.png 1 px"]);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 // The spark and streak recipes are adapted from Sprite Fusion's open-source impact ricochet
 // (https://www.spritefusion.com/pixel-art-vfx/impact), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{beat, cloud, spark, spark_r, wake, wake_reach, CloudOpts, CloudPuff};
-use pixelfx::core::bounds::{box_reach, glow_reach, rect};
+use pixelfx::core::bounds::{box_reach, rect};
 use pixelfx::core::js;
 use pixelfx::core::fx::Step;
 use pixelfx::core::*;
@@ -24,20 +24,22 @@ pub static EFFECT: Effect = Effect {
             "speed": 520,
             "sparks": 16,
             "smoke_puffs": 18,
-            "glow": 1,
+            "trace_glow": 1,
+            "sparks_glow": 1,
             "seed": 4
         }"##,
         canvas: reach!(extent),
-        steps: &[("length", Step::Num(1.0)), ("hot_core", Step::Num(0.02)), ("thickness", Step::Num(0.1)), ("glow", Step::Num(0.1))],
+        steps: &[("length", Step::Num(1.0)), ("hot_core", Step::Num(0.02)), ("thickness", Step::Num(0.1))],
         controls: &[
             Control { key: "length", label: "Trace length", group: "Trace", help: "How far the burning tracer reaches back from the slug.", kind: ControlKind::Num { min: 40.0, max: 160.0, step: 1.0 } },
             Control { key: "hot_core", label: "Hot section", group: "Trace", help: "Share of the trace that burns as a thick white-hot body.", kind: ControlKind::Num { min: 0.1, max: 0.6, step: 0.02 } },
             Control { key: "thickness", label: "Thickness", group: "Trace", help: "Width of the burning body near the slug.", kind: ControlKind::Num { min: 0.4, max: 1.5, step: 0.1 } },
+            Control::glow("trace_glow", "Trace"),
             Control { key: "sparks", label: "Sparks", group: "Sparks", help: "Sparks of burning compound shed off the trace.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "speed", label: "Speed", group: "Sparks", help: "Flight speed; sparks are left further behind when it is fast.", kind: ControlKind::Num { min: 200.0, max: 900.0, step: 10.0 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "smoke_puffs", label: "Smoke puffs", group: "Smoke", help: "Puffs in the thread of smoke.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "smoke", label: "Smoke colours", group: "Smoke", help: "Ramp of the smoke.", kind: ControlKind::Palette },
-            Control { key: "glow", label: "Glow", group: "Light", help: "Strength of the light along the trace and at the slug.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.1 } },
             Control { key: "palette", label: "Fire colours", group: "Colour", help: "Ramp of the tracer, dark to bright.", kind: ControlKind::Palette },
         ],
         free_angle: true,
@@ -61,10 +63,6 @@ const SMOKE_LIFT: f64 = 8.0;
 const SMOKE_R: [f64; 2] = [1.2, 4.0];
 const TRACE_WAVE: f64 = 0.8;
 const BODY_W: [f64; 2] = [0.7, 2.3];
-// (end of the light as a share of the length, radius, strength)
-const TRACE_GLOWS: [[f64; 3]; 2] = [[0.45, 6.0, 0.35], [0.2, 3.0, 0.3]];
-// (x, radius, strength): both at y 1
-const HEAD_GLOWS: [[f64; 3]; 2] = [[2.0, 24.0, 0.5], [3.0, 8.0, 0.55]];
 const SPARK_X: [f64; 2] = [4.0, 0.5];
 const SPARK_Y: [f64; 2] = [-0.5, 1.0];
 const SPARK_VX: [f64; 2] = [10.0, 80.0];
@@ -73,7 +71,6 @@ const SPARK_LIFE: [f64; 2] = [0.1, 0.28];
 const SPARK_DRAG: f64 = 3.0;
 const SPARK_FALL: f64 = 260.0;
 const SPARK_LEN: f64 = 6.0;
-const SPARK_GLOW: f64 = 0.45;
 
 // how far the canvas reaches behind the slug: the trace's length plus room for the smoke and sparks it sheds
 fn origin_x(o: &Opts) -> f64 {
@@ -83,26 +80,21 @@ fn origin_x(o: &Opts) -> f64 {
 // the slug's cells, its light, the trace's light, the body (a tapering band round the wave), the dots of the line
 // behind it, the smoke and the sparks (both held to the old canvas's left edge)
 fn extent(o: &Opts) -> Extent {
-    let (l, v, th, gl) = (o.num("length"), o.num("speed"), o.num("thickness"), o.num("glow"));
+    let (l, v, th) = (o.num("length"), o.num("speed"), o.num("thickness"));
     let left = -origin_x(o) + 2.0;
     let hot = l * o.num("hot_core");
-    let mut e = rect([-1.0, 7.0], [-1.0, 4.0]);
-    for [x, r, k] in HEAD_GLOWS {
-        e = e.union(glow_reach(x, 1.0, r, k * gl));
-    }
-    for [to, r, k] in TRACE_GLOWS {
-        e = e.union(glow_reach(-2.0, 1.0, r, k * gl)).union(glow_reach(-to * l, 1.0, r, k * gl));
-    }
+    let mut lit = rect([-1.0, 7.0], [-1.0, 4.0]);
     let w = BODY_W[0] + BODY_W[1] * th;
     let amp = TRACE_WAVE * o.num("hot_core");
-    e = e.union(rect([-hot, 0.0], [0.5 - amp - w, 0.5 + amp + w]).grow(1.0).intersect(box_reach(-hot - 1.0, -4.0 * th.max(1.0), 1.0, 5.0 * th.max(1.0))));
-    e = e.union(rect([-l, 0.0], [0.5 - TRACE_WAVE, 0.5 + TRACE_WAVE]).grow(1.0));
+    lit = lit.union(rect([-hot, 0.0], [0.5 - amp - w, 0.5 + amp + w]).grow(1.0).intersect(box_reach(-hot - 1.0, -4.0 * th.max(1.0), 1.0, 5.0 * th.max(1.0))));
+    lit = lit.union(rect([-l, 0.0], [0.5 - TRACE_WAVE, 0.5 + TRACE_WAVE]).grow(1.0));
+    let mut e = lit;
     let life = SMOKE_LIFE[1];
     let reach = rect([(-l * SMOKE_X[1] - SMOKE_BLOW * life).max(left + 6.0), -l * SMOKE_X[0]], [0.5 - SMOKE_WAVE * life - SMOKE_LIFT * life * life, 0.5 + SMOKE_WAVE * life]);
     e = e.union(reach.grow(SMOKE_R[0] + SMOKE_R[1] * life + 1.0));
     let sparks = wake_reach([-l * SPARK_X[1], -SPARK_X[0]], [0.5 + SPARK_Y[0], 0.5 + SPARK_Y[1]], [-SPARK_VX[1], -SPARK_VX[0]], SPARK_VY, SPARK_LIFE[1], v * 0.35, SPARK_DRAG, SPARK_FALL);
-    e = e.union(sparks.intersect(Extent::new(-(left + 8.0), f64::INFINITY, f64::INFINITY, f64::INFINITY)).grow(spark_r(SPARK_LEN, SPARK_GLOW)));
-    e
+    let sparks = sparks.intersect(Extent::new(-(left + 8.0), f64::INFINITY, f64::INFINITY, f64::INFINITY)).grow(spark_r(SPARK_LEN));
+    e.union(sparks)
 }
 
 const SLUG: &[&str] = &["..oyyp..", ".ypwwwwp", "ywwwwwww", ".ypwwwwp", "..oyyp.."];
@@ -114,7 +106,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let l = o.num("length");
     let v = o.num("speed");
     let th = o.num("thickness");
-    let gl = o.num("glow");
+    let (tg, sg) = (o.num("trace_glow"), o.num("sparks_glow"));
     let fr = (t * 30.0 + 1e-6).floor();
     let ph = (TAU * t) / D;
     let left = -origin_x(o) + 2.0;
@@ -136,7 +128,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let heat = |d: f64| 1.0 - js::pow(d / l, 0.8) + noise(d * 0.12 - t * 40.0, s) * 0.12 + 0.08 * js::sin(d * 0.35 - ph * 9.0);
     let y_at = |d: f64| 0.5 + js::sin(d * 0.09 + ph * 2.0) * (d / l) * TRACE_WAVE;
     let hot = l * o.num("hot_core");
-    p.shade(-hot - 1.0, -4.0 * th.max(1.0), 1.0, 5.0 * th.max(1.0), |x, y, _| {
+    p.glowing(tg, |p| p.shade(-hot - 1.0, -4.0 * th.max(1.0), 1.0, 5.0 * th.max(1.0), |x, y, _| {
         let d = -x;
         let u = d / hot;
         if u < 0.0 || u > 1.0 {
@@ -167,9 +159,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         } else {
             f[4]
         }
-    });
+    }));
     let mut d = hot;
-    while d <= l {
+    p.glowing(tg, |p| while d <= l {
         let u = d / l;
         let h = heat(d);
         if !(u > 0.55 && rand!((d / 3.0).floor(), fr, s) < (u - 0.55) * 1.6) {
@@ -189,21 +181,17 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.dot(-d, y_at(d), c, if u < 0.85 { 1.0 } else { (1.0 - u) / 0.15 });
         }
         d += 0.5;
-    }
-    p.glow_line(-2.0, 1.0, -l * TRACE_GLOWS[0][0], 1.0, TRACE_GLOWS[0][1], f[4], TRACE_GLOWS[0][2] * gl);
-    p.glow_line(-2.0, 1.0, -l * TRACE_GLOWS[1][0], 1.0, TRACE_GLOWS[1][1], f[7], TRACE_GLOWS[1][2] * gl);
+    });
 
     // sparks of burning compound shed off the trace, dropping and cooling as they fall behind
     let sp = [f[7], f[6], f[4], f[3]];
     beat(t, D, o.num("sparks") as usize, s + 2.0, |r: &Rng| r.range(SPARK_LIFE[0], SPARK_LIFE[1]), |age, life, r, _| {
         let [x, y, vx, vy] = wake(-r.range(SPARK_X[0], l * SPARK_X[1]), 0.5 + r.range(SPARK_Y[0], SPARK_Y[1]), -r.range(SPARK_VX[0], SPARK_VX[1]), r.range(SPARK_VY[0], SPARK_VY[1]), age, v * 0.35, SPARK_DRAG, SPARK_FALL);
         if x > left + 8.0 {
-            spark(p, x, y, vx, vy, 1.0 - age / life, &sp, SPARK_GLOW, 0.012, SPARK_LEN);
+            p.glowing(sg, |p| spark(p, x, y, vx, vy, 1.0 - age / life, &sp, 0.012, SPARK_LEN));
         }
     });
 
     // the slug: a white-hot pointed round, pale-rimmed, its nose a point of light
-    p.sprite(SLUG, &[('w', WHITE), ('p', f[7]), ('y', f[6]), ('o', f[5])], -1.0, -1.0, &SpriteOpts::default());
-    p.glow(HEAD_GLOWS[0][0], 1.0, HEAD_GLOWS[0][1], f[4], HEAD_GLOWS[0][2] * gl);
-    p.glow(HEAD_GLOWS[1][0], 1.0, HEAD_GLOWS[1][1], WHITE, HEAD_GLOWS[1][2] * gl);
+    p.glowing(tg, |p| p.sprite(SLUG, &[('w', WHITE), ('p', f[7]), ('y', f[6]), ('o', f[5])], -1.0, -1.0, &SpriteOpts::default()));
 }

@@ -348,8 +348,6 @@ pub fn glint(p: &mut Painter, x: f64, y: f64, l: f64, ang: f64, c1: u32, c2: u32
         }
     }
     p.dot(x, y, WHITE, a);
-    p.glow(x, y, 4.0 + l * 1.4, c1, 0.5 * a);
-    p.glow(x, y, 2.0 + l * 0.5, WHITE, 0.4 * a);
 }
 
 /// `lifeLeft(life, t, end)`: the smaller of life and what's left before `end`.

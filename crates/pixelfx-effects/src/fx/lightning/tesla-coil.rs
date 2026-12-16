@@ -1,7 +1,7 @@
-//! The arcs (forking bolts re-struck every frame, inked with halo, body, core and light), their flicker and the
+//! The arcs (forking bolts re-struck every frame, inked with halo, body and core), their flicker and the
 //! zaps that strike the floor in a spray of sparks follow Sprite Fusion's open-source lightning and energy orb
 //! (https://www.spritefusion.com/pixel-art-vfx/lightning), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{crackle, crackle_margin, flight, flight_reach, puff, puff_margin, scorch, scorch_reach, spark, stroke, stroke_margin, zigzag, zigzag_fan, zigzag_reach, StrokeOpts, FLOOR0, SPARK_TRAIL};
+use super::lib_::{crackle, CRACKLE_MARGIN, flight, flight_reach, puff, puff_margin, scorch, scorch_reach, spark, stroke, stroke_margin, zigzag, zigzag_fan, zigzag_reach, StrokeOpts, FLOOR0, SPARK_TRAIL};
 use pixelfx::core::bounds::{ellipse_reach, glow_reach, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -30,16 +30,22 @@ pub static EFFECT: Effect = Effect {
             "tip_sparks": 3,
             "corona": 6,
             "brush": 2,
+            "arcs_glow": 1,
+            "torus_glow": 1,
+            "strikes_glow": 1,
             "seed": 4
         }"##,
         controls: &[
             Control { key: "arc_len", label: "Arc length", group: "Arcs", help: "How far the arcs lash out from the torus.", kind: ControlKind::Num { min: 0.5, max: 1.3, step: 0.05 } },
             Control { key: "volley", label: "Arcs per volley", group: "Arcs", help: "Arcs thrown in each big volley.", kind: ControlKind::Count { min: 1, max: 6 } },
             Control { key: "tip_sparks", label: "Tip sparks", group: "Arcs", help: "Sparks spat off each arc's tip as it strikes.", kind: ControlKind::Count { min: 0, max: 8 } },
+            Control::glow("arcs_glow", "Arcs"),
             Control { key: "corona", label: "Corona points", group: "Torus", help: "Glowing points of corona on the torus.", kind: ControlKind::Count { min: 0, max: 14 } },
             Control { key: "brush", label: "Brush discharges", group: "Torus", help: "Small crackles leaking from the torus.", kind: ControlKind::Count { min: 0, max: 6 } },
+            Control::glow("torus_glow", "Torus"),
             Control { key: "strike_reach", label: "Strike reach", group: "Floor strikes", help: "How far from the coil the floor strikes land.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
             Control { key: "strike_sparks", label: "Strike sparks", group: "Floor strikes", help: "Sparks thrown up where a strike hits the floor.", kind: ControlKind::Count { min: 0, max: 40 } },
+            Control::glow("strikes_glow", "Floor strikes"),
             Control { key: "palette", label: "Arc colours", group: "Colour", help: "Colours of the lightning, dark to bright.", kind: ControlKind::Palette },
             Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the sparks, bright to dark.", kind: ControlKind::Palette },
             Control { key: "copper", label: "Copper colours", group: "Colour", help: "Colours of the coil winding, dark to light.", kind: ControlKind::Palette },
@@ -63,27 +69,24 @@ const CBOT: f64 = -12.0;
 static IRON: LazyLock<Vec<u32>> = LazyLock::new(|| ramp(&["#120f18", "#1e1a27", "#2c2637", "#3f374d", "#5a5068"]));
 // an arc's brightness over the frames it lives
 const FL: [f64; 8] = [1.0, 0.7, 0.95, 0.55, 0.85, 0.45, 0.7, 0.35];
-// the floor: a pad under the coil, a glow over it, and the glow round the torus
+// the floor: a pad under the coil, and the glow over it (no drawn source, so it stays raw)
 const PAD: [f64; 2] = [15.0, 1.6];
 const FLOOR_GLOW: [f64; 2] = [-10.0, 58.0];
-const TOP_GLOW: f64 = 34.0;
 // the arcs: length, where they leave the torus (angle off the side), the angle they start at and how far it turns,
-// how they stray and fork, the glow at their root
+// how they stray and fork
 const ARC_L: [f64; 2] = [24.0, 52.0];
 const ARC_A: [f64; 2] = [0.15, 1.1];
 const ARC_TH0: [f64; 2] = [-1.15, 0.35];
 const ARC_TURN: f64 = 0.6;
 const ARC_JAG: f64 = 0.32;
 const ARC_FORKS: f64 = 0.75;
-const ROOT_GLOW: f64 = 10.0;
 // the strikes: how far out they land, their root on the torus, how they stray and fork, the ball where they land,
-// and the glows ([y, radius, strength], the second and the big one over the whole coil)
+// and the light over the whole coil (y, radius, strength; no drawn source, so it stays raw)
 const STRIKE_X: [f64; 2] = [38.0, 56.0];
 const STRIKE_PHI: f64 = 0.4;
 const ZAP_JAG: f64 = 0.22;
 const ZAP_FORKS: f64 = 0.55;
 const ZAP_BALL: f64 = 3.0;
-const ZAP_GLOWS: [[f64; 3]; 2] = [[-10.0, 40.0, 0.55], [-3.0, 12.0, 0.5]];
 const BIG_GLOW: [f64; 3] = [-50.0, 120.0, 0.25];
 const SCORCH_R: f64 = 7.0;
 // the puffs a strike leaves: x offsets, drift with the side, start y, rise, lift of the second, size
@@ -102,18 +105,21 @@ const TIP_SPREAD: f64 = 0.9;
 const TIP_V: [f64; 2] = [50.0, 150.0];
 const TIP_LIFE: [f64; 2] = [0.15, 0.35];
 const TIP_AT: f64 = 0.75;
-// the corona's distance off the torus and its glow; a brush discharge's length, jag and forks
+// the corona's distance off the torus; a brush discharge's length, jag and forks
 const CORONA_D: [f64; 2] = [1.0, 3.0];
-const CORONA_GLOW: f64 = 4.0;
 const BRUSH_L: [f64; 2] = [4.0, 10.0];
 const BRUSH_JAG: f64 = 0.4;
 const BRUSH_FORKS: f64 = 0.4;
 
-// the floor, coil and torus, the arcs and strikes with their light and sparks
+// the floor, coil and torus, the arcs and strikes with their sparks
 fn extent(o: &Opts) -> Extent {
     let (len_k, reach_k) = (o.num("arc_len"), o.num("strike_reach"));
-    let mut e = glow_reach(0.0, FLOOR_GLOW[0], FLOOR_GLOW[1], 0.14 + 0.25).union(ellipse_reach(0.0, 0.5, PAD[0], PAD[1])).union(glow_reach(0.0, TY, TOP_GLOW, 0.18 + 0.3));
-    e = e.union(ellipse_reach(0.0, TY, RR + TR, RR * SY + TR)).union(Extent::new(14.0, -(CTOP - 2.0), 14.0, 1.0));
+    let (arcs_k, strikes_k) = (o.num("arcs_glow"), o.num("strikes_glow"));
+    let mut e = glow_reach(0.0, FLOOR_GLOW[0], FLOOR_GLOW[1], (0.14 + 0.25) * arcs_k).union(ellipse_reach(0.0, 0.5, PAD[0], PAD[1]));
+    let mut torus = ellipse_reach(0.0, TY, RR + TR, RR * SY + TR);
+    e = e.union(Extent::new(14.0, -(CTOP - 2.0), 14.0, 1.0));
+    let mut strikes = Extent::ZERO;
+    let mut sparks_src = Extent::ZERO;
     // arcs leave the torus a little off either side and fan out; the tips sit in the same box
     let hub = RR + TR * 0.6;
     let (near, up) = (js::cos(ARC_A[1]) * hub, js::sin(ARC_A[1]) * RR * SY);
@@ -128,19 +134,19 @@ fn extent(o: &Opts) -> Extent {
             }
         }
     }
-    e = e.union(arcs.grow(stroke_margin(0.6, 0.4, 0.0).max(ROOT_GLOW)));
+    let arcs = arcs.grow(stroke_margin(0.6, 0.0));
     if o.num("brush") >= 1.0 {
         let fan = zigzag_fan([-PI, PI], BRUSH_L[1], BRUSH_JAG, true, 0.0);
         for x0 in [-(RR + TR * 0.8), RR + TR * 0.8] {
             for y0 in [TY - (RR * SY + TR * 0.6), TY + (RR * SY + TR * 0.6)] {
-                e = e.union(fan.translate(x0, y0).grow(crackle_margin(0.3)));
+                torus = torus.union(fan.translate(x0, y0).grow(CRACKLE_MARGIN));
             }
         }
     }
     if o.num("corona") >= 1.0 {
-        e = e.union(ellipse_reach(0.0, TY, RR + TR + CORONA_D[1] + 1.0 + CORONA_GLOW, RR * SY + TR + CORONA_D[1] * 0.7 + 1.0 + CORONA_GLOW));
+        torus = torus.union(ellipse_reach(0.0, TY, RR + TR + CORONA_D[1] + 1.0, RR * SY + TR + CORONA_D[1] * 0.7 + 1.0));
     }
-    e = e.union(glow_reach(0.0, BIG_GLOW[0], BIG_GLOW[1], BIG_GLOW[2]));
+    e = e.union(glow_reach(0.0, BIG_GLOW[0], BIG_GLOW[1], BIG_GLOW[2] * strikes_k));
     // the strikes land either side, `STRIKE_X` out (times the option)
     let xs = [STRIKE_X[0] * reach_k, STRIKE_X[1] * reach_k];
     let (sparks, tips) = (o.num("strike_sparks") >= 1.0, o.num("tip_sparks") >= 1.0);
@@ -149,15 +155,12 @@ fn extent(o: &Opts) -> Extent {
         let [x0, y0] = root(if side > 0.0 { STRIKE_PHI } else { PI - STRIKE_PHI }, -2.0);
         for x in xs {
             let sx = side * x;
-            e = e.union(zigzag_reach(x0, y0, sx, 0.0, ZAP_JAG, true, 0.0).grow(stroke_margin(0.95, 0.5, 0.0))).union(scorch_reach(sx, SCORCH_R)).union(reach(sx, -1.0, ZAP_BALL + 1.5));
-            for g in ZAP_GLOWS {
-                e = e.union(glow_reach(sx, g[0], g[1], g[2]));
-            }
+            strikes = strikes.union(zigzag_reach(x0, y0, sx, 0.0, ZAP_JAG, true, 0.0).grow(stroke_margin(0.95, 0.0))).union(scorch_reach(sx, SCORCH_R)).union(reach(sx, -1.0, ZAP_BALL + 1.5));
         }
         if sparks {
             let from = Fly::at(0.0, -1.0, STRIKE_LIFE[1]);
             let from = if side > 0.0 { from.x(xs[0], xs[1]) } else { from.x(-xs[1], -xs[0]) };
-            e = e.union(flight_reach(&from.polar([up - STRIKE_SPREAD, up + STRIKE_SPREAD], STRIKE_V), &FLOOR0).grow(SPARK_TRAIL));
+            strikes = strikes.union(flight_reach(&from.polar([up - STRIKE_SPREAD, up + STRIKE_SPREAD], STRIKE_V), &FLOOR0).grow(SPARK_TRAIL));
         }
     }
     let hx = xs[1] + PUFF_X[1] + PUFF_SHIFT;
@@ -165,10 +168,12 @@ fn extent(o: &Opts) -> Extent {
     if tips {
         let from = Fly::at(0.0, 0.0, TIP_LIFE[1]).x(-arcs.l, arcs.r).y(-arcs.t, arcs.b);
         for a in [[ARC_TH0[0] - TIP_SPREAD, ARC_TH0[1] + TIP_SPREAD], [PI - ARC_TH0[1] - TIP_SPREAD, PI - ARC_TH0[0] + TIP_SPREAD]] {
-            e = e.union(flight_reach(&from.polar(a, TIP_V), &FLOOR0).grow(SPARK_TRAIL));
+            sparks_src = sparks_src.union(flight_reach(&from.polar(a, TIP_V), &FLOOR0).grow(SPARK_TRAIL));
         }
     }
-    e
+    e = e.union(arcs).union(torus).union(strikes).union(sparks_src);
+    e = e.union(arcs).union(torus);
+    e.union(strikes).union(sparks_src)
 }
 
 struct Arc {
@@ -433,14 +438,15 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     }
     let act = js::min(1.0, (lit[0] + lit[1]) * 0.5);
     let ash = hex("#5b5566");
+    let (arcs_glow, torus_glow, strikes_glow) = (o.num("arcs_glow"), o.num("torus_glow"), o.num("strikes_glow"));
 
     // the floor
-    p.glow(0.0, FLOOR_GLOW[0], FLOOR_GLOW[1], c[3], 0.14 + 0.25 * act);
+    p.glow(0.0, FLOOR_GLOW[0], FLOOR_GLOW[1], c[3], (0.14 + 0.25 * act) * arcs_glow);
     p.on(Layer::Back);
     p.ellipse(0.0, 0.5, PAD[0], PAD[1], IRON[0], 1.0);
     for s in &strikes {
         let age = (((t - s.f0 / FPS) % P) + P) % P;
-        scorch(p, s.x, 0.0, SCORCH_R, js::pow(clamp01(1.0 - age / 1.1), 1.3), 1.0 - clamp01((age - 1.4) / 0.6), None);
+        p.glowing(strikes_glow, |p| scorch(p, s.x, 0.0, SCORCH_R, js::pow(clamp01(1.0 - age / 1.1), 1.3), 1.0 - clamp01((age - 1.4) / 0.6), None));
         for j in 0..2 {
             let fj = j as f64;
             let u = (age - 0.12 - fj * 0.18) / 1.2;
@@ -460,8 +466,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let l = a.l * len_k * if age == 0.0 { 0.75 } else { 1.0 };
         let r = rng!(seed, 21, a.f0, f);
         let bolt = zigzag(&r, x0, y0, x0 + js::cos(ang) * l, y0 + js::sin(ang) * l, ARC_JAG, ARC_FORKS, 1.0, 0.0);
-        stroke(p, &bolt, FL[age as usize], &c, 0.6, &StrokeOpts { light: 0.4, ..StrokeOpts::default() });
-        p.glow(x0, y0, ROOT_GLOW, c[5], 0.5 * FL[age as usize]);
+        p.glowing(arcs_glow, |p| stroke(p, &bolt, FL[age as usize], &c, 0.6, &StrokeOpts::default()));
     };
     // arcs off the back of the torus go behind the coil
     for a in &live {
@@ -470,9 +475,10 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     draw_coil(p, &cu, lit, &c);
-    draw_torus(p, &st, &c, lit);
+    p.glowing(torus_glow, |p| draw_torus(p, &st, &c, lit));
     // corona
     let rc = rng!(seed, 9, f);
+    p.glowing(torus_glow, |p| {
     for _ in 0..o.num("corona") as usize {
         let phi = rc.range(0.0, TAU);
         let d = rc.range(CORONA_D[0], CORONA_D[1]);
@@ -482,7 +488,6 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         if rc.chance(0.4) {
             p.px(x + js::cos(phi), y + js::sin(phi) * 0.6, c[2]);
         }
-        p.glow(x, y, CORONA_GLOW, c[3], 0.3);
     }
     // brush discharge
     for _ in 0..o.num("brush") as usize {
@@ -493,9 +498,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let l = rc.range(BRUSH_L[0], BRUSH_L[1]);
         let bolt = zigzag(&rc, x0, y0, x0 + js::cos(a) * l, y0 + js::sin(a) * l, BRUSH_JAG, BRUSH_FORKS, 1.0, 0.0);
         let k = rc.range(0.35, 0.65);
-        crackle(p, &bolt, k, &c, 0.3, 1.0);
+        crackle(p, &bolt, k, &c, 1.0);
     }
-    p.glow(0.0, TY, TOP_GLOW, c[3], 0.18 + 0.3 * act);
+    });
     for a in &live {
         if a.front {
             draw_arc(p, a);
@@ -510,14 +515,14 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             let [x0, y0] = root(s.phi, -2.0);
             let r = rng!(seed, 41, s.f0, f);
             let bolt = zigzag(&r, x0, y0, s.x, 0.0, ZAP_JAG, ZAP_FORKS, 1.0, 0.0);
-            stroke(p, &bolt, k, &c, if age == 0.0 { 0.95 } else { 0.8 }, &StrokeOpts { hero: age == 0.0, ..StrokeOpts::default() });
-            p.circle(s.x, -1.0, ZAP_BALL * k + 1.5, c[2], 1.0);
-            p.circle(s.x, -1.0, ZAP_BALL * k + 0.5, c[5], 1.0);
-            p.circle(s.x, -1.0, 2.0 * k, WHITE, 1.0);
-            p.glow(s.x, ZAP_GLOWS[0][0], ZAP_GLOWS[0][1], c[4], ZAP_GLOWS[0][2] * k);
-            p.glow(s.x, ZAP_GLOWS[1][0], ZAP_GLOWS[1][1], c[6], ZAP_GLOWS[1][2] * k);
+            p.glowing(strikes_glow, |p| {
+                stroke(p, &bolt, k, &c, if age == 0.0 { 0.95 } else { 0.8 }, &StrokeOpts { hero: age == 0.0, ..StrokeOpts::default() });
+                p.circle(s.x, -1.0, ZAP_BALL * k + 1.5, c[2], 1.0);
+                p.circle(s.x, -1.0, ZAP_BALL * k + 0.5, c[5], 1.0);
+                p.circle(s.x, -1.0, 2.0 * k, WHITE, 1.0);
+            });
             if age < 2.0 {
-                p.glow(0.0, BIG_GLOW[0], BIG_GLOW[1], c[3], BIG_GLOW[2] * k);
+                p.glow(0.0, BIG_GLOW[0], BIG_GLOW[1], c[3], BIG_GLOW[2] * k * strikes_glow);
             }
         }
         let stt = (((t - s.f0 / FPS) % P) + P) % P;
@@ -530,7 +535,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             let a = -PI / 2.0 + r.range(-STRIKE_SPREAD, STRIKE_SPREAD);
             let sp = r.range(STRIKE_V[0], STRIKE_V[1]);
             let [x, y, vx, vy] = flight(s.x, -1.0, js::cos(a) * sp, js::sin(a) * sp, stt, &FLOOR0);
-            spark(p, x, y, vx, vy, 1.0 - stt / life, &s_);
+            p.glowing(strikes_glow, |p| spark(p, x, y, vx, vy, 1.0 - stt / life, &s_));
         }
     }
     // sparks spat off the arc tips as they strike
@@ -549,7 +554,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             let b = ang + r.range(-TIP_SPREAD, TIP_SPREAD);
             let sp = r.range(TIP_V[0], TIP_V[1]);
             let [x, y, vx, vy] = flight(tx, ty, js::cos(b) * sp, js::sin(b) * sp, age, &FLOOR0);
-            spark(p, x, y, vx, vy, 1.0 - age / life, &s_);
+            p.glowing(arcs_glow, |p| spark(p, x, y, vx, vy, 1.0 - age / life, &s_));
         }
     }
 }

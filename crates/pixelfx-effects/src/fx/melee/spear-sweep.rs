@@ -1,6 +1,6 @@
 // The crescent, trace and glint recipe is adapted from Sprite Fusion's open-source slash, and the rolling dust and
 // grit from his explosion (https://www.spritefusion.com/pixel-art-vfx), MIT License, Copyright (c) 2026 Hugo Duprez.
-use super::lib_::{band, between, heading, lit, neg, on_swing, slash, slash_end, slash_reach, sparkle_over, stone, travel, xs, ys, Span, Stone, Swing, Travel, OUT_BACK_PEAK, SLASH_END_IN};
+use super::lib_::{band, between, heading, neg, slash, slash_end, slash_reach, sparkle_over, stone, travel, xs, ys, Span, Stone, Swing, Travel, OUT_BACK_PEAK, SLASH_END_IN};
 use pixelfx::core::bounds::{self, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -27,18 +27,20 @@ pub static EFFECT: Effect = Effect {
             "tip_sparks": 8,
             "wake": 6,
             "glint": 9,
-            "glow": 0.45,
+            "sweep_glow": 1,
+            "sparks_glow": 1,
             "seed": 10
         }"##,
         controls: &[
             Control { key: "radius", label: "Sweep radius", group: "Sweep", help: "How far the sweep reaches round the fighter, in pixels.", kind: ControlKind::Num { min: 34.0, max: 58.0, step: 1.0 } },
             Control { key: "width", label: "Sweep width", group: "Sweep", help: "How thick the crescent is.", kind: ControlKind::Num { min: 8.0, max: 26.0, step: 0.5 } },
-            Control { key: "glow", label: "Edge glow", group: "Sweep", help: "Strength of the light riding the edge.", kind: ControlKind::Num { min: 0.0, max: 0.9, step: 0.01 } },
             Control { key: "glint", label: "Tip glint", group: "Sweep", help: "Size of the star glint at the tip, in pixels.", kind: ControlKind::Num { min: 0.0, max: 14.0, step: 0.5 } },
+            Control::glow("sweep_glow", "Sweep"),
             Control { key: "grit", label: "Grit", group: "Dust", help: "How much grit the wind kicks up (chance per step).", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
             Control { key: "wake", label: "Wake puffs", group: "Dust", help: "Big puffs piled up past the tip.", kind: ControlKind::Count { min: 0, max: 14 } },
             Control { key: "glints", label: "Glints", group: "Sparks", help: "How many glints fly off the blade (chance per step).", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
             Control { key: "tip_sparks", label: "Tip sparks", group: "Sparks", help: "Sparks thrown off the tip as it stops.", kind: ControlKind::Count { min: 1, max: 16 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "palette", label: "Sweep colours", group: "Colour", help: "Ramp for the crescent, dark to light.", kind: ControlKind::Palette },
             Control { key: "sparks", label: "Spark colours", group: "Colour", help: "Colours of the flung sparks.", kind: ControlKind::Palette },
             Control { key: "stone", label: "Dust colour", group: "Colour", help: "Base colour of the dust and grit.", kind: ControlKind::Color },
@@ -102,15 +104,11 @@ const GLINT_DY: f64 = 40.0;
 const GLINT_LIFT: Span = [5.0, 20.0];
 const GLINT_LIFE: Span = [0.2, 0.4];
 const GLINT_SIZE: f64 = 0.6;
-// the tip's sparks (aim off the heading, speed, lift, life) and light (up, radius, strength), the sparkle's strength, the
-// light riding the edge (how far in, radius)
+// the tip's sparks (aim off the heading, speed, lift, life)
 const TIP_AIM: Span = [-0.5, 0.3];
 const TIP_V: Span = [120.0, 260.0];
 const TIP_LIFT: f64 = 40.0;
 const TIP_LIFE: Span = [0.12, 0.3];
-const TIP_LIGHT: (f64, f64, f64) = (-4.0, 50.0, 0.5);
-const SPARKLE_K: f64 = 0.55;
-const RIDE: (f64, f64) = (5.0, 36.0);
 // the wake past the tip: across from it, height, speed, rise, life, size
 const WAKE_X: Span = [-6.0, 4.0];
 const WAKE_Y: Span = [1.0, 4.0];
@@ -124,16 +122,18 @@ fn sweep(o: &Opts) -> Swing {
     Swing { cx: AT[0], cy: AT[1], r: o.num("radius"), sy: SY, k: K, rot: ROT, a0: A0, dir: -1.0, span: SPAN, w: o.num("width"), t0: 0.0, sweep: 0.13, hold: 0.05, trail: 0.3, ..Swing::DEFAULT }
 }
 
-// the crescent, its light, the dust and grit it kicks along its way, the glints off it and what the tip throws and piles up
+// the crescent, the dust and grit it kicks along its way, the glints off it, what the tip throws and piles up, and the
+// light the crescent and the sparks throw
 fn extent(o: &Opts) -> Extent {
     let on = |key: &str| o.num(key) > 0.0;
     let a = sweep(o);
-    let mut e = slash_reach(&a);
+    let mut body = slash_reach(&a);
     let path = band(&a, [0.0, a.span], [a.r; 2]);
     let end = Swing { r: a.r - SLASH_END_IN * a.w, ..a.clone() };
     let tip = band(&end, [a.span; 2], [end.r; 2]);
-    e = e.union(lit(band(&a, [0.0, a.span], [a.r - RIDE.0; 2]), RIDE.1, o.num("glow")));
-    e = e.union(sparkle_over(tip, o.num("glint") * OUT_BACK_PEAK, SPARKLE_K));
+    body = body.union(sparkle_over(tip, o.num("glint") * OUT_BACK_PEAK));
+    let mut e = body;
+    let mut bits = Extent::ZERO;
     let dust = Fly::over(xs(path), [DUST_AT[1] - DUST_UP[1], DUST_AT[0] - DUST_UP[0]], [-DUST_V[1], DUST_V[1]], neg(DUST_RISE), DUST_LIFE[1]);
     e = e.union(bounds::smoke(&dust, DUST_SIZE[1], false));
     if on("grit") {
@@ -142,18 +142,18 @@ fn extent(o: &Opts) -> Extent {
     }
     if on("glints") {
         let f = Fly::over(xs(path), ys(path), [-GLINT_V[1], GLINT_V[1]], [-GLINT_DY - GLINT_LIFT[1], GLINT_DY - GLINT_LIFT[0]], GLINT_LIFE[1]);
-        e = e.union(bounds::mote(&f, GLINT_SIZE));
+        bits = bits.union(bounds::mote(&f, GLINT_SIZE));
     }
-    e = e.union(lit(Extent::point(-tip.l, -tip.t + TIP_LIGHT.0).union(Extent::point(tip.r, tip.b + TIP_LIGHT.0)), TIP_LIGHT.1, TIP_LIGHT.2));
     if on("tip_sparks") {
         let aim = heading(&end, [a.span; 2]);
-        e = e.union(super::lib_::spark_reach(xs(tip), ys(tip), [aim[0] + TIP_AIM[0], aim[1] + TIP_AIM[1]], TIP_V, [TIP_LIFT; 2], TIP_LIFE[1]));
+        bits = bits.union(super::lib_::spark_reach(xs(tip), ys(tip), [aim[0] + TIP_AIM[0], aim[1] + TIP_AIM[1]], TIP_V, [TIP_LIFT; 2], TIP_LIFE[1]));
     }
     if on("wake") {
         let f = Fly::over([-tip.l + WAKE_X[0], tip.r + WAKE_X[1]], neg(WAKE_Y), WAKE_V, neg(WAKE_RISE), WAKE_LIFE[1]);
         e = e.union(bounds::smoke(&f, WAKE_SIZE[1], true));
     }
-    e
+    e = e.union(bits);
+    e.union(bits)
 }
 
 #[derive(Clone, Copy)]
@@ -171,7 +171,6 @@ struct SpearSweep {
     rg: Rng,
     st: Stone,
     ps: Particles,
-    lights: Lights,
     a: Swing,
     end: Travel,
     t: f64,
@@ -184,11 +183,14 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 7);
     let rg = Rng::new(o.num("seed"));
     let st = stone(o.color("stone"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(rg.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(o.ramp("sparks")), ..Default::default() });
+    for k in [P::SPARK, P::MOTE] {
+        ps.glow[k as usize] = o.num("sparks_glow");
+    }
     let a = Swing { ramp: c.clone(), ..sweep(o) };
     let end = slash_end(&a);
-    let k = Knobs { grit: o.num("grit"), glints: o.num("glints"), tip_sparks: o.num("tip_sparks") as usize, wake: o.num("wake") as usize, glint: o.num("glint"), glow: o.num("glow") };
-    Box::new(SpearSweep { c, rg, st, ps, lights: Lights::new(), a, end, t: 0.0, last_u: 0.0, done: false, k })
+    let k = Knobs { grit: o.num("grit"), glints: o.num("glints"), tip_sparks: o.num("tip_sparks") as usize, wake: o.num("wake") as usize, glint: o.num("glint"), glow: o.num("sweep_glow") };
+    Box::new(SpearSweep { c, rg, st, ps, a, end, t: 0.0, last_u: 0.0, done: false, k })
 }
 
 impl Sim for SpearSweep {
@@ -229,7 +231,6 @@ impl Sim for SpearSweep {
         self.last_u = uu;
         if !self.done && t >= a.sweep {
             self.done = true;
-            self.lights.add(end.x, end.y + TIP_LIGHT.0, TIP_LIGHT.1, c[3], TIP_LIGHT.2, 0.35);
             for _ in 0..self.k.tip_sparks {
                 let an = js::atan2(end.dy, end.dx) + between(rg, TIP_AIM);
                 let sp = between(rg, TIP_V);
@@ -249,28 +250,23 @@ impl Sim for SpearSweep {
             }
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        slash(p, &self.a, self.t, -1.0);
+        p.glowing(self.k.glow, |p| slash(p, &self.a, self.t, -1.0));
         self.ps.draw(p, Some(Pass::Back));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let (c, t, a, end) = (&self.c, self.t, &self.a, &self.end);
-        slash(p, a, t, 1.0);
-        let g = t - a.sweep * 0.6;
-        if g > 0.0 && g < 0.24 {
-            sparkle(p, end.x, end.y, self.k.glint * ease::out_back(js::min(1.0, g / 0.05)) * (1.0 - g / 0.24), c[5], c[3], SPARKLE_K);
-        }
-        // light rides the edge
-        if t < a.sweep + 0.12 {
-            let [x, y] = on_swing(a, a.r - RIDE.0, a.span * ease::out_expo(clamp01(t / a.sweep)));
-            p.glow(x, y, RIDE.1, c[3], self.k.glow * (1.0 - t / (a.sweep + 0.12)));
-        }
+        p.glowing(self.k.glow, |p| {
+            slash(p, a, t, 1.0);
+            let g = t - a.sweep * 0.6;
+            if g > 0.0 && g < 0.24 {
+                sparkle(p, end.x, end.y, self.k.glint * ease::out_back(js::min(1.0, g / 0.05)) * (1.0 - g / 0.24), c[5], c[3], 0.0);
+            }
+        });
         self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
     }
 }

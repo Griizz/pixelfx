@@ -1,5 +1,5 @@
 use super::lib_::{draw_word, spell, word_reach, Word, WordItem, WordStyle};
-use pixelfx::core::bounds::{glow_reach, reach, spark, sweep, trace, twinkle, Fly};
+use pixelfx::core::bounds::{reach, spark, trace, twinkle, Fly};
 use pixelfx::core::*;
 
 pub static EFFECT: Effect = Effect {
@@ -21,15 +21,19 @@ pub static EFFECT: Effect = Effect {
             "hold": 0.84,
             "spikes": 9,
             "sparks": 9,
+            "number_glow": 1,
+            "hit_glow": 1,
             "seed": 2
         }"##,
         controls: &[
             Control { key: "toss", label: "Toss speed", group: "Number", help: "How hard the number is thrown up.", kind: ControlKind::Num { min: 100.0, max: 220.0, step: 5.0 } },
             Control { key: "drift", label: "Sideways drift", group: "Number", help: "How fast it drifts to the side.", kind: ControlKind::Num { min: 0.0, max: 45.0, step: 1.0 } },
             Control { key: "bounce", label: "Bounciness", group: "Number", help: "How much of its speed it keeps on the hop.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
+            Control::glow("number_glow", "Number"),
             Control { key: "hold", label: "Hold time", group: "Timing", help: "Seconds before it starts to fade.", kind: ControlKind::Num { min: 0.5, max: 0.84, step: 0.02 } },
             Control { key: "spikes", label: "Hit spikes", group: "Hit", help: "Spikes of the hit star.", kind: ControlKind::Count { min: 3, max: 14 } },
             Control { key: "sparks", label: "Hit sparks", group: "Hit", help: "Sparks thrown out by the hit.", kind: ControlKind::Count { min: 1, max: 24 } },
+            Control::glow("hit_glow", "Hit"),
             Control { key: "palette", label: "Colours", group: "Colour", help: "Number and spark ramp, dark to light.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -45,8 +49,6 @@ const LAND: f64 = -8.0;
 // number's gravity, drag and spring size (rest, swing, decay, rate), its lift as it fades and the dust stars
 // (offset, life, size)
 const HIT_Y: f64 = -4.0;
-const HIT_GLOW: [f64; 2] = [30.0, 0.7];
-const HIT_FLASH: [f64; 2] = [14.0, 0.6];
 const SPIKE_LEN: [f64; 2] = [8.0, 14.0];
 const SPIKE_BIG: f64 = 1.3;
 const RING: [f64; 3] = [3.0, 10.0, 2.0];
@@ -61,7 +63,6 @@ const SPRING: [f64; 4] = [2.0, 1.4, 22.0, 30.0];
 const SQUASH_X: f64 = 0.18;
 const STRETCH_Y: f64 = 1.1;
 const LIFT: f64 = 6.0;
-const NUM_GLOW: [f64; 2] = [18.0, 0.7];
 const STAR_X: f64 = 14.0;
 const STAR_V: [f64; 2] = [15.0, 35.0];
 const STAR_LIFE: f64 = 0.35;
@@ -74,19 +75,17 @@ fn extent(o: &Opts) -> Extent {
     let (toss, drift) = (o.num("toss"), o.num("drift"));
     let word = spell(&o.text("text"), "big");
     let hit = |r: f64| reach(0.0, HIT_Y, r);
-    let mut e = glow_reach(0.0, HIT_Y, HIT_GLOW[0], HIT_GLOW[1])
-        .union(glow_reach(0.0, HIT_Y, HIT_FLASH[0], HIT_FLASH[1]))
-        .union(glow_reach(0.0, HIT_Y, 4.0 + 2.0 * SPARKLE_ARM, 0.6))
-        .union(hit(SPARKLE_ARM))
-        .union(hit(RING[0] + RING[1] + RING[2]));
+    let mut star = hit(SPARKLE_ARM).union(hit(RING[0] + RING[1] + RING[2]));
     if o.num("spikes") > 0.0 {
-        e = e.union(hit(SPIKE_LEN[1] * SPIKE_BIG + 1.0));
+        star = star.union(hit(SPIKE_LEN[1] * SPIKE_BIG + 1.0));
     }
+    let mut e = star;
     if o.num("sparks") > 0.0 {
-        e = e.union(spark(&Fly::at(0.0, HIT_Y, SPARK_LIFE[1]).polar([SPARK_ANGLE[0], SPARK_ANGLE[1] + SPARK_TILT], SPARK_V), f64::INFINITY));
+        let s = spark(&Fly::at(0.0, HIT_Y, SPARK_LIFE[1]).polar([SPARK_ANGLE[0], SPARK_ANGLE[1] + SPARK_TILT], SPARK_V), f64::INFINITY);
+        e = e.union(s);
     }
-    let stars = Fly::over([-STAR_X, drift / DRAG_X + STAR_X], [LAND - 2.0, LAND + 1.0], [-STAR_V[1], STAR_V[1]], [-20.0, -5.0], STAR_LIFE);
-    e = e.union(twinkle(&stars, STAR_SIZE));
+    let stars = twinkle(&Fly::over([-STAR_X, drift / DRAG_X + STAR_X], [LAND - 2.0, LAND + 1.0], [-STAR_V[1], STAR_V[1]], [-20.0, -5.0], STAR_LIFE), STAR_SIZE);
+    e = e.union(stars);
     // the flight ends where `y` is back at `LAND`
     let land = 2.0 * toss / GRAVITY_NUM;
     let size = |t: f64| SPRING[0] + SPRING[1] * js::exp(-t * SPRING[2]) * js::cos(t * SPRING[3]);
@@ -105,8 +104,8 @@ fn extent(o: &Opts) -> Extent {
         [x + hw, y]
     });
     let (x, y) = ([l[0], r[1]], [t[0], b[1]]);
-    e = e.union(word_reach(x, y, 1.0, 0.0));
-    e.union(sweep(glow_reach(0.0, 0.0, NUM_GLOW[0], NUM_GLOW[1]), [0.0, drift / DRAG_X], y))
+    let number = word_reach(x, y, 1.0, 0.0);
+    e.union(number)
 }
 
 // the number is a little body: thrown up and out, it lands, hops once and settles
@@ -124,7 +123,8 @@ struct DamageNumber {
     r: Rng,
     word: Word,
     ps: Particles,
-    lights: Lights,
+    hit_glow: f64,
+    number_glow: f64,
     n: Body,
     spikes: Vec<[f64; 2]>,
     t: f64,
@@ -138,12 +138,13 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let r = Rng::new(o.num("seed"));
     let word = spell(&o.text("text"), "big");
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[7], c[6], c[4], c[2]]), ..Default::default() });
-    let lights = Lights::new();
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[7], c[6], c[4], c[2]]), ..Default::default() });
+    ps.glow[P::SPARK as usize] = o.num("hit_glow");
+    ps.glow[P::STAR as usize] = o.num("number_glow");
     let n = Body { x: 0.0, y: LAND, vx: o.num("drift"), vy: -o.num("toss"), sq: 0.0, hops: 0 };
     let ns = o.num("spikes") as usize;
     let spikes = (0..ns).map(|i| [(i as f64 / ns as f64) * TAU + r.range(-0.2, 0.2), r.range(SPIKE_LEN[0], SPIKE_LEN[1])]).collect();
-    Box::new(DamageNumber { c, r, word, ps, lights, n, spikes, t: 0.0, hit: false, hold: o.num("hold"), bounce: o.num("bounce"), sparks: o.num("sparks") as usize })
+    Box::new(DamageNumber { c, r, word, ps, hit_glow: o.num("hit_glow"), number_glow: o.num("number_glow"), n, spikes, t: 0.0, hit: false, hold: o.num("hold"), bounce: o.num("bounce"), sparks: o.num("sparks") as usize })
 }
 
 impl Sim for DamageNumber {
@@ -152,8 +153,6 @@ impl Sim for DamageNumber {
         self.t += dt;
         if !self.hit {
             self.hit = true;
-            self.lights.add(0.0, HIT_Y, HIT_GLOW[0], c[5], HIT_GLOW[1], 0.25);
-            self.lights.add(0.0, HIT_Y, HIT_FLASH[0], WHITE, HIT_FLASH[1], 0.08);
             for i in 0..self.sparks {
                 let an = r.range(SPARK_ANGLE[0], SPARK_ANGLE[1]) + (if i % 2 != 0 { SPARK_TILT } else { 0.0 });
                 let sp = r.range(SPARK_V[0], SPARK_V[1]);
@@ -186,7 +185,6 @@ impl Sim for DamageNumber {
         }
         n.sq = js::max(0.0, n.sq - dt / 0.09);
         self.ps.update(dt);
-        self.lights.update(dt);
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
@@ -194,7 +192,7 @@ impl Sim for DamageNumber {
         // the hit: two frames of a spiky white-hot star, then a glint and a ring where the blow landed
         if t < 0.07 {
             let big = t < 0.035;
-            for (i, &[an, l0]) in self.spikes.iter().enumerate() {
+            p.glowing(self.hit_glow, |p| for (i, &[an, l0]) in self.spikes.iter().enumerate() {
                 let l = l0 * (if big { 1.0 } else { SPIKE_BIG });
                 let ca = js::cos(an);
                 let sa = js::sin(an);
@@ -205,16 +203,16 @@ impl Sim for DamageNumber {
                 }
                 let f = if big { 0.0 } else { l * 0.45 };
                 p.line(ca * f, -4.0 + sa * f, ca * l, -4.0 + sa * l, if big { WHITE } else if i % 2 != 0 { c[6] } else { c[5] }, 1.0);
-            }
+            });
             if big {
-                p.circle(0.0, -4.0, 3.2, WHITE, 1.0);
+                p.glowing(self.hit_glow, |p| p.circle(0.0, -4.0, 3.2, WHITE, 1.0));
             }
         } else if t < 0.16 {
-            sparkle(p, 0.0, HIT_Y, SPARKLE_ARM * (1.0 - (t - 0.07) / 0.09), WHITE, c[5], 0.6);
+            p.glowing(self.hit_glow, |p| sparkle(p, 0.0, HIT_Y, SPARKLE_ARM * (1.0 - (t - 0.07) / 0.09), WHITE, c[5], 0.0));
         }
         let rk = t / 0.22;
         if rk < 1.0 {
-            p.ring(0.0, HIT_Y, RING[0] + RING[1] * ease::out_cubic(rk), js::max(1.0, RING[2] * (1.0 - rk)), if rk < 0.4 { WHITE } else { c[5] }, 1.2 - rk);
+            p.glowing(self.hit_glow * (1.0 - rk), |p| p.ring(0.0, HIT_Y, RING[0] + RING[1] * ease::out_cubic(rk), js::max(1.0, RING[2] * (1.0 - rk)), if rk < 0.4 { WHITE } else { c[5] }, 1.2 - rk));
         }
         self.ps.draw(p, None);
         // the number: punches out big and white, springs to size, squashes as it lands, then lifts and fades
@@ -240,13 +238,13 @@ impl Sim for DamageNumber {
                 .iter()
                 .filter_map(|l| l.g.map(|g| WordItem { g, x: x0 + l.x * sx, y: y0, sx, sy, a: 1.0 - out, flash, slant: 0.0 }))
                 .collect();
-            draw_word(
+            // brighter as it punches out
+            let punch = if t < 0.1 { 1.0 - t / 0.1 } else { 0.0 };
+            p.glowing(self.number_glow * ((1.0 - out) + 1.33 * punch), |p| draw_word(
                 p,
                 &items,
                 &WordStyle { fill: vec![c[3], c[3], c[4], c[5]], edge: Some(c[6]), under: Some(c[2]), outline: c[0], shadow: scale(c[0], 0.5), ..WordStyle::default() },
-            );
-            p.glow(n.x, y0 + h / 2.0, NUM_GLOW[0], c[4], 0.3 * (1.0 - out) + (if t < 0.1 { 0.4 * (1.0 - t / 0.1) } else { 0.0 }));
+            ));
         }
-        self.lights.draw(p);
     }
 }

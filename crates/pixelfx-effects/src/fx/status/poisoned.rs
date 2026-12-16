@@ -26,16 +26,24 @@ pub static EFFECT: Effect = Effect {
             "waves": 2,
             "tint": 0.22,
             "ring": 22,
+            "sickness_glow": 1,
+            "veins_glow": 1,
+            "blisters_glow": 1,
+            "pulse_glow": 1,
             "seed": 5
         }"##,
         controls: &[
             Control { key: "waves", label: "Green waves", group: "Sickness", help: "Waves of green rolling up the body per cycle.", kind: ControlKind::Count { min: 1, max: 4 } },
             Control { key: "tint", label: "Green tint", group: "Sickness", help: "How green the body stays between waves.", kind: ControlKind::Num { min: 0.0, max: 0.5, step: 0.02 } },
+            Control::glow("sickness_glow", "Sickness"),
             Control { key: "vein_count", label: "Veins", group: "Veins", help: "Dark veins creeping out of the wound.", kind: ControlKind::Count { min: 1, max: 8 } },
             Control { key: "vein_len", label: "Vein length", group: "Veins", help: "How far the veins creep.", kind: ControlKind::Num { min: 6.0, max: 18.0, step: 1.0 } },
+            Control::glow("veins_glow", "Veins"),
             Control { key: "blisters", label: "Blisters", group: "Blisters", help: "Blisters swelling on each beat.", kind: ControlKind::Count { min: 1, max: 6 } },
             Control { key: "spray", label: "Pop spray", group: "Blisters", help: "Droplets thrown when a blister pops.", kind: ControlKind::Count { min: 0, max: 12 } },
+            Control::glow("blisters_glow", "Blisters"),
             Control { key: "ring", label: "Ring size", group: "Pulse", help: "How far the green ring pulses out across the floor, in pixels.", kind: ControlKind::Num { min: 10.0, max: 28.0, step: 1.0 } },
+            Control::glow("pulse_glow", "Pulse"),
             Control { key: "palette", label: "Poison colours", group: "Colour", help: "Green ramp, dark to light.", kind: ControlKind::Palette },
             Control { key: "veins", label: "Vein colour", group: "Colour", help: "Colour of the veins.", kind: ControlKind::Color },
         ],
@@ -71,57 +79,56 @@ fn since(t: f64) -> f64 {
     ((t % TICK) + TICK) % TICK
 }
 
-// the sway leans `LEAN` px at most and a wobble adds one; the floor shade is an ellipse (radii, height); the sick
-// light (radius, strength, surge, height as part of the body)
+// the sway leans `LEAN` px at most and a wobble adds one; the sick light (no pixels of its own, so the sickness glow
+// scales it: radius, strength, surge, height as part of the body)
 const LEAN: f64 = 1.3;
-const FLOOR: (f64, f64, f64) = (24.0, 4.0, 0.5);
 const SICK_GLOW: (f64, f64, f64, f64) = (26.0, 0.14, 0.2, 0.45);
 // the ring: from `RING_R0` out by the `ring` option, flat to `RING_SY`, `RING_TH` thick at first
 const RING_R0: f64 = 5.0;
 const RING_SY: f64 = 0.18;
 const RING_TH: f64 = 2.5;
-// the wound's glow, a blister (size range, disc over its size, glow), its pop (glow, spray: gap past the blister, out, up)
-const WOUND_GLOW: (f64, f64) = (6.0, 0.3);
+// a blister (size range, disc over its size), its pop's spray (gap past the blister, out, up)
 const BLISTER_R: (f64, f64) = (1.1, 1.8);
 const BLISTER_RIM: f64 = 0.6;
-const BLISTER_GLOW: (f64, f64) = (4.0, 0.3);
-const POP_GLOW: (f64, f64) = (6.0, 0.4);
 const SPRAY: (f64, f64, f64) = (0.5, 3.5, 2.0);
 // sweat hissing on the floor: line (half-length, spread), dots (spread, spread out, height, lift, drop), vapour disc
-// (sway, height, rise, radius, swell), glow (radius, strength, height)
+// (sway, height, rise, radius, swell)
 const HISS_LINE: (f64, f64) = (1.0, 2.0);
 const HISS_DOT: (f64, f64, f64, f64, f64) = (2.0, 3.0, 2.0, 1.0, 5.0);
 const HISS_DISC: (f64, f64, f64, f64, f64) = (1.5, 3.0, 6.0, 1.0, 1.5);
-const HISS_GLOW: (f64, f64, f64) = (5.0, 0.35, -1.5);
 
 // the swaying body with its wound, veins and blisters (which pop into spray), sweat running down to hiss on the floor,
-// the ring on the floor and its shade, and the sick light
+// the ring on the floor, and the sick light
 fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let sway = js::round(LEAN + 1.0);
     let (x, y) = ([a.x - sway, a.x + a.w + sway], [a.y, a.y + a.h]);
     let spray = BLISTER_R.1 + SPRAY.0 + SPRAY.1;
     let blister = bounds::reach(0.0, 0.0, BLISTER_R.1 + BLISTER_RIM)
-        .union(glow_reach(0.0, 0.0, BLISTER_GLOW.0, BLISTER_GLOW.1))
-        .union(glow_reach(0.0, 0.0, POP_GLOW.0, POP_GLOW.1))
         .union(bounds::reach(0.0, 0.0, spray).plus(rect([0.0; 2], [-SPRAY.2, 0.0])));
-    // sweat starts on the eyes and hands, runs down to the floor and hisses: a line, dots, vapour and a glow
+    // sweat starts on the eyes and hands, runs down to the floor and hisses: a line, dots and vapour
     let line = HISS_LINE.0 + HISS_LINE.1;
     let dots = HISS_DOT.0 + HISS_DOT.1;
     let hiss = rect([-line, line], [-1.0, -1.0])
         .grow(1.0)
         .union(rect([-dots, dots], [-(HISS_DOT.2 + HISS_DOT.3 + HISS_DOT.4 / 4.0), 0.0]).grow(1.0))
-        .union(sweep(bounds::reach(0.0, 0.0, HISS_DISC.3 + HISS_DISC.4), [-HISS_DISC.0, HISS_DISC.0], [-HISS_DISC.1 - HISS_DISC.2, -HISS_DISC.1]))
-        .union(glow_reach(0.0, HISS_GLOW.2, HISS_GLOW.0, HISS_GLOW.1));
+        .union(sweep(bounds::reach(0.0, 0.0, HISS_DISC.3 + HISS_DISC.4), [-HISS_DISC.0, HISS_DISC.0], [-HISS_DISC.1 - HISS_DISC.2, -HISS_DISC.1]));
     let ring = RING_R0 + o.num("ring");
+    let ring = ellipse_reach(0.0, 0.0, ring, ring * RING_SY);
+    let blisters = sweep(blister, x, [a.y + 4.0, a.y + a.h]);
+    let hiss = sweep(hiss, [x[0] - 1.0, x[1] + 1.0], [0.0; 2]);
+    let wound = sweep(bounds::reach(0.0, 0.0, 1.0), x, y);
     sweep(actor_box(a), [-sway, sway], [0.0; 2])
-        .union(sweep(glow_reach(0.0, 0.0, WOUND_GLOW.0, WOUND_GLOW.1), x, y))
-        .union(sweep(blister, x, [a.y + 4.0, a.y + a.h]))
-        .union(sweep(hiss, [x[0] - 1.0, x[1] + 1.0], [0.0; 2]))
+        .union(wound)
+        .union(wound)
+        .union(blisters)
+        .union(blisters)
+        .union(hiss)
+        .union(hiss)
         .union(rect([x[0] - 1.0, x[1] + 1.0], [a.y - 2.0, 0.0]).grow(1.0))
-        .union(ellipse_reach(0.0, 0.0, ring, ring * RING_SY))
-        .union(ellipse_reach(0.0, FLOOR.2, FLOOR.0, FLOOR.1))
-        .union(glow_reach(0.0, a.y + a.h * SICK_GLOW.3, SICK_GLOW.0, SICK_GLOW.1 + SICK_GLOW.2))
+        .union(ring)
+        .union(ring)
+        .union(glow_reach(0.0, a.y + a.h * SICK_GLOW.3, SICK_GLOW.0, (SICK_GLOW.1 + SICK_GLOW.2) * o.num("sickness_glow")))
 }
 /// The effect draws the whole (sick, swaying) body, so the stand-in is hidden throughout.
 pub fn actor_alpha(_t: f64, _o: &Opts) -> f64 {
@@ -219,19 +226,11 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let pc = fit(&o.ramp("palette"), 8);
     let ring = o.num("ring");
     let ph = since(t);
-    // a green ring pulses out across the floor on the tick (far half), the floor glows sick
+    // a green ring pulses out across the floor on the tick (far half), lighting it
     let k = ph / 0.55;
     if k < 1.0 {
-        band(p, 0.0, 0.0, RING_R0 + ring * k.sqrt(), RING_SY, js::max(1.0, RING_TH * (1.0 - k)), 1.0 - k, &[pc[3], pc[4], pc[5], pc[6]], |g| js::sin(g) < 0.0, false);
+        p.glowing(o.num("pulse_glow"), |p| band(p, 0.0, 0.0, RING_R0 + ring * k.sqrt(), RING_SY, js::max(1.0, RING_TH * (1.0 - k)), 1.0 - k, &[pc[3], pc[4], pc[5], pc[6]], |g| js::sin(g) < 0.0, false));
     }
-    p.shade(-28.0, -3.0, 28.0, 6.0, |x, y, out| {
-        let d = js::hypot(x / FLOOR.0, (y - FLOOR.2) / FLOOR.1);
-        if d < 1.0 {
-            out.l = pc[4];
-            out.k = (0.14 + 0.2 * js::exp(-ph / 0.2)) * (1.0 - d) * (1.0 - d);
-        }
-        0
-    });
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -264,11 +263,12 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     let [wx, wy] = b.wound;
-    p.px(a.x + wx + off(wy), a.y + wy, pc[6]);
-    p.px(a.x + wx + off(wy) - 1.0, a.y + wy, pc[3]);
-    p.glow(a.x + wx, a.y + wy, WOUND_GLOW.0, pc[5], WOUND_GLOW.1);
+    p.glowing(o.num("veins_glow"), |p| {
+        p.px(a.x + wx + off(wy), a.y + wy, pc[6]);
+        p.px(a.x + wx + off(wy) - 1.0, a.y + wy, pc[3]);
+    });
     // blisters: on the tick they swell up out of the skin, shine, and pop
-    for bl in &b.blisters[tick as usize] {
+    p.glowing(o.num("blisters_glow"), |p| for bl in &b.blisters[tick as usize] {
         let x = a.x + bl.x + off(bl.y);
         let y = a.y + bl.y;
         let grow2 = clamp(ph / 0.16, 0.0, 1.0);
@@ -280,7 +280,6 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             if r > 0.8 {
                 p.px(x - 0.5, y - 0.8, WHITE);
             }
-            p.glow(x, y, BLISTER_GLOW.0, pc[5], BLISTER_GLOW.1 * grow2);
         } else if ph < 0.56 {
             let k = (ph - 0.38) / 0.18;
             for j in 0..spray {
@@ -288,9 +287,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
                 let d = bl.r + SPRAY.0 + k * SPRAY.1;
                 p.dot(x + js::cos(an) * d, y + js::sin(an) * d - k * SPRAY.2, if j % 2 != 0 { pc[6] } else { pc[5] }, 1.2 - k);
             }
-            p.glow(x, y, POP_GLOW.0, pc[6], POP_GLOW.1 * (1.0 - k));
         }
-    }
+    });
     // toxic sweat: beads gather, run, fall and hiss on the floor
     for (i, &[sx, sy]) in b.sweat.iter().enumerate() {
         p.on(Layer::Base);
@@ -323,22 +321,23 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
         // the hiss: a green fleck spreads, a wisp of vapour curls up, sizzle sparks
         let k = hh / 0.4;
-        p.on(Layer::Back);
-        p.line(x - HISS_LINE.0 - k * HISS_LINE.1, -1.0, x + HISS_LINE.0 + k * HISS_LINE.1, -1.0, pc[if k < 0.4 { 6 } else { 4 }], 1.2 - k);
-        p.on(Layer::Front);
-        for j in 0..3 {
-            let jf = j as f64;
-            p.dot(x + (jf - 1.0) * (HISS_DOT.0 + HISS_DOT.1 * k), -HISS_DOT.2 - jf % 2.0 * HISS_DOT.3 - HISS_DOT.4 * k * (1.0 - k), pc[6], 1.0 - k);
-        }
-        p.disc(x + js::sin(k * 6.0) * HISS_DISC.0, -HISS_DISC.1 - k * HISS_DISC.2, HISS_DISC.3 + HISS_DISC.4 * k, pc[5], 0.35 * (1.0 - k));
-        p.glow(x, HISS_GLOW.2, HISS_GLOW.0, pc[5], HISS_GLOW.1 * (1.0 - k));
+        p.glowing(o.num("sickness_glow"), |p| {
+            p.on(Layer::Back);
+            p.line(x - HISS_LINE.0 - k * HISS_LINE.1, -1.0, x + HISS_LINE.0 + k * HISS_LINE.1, -1.0, pc[if k < 0.4 { 6 } else { 4 }], 1.2 - k);
+            p.on(Layer::Front);
+            for j in 0..3 {
+                let jf = j as f64;
+                p.dot(x + (jf - 1.0) * (HISS_DOT.0 + HISS_DOT.1 * k), -HISS_DOT.2 - jf % 2.0 * HISS_DOT.3 - HISS_DOT.4 * k * (1.0 - k), pc[6], 1.0 - k);
+            }
+            p.disc(x + js::sin(k * 6.0) * HISS_DISC.0, -HISS_DISC.1 - k * HISS_DISC.2, HISS_DISC.3 + HISS_DISC.4 * k, pc[5], 0.35 * (1.0 - k));
+        });
     }
     // the near half of the floor ring
     p.on(Layer::Back);
     let k = ph / 0.55;
     if k < 1.0 {
-        band(p, 0.0, 0.0, RING_R0 + ring * k.sqrt(), RING_SY, js::max(1.0, RING_TH * (1.0 - k)), 1.0 - k, &[pc[3], pc[4], pc[5], pc[6]], |g| js::sin(g) >= 0.0, false);
+        p.glowing(o.num("pulse_glow"), |p| band(p, 0.0, 0.0, RING_R0 + ring * k.sqrt(), RING_SY, js::max(1.0, RING_TH * (1.0 - k)), 1.0 - k, &[pc[3], pc[4], pc[5], pc[6]], |g| js::sin(g) >= 0.0, false));
     }
     // a sick light on the body, surging with the tick
-    p.glow(0.0, a.y + h * SICK_GLOW.3, SICK_GLOW.0, pc[4], SICK_GLOW.1 + SICK_GLOW.2 * js::exp(-ph / 0.18));
+    p.glow(0.0, a.y + h * SICK_GLOW.3, SICK_GLOW.0, pc[4], (SICK_GLOW.1 + SICK_GLOW.2 * js::exp(-ph / 0.18)) * o.num("sickness_glow"));
 }

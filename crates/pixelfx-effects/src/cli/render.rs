@@ -6,7 +6,8 @@
 //!   pixelfx render ui/level-up --all     every frame in the contact sheet
 //!   pixelfx render fire/torch --opts '{"palette":["#102","#215","#43a","#8cf","#fff"]}'
 //!
-//! Options: --gif --mp4 --sheet (a transparent PNG per layer, <name>.<layer>.png, + <name>.json) --all --max N (frames
+//! Options: --gif --mp4 --sheet (a transparent PNG per layer, <name>.<layer>.png, a grey
+//! <name>.<layer>.emit.png for each layer that emits light, + <name>.json) --all --max N (frames
 //! in the contact sheet) --zoom N (contact sheet scale) --scale N (GIF/MP4) --bg dark|ground|sky|light|black|none
 //! --seed N --fps N --opts JSON --out DIR --no-actor --loops N (repeat a loop in the GIF/MP4)
 //! --flat (one sheet instead of layers: no layers.png, --sheet writes <name>.png + <name>.json)
@@ -96,15 +97,18 @@ pub fn run(args: &[String]) -> i32 {
             if flags.on("sheet") {
                 let name = id.split('/').nth(1).unwrap_or("");
                 let json = if flat_only {
-                    let (png, json) = sprite_sheet(&id, fx, &r, name, true);
+                    let (_, png, json) = flat_sheet(&id, fx, &opts, name);
                     made.push(save(&pjoin(&[&dir, &format!("{name}.png")]), &png));
                     json
                 } else {
                     let (pngs, json) = layer_sheets(&id, fx, Bake::new(fx, &opts), name);
-                    let written: Vec<_> = pngs.iter().map(|(l, _)| *l).collect();
+                    let written: Vec<_> = pngs.iter().map(LayerSheet::listed).collect();
                     remove_stale_layers(&pjoin(&[&dir, name]), &written);
-                    for (l, png) in pngs {
-                        made.push(save(&pjoin(&[&dir, &format!("{name}.{}.png", l.name())]), &png));
+                    for LayerSheet { layer, png, emit } in pngs {
+                        made.push(save(&pjoin(&[&dir, &format!("{name}.{}.png", layer.name())]), &png));
+                        if let Some(emit) = emit {
+                            made.push(save(&pjoin(&[&dir, &format!("{name}.{}.emit.png", layer.name())]), &emit));
+                        }
                     }
                     json
                 };

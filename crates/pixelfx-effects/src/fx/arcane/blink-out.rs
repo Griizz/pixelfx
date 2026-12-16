@@ -2,7 +2,7 @@
 // floor, a fading afterimage) is adapted from Sprite Fusion's open-source blink
 // (https://www.spritefusion.com/pixel-art-vfx/movement), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{shades, squeezed};
-use pixelfx::core::bounds::{cell_box, drift, ellipse_reach, glow_radius, glow_reach, mote, reach, spark, twinkle, Fly, EMBER};
+use pixelfx::core::bounds::{cell_box, drift, ellipse_reach, glow_reach, mote, reach, spark, twinkle, Fly, EMBER};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -10,16 +10,10 @@ const OUT: f64 = 0.32;
 const SQUEEZE: f64 = 0.12;
 const COLLAPSE: f64 = 0.08;
 const POP: f64 = OUT + SQUEEZE + COLLAPSE;
-// what reaches: the streaks (distance and tail), the lights (radius, strength, height above the chest), the glows of
-// the gathering, flash, squeeze and line and on the floor, the ring (start radius, tilt), and what the pop throws:
-// fragments (x, vx, vy, life, size), sparks and stars (speed, flattening, lift, life, size)
+// what reaches: the streaks (distance and tail), the pool of light on the floor, the ring (start radius, tilt), and what
+// the pop throws: fragments (x, vx, vy, life, size), sparks and stars (speed, flattening, lift, life, size)
 const STREAK_D: [f64; 2] = [22.0, 44.0];
 const STREAK_TAIL: f64 = 7.0;
-const LIGHT: [(f64, f64, f64); 4] = [(54.0, 0.9, 6.0), (26.0, 0.8, 0.0), (58.0, 0.9, 6.0), (24.0, 0.9, 0.0)];
-const GATHER_GLOW: (f64, f64) = (30.0, 0.5);
-const FLASH_GLOW: (f64, f64) = (40.0, 0.8);
-const SQUEEZE_GLOW: (f64, f64) = (34.0, 0.8);
-const LINE_GLOW: (f64, f64) = (30.0, 0.9);
 const FLOOR_GLOW: (f64, f64) = (26.0, 0.3);
 const RING_R0: f64 = 4.0;
 const RING_TILT: f64 = 0.2;
@@ -49,13 +43,15 @@ pub static EFFECT: Effect = Effect {
         bg: "ground",
         actor: 2,
         // palette: PAL.arcane
-        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "streaks": 0.7, "bits": 110, "sparks": 18, "stars": 14, "flash": 22, "afterimage": 0.5, "ring_radius": 30, "ring_width": 3, "seed": 11 }"##,
+        options: r##"{ "palette": ["#140a26", "#2b1252", "#481c88", "#6b2cc0", "#9a48ec", "#c684ff", "#ecc8ff", "#ffffff"], "streaks": 0.7, "gathering_glow": 1, "bits": 110, "sparks": 18, "stars": 14, "flash": 22, "pop_glow": 1, "afterimage": 0.5, "ring_radius": 30, "ring_width": 3, "seed": 11 }"##,
         controls: &[
             Control { key: "streaks", label: "Gather streaks", group: "Gathering", help: "How often a streak of light rushes in to the chest.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
+            Control::glow("gathering_glow", "Gathering"),
             Control { key: "flash", label: "Flash size", group: "Pop", help: "Size of the flash when the caster pops away.", kind: ControlKind::Num { min: 8.0, max: 34.0, step: 1.0 } },
             Control { key: "bits", label: "Fragments", group: "Pop", help: "Bits of the caster that fly off and drift up.", kind: ControlKind::Count { min: 0, max: 200 } },
             Control { key: "sparks", label: "Sparks", group: "Pop", help: "Sparks thrown out when the line bursts.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "stars", label: "Stars", group: "Pop", help: "Stars and motes scattered at the pop.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control::glow("pop_glow", "Pop"),
             Control { key: "afterimage", label: "Afterimage", group: "Afterimage", help: "How strong the violet ghost left behind is.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.05 } },
             Control { key: "ring_radius", label: "Ring radius", group: "Floor ring", help: "How far the ring on the floor spreads.", kind: ControlKind::Num { min: 10.0, max: 50.0, step: 1.0 } },
             Control { key: "ring_width", label: "Ring width", group: "Floor ring", help: "Thickness of the ring when it appears.", kind: ControlKind::Num { min: 1.0, max: 6.0, step: 0.5 } },
@@ -93,38 +89,47 @@ pub fn actor_alpha(t: f64, _o: &Opts) -> f64 {
     }
 }
 
-// the actor's box (it fades to a ghost and is lit in place) and the line it squeezes to; the streaks, glows, lights,
-// flare, ring and sparkle; the fragments (embers that start in the box and drift up), sparks and stars thrown
+// the actor's box (it fades to a ghost and is lit in place) and the line it squeezes to; the streaks, flare, ring and
+// sparkle, the light they throw; the fragments (embers that start in the box and drift up), sparks and stars thrown
 fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let (mx, my) = (a.x + a.w / 2.0, a.y + a.h * 0.55);
-    let mut e = cell_box(a.x, a.y, a.x + a.w, a.y + a.h).grow(1.0);
+    let body = cell_box(a.x, a.y, a.x + a.w, a.y + a.h).grow(1.0);
+    let mut e = body;
+    let mut gathering = body;
     if o.num("streaks") > 0.0 {
-        e = e.union(reach(mx, my, STREAK_D[1] + STREAK_TAIL));
+        let streaks = reach(mx, my, STREAK_D[1] + STREAK_TAIL);
+        e = e.union(streaks);
+        gathering = gathering.union(streaks);
     }
-    for (r, k, up) in LIGHT {
-        e = e.union(glow_reach(mx, my - up, r, k));
-    }
-    e = e.union(cell_box(mx - 1.0, my - (a.h / 2.0 + 5.0), mx + 1.0, my + (a.h / 2.0 + 5.0)));
-    for (r, k) in [GATHER_GLOW, FLASH_GLOW, SQUEEZE_GLOW, LINE_GLOW] {
-        e = e.union(glow_reach(mx, my, r, k));
-    }
-    e = e.union(glow_reach(0.0, -1.0, FLOOR_GLOW.0, FLOOR_GLOW.1)).union(reach(mx, my, o.num("flash") + 2.0)).union(glow_reach(mx, my - 1.0, 10.0, 0.3));
+    let line = cell_box(mx - 1.0, my - (a.h / 2.0 + 5.0), mx + 1.0, my + (a.h / 2.0 + 5.0));
+    e = e.union(line);
+    let mut pop = body.union(line).union(reach(mx, my, o.num("flash") + 2.0));
+    e = e.union(pop);
     let ring = RING_R0 + o.num("ring_radius");
     e = e.union(ellipse_reach(0.0, 0.0, ring, ring * RING_TILT));
     if o.num("bits") > 0.0 {
         let f = Fly::at(mx, a.y + 2.0, BIT_LIFE[1]).x(-BIT_X, BIT_X).y(0.0, a.h - 4.0).speed([-BIT_VX[1], BIT_VX[1]], BIT_VY);
-        e = e.union(drift(&f, EMBER.ax, EMBER.ay, EMBER.drag, EMBER.drag).grow(glow_radius(3.0 + BIT_BIG, 0.35) + 1.0));
+        let bits = drift(&f, EMBER.ax, EMBER.ay, EMBER.drag, EMBER.drag).grow(BIT_BIG + 1.0);
+        e = e.union(bits);
+        pop = pop.union(bits);
     }
     if o.num("sparks") > 0.0 {
-        e = e.union(spark(&Fly::at(mx, my, SPARK_LIFE[1]).polar([0.0, TAU], SPARK_V).push([0.0; 2], [-SPARK_LIFT; 2]), 0.0));
+        let sparks = spark(&Fly::at(mx, my, SPARK_LIFE[1]).polar([0.0, TAU], SPARK_V).push([0.0; 2], [-SPARK_LIFT; 2]), 0.0);
+        e = e.union(sparks);
+        pop = pop.union(sparks);
     }
     if o.num("stars") > 0.0 {
         let v = STAR_V[1];
         let f = Fly::at(mx, my, STAR_LIFE[1]).speed([-v, v], [-v * STAR_FLAT - STAR_LIFT, v * STAR_FLAT - STAR_LIFT]);
-        e = e.union(twinkle(&f, STAR_SIZE[1])).union(mote(&f, STAR_SIZE[1]));
+        let stars = twinkle(&f, STAR_SIZE[1]).union(mote(&f, STAR_SIZE[1]));
+        e = e.union(stars);
+        pop = pop.union(stars);
     }
-    e
+    // the floor's pool has no source drawn there: it stays a glow, at the pop's strength
+    e = e.union(glow_reach(0.0, -1.0, FLOOR_GLOW.0, FLOOR_GLOW.1 * o.num("pop_glow")));
+    e = e.union(gathering);
+    e.union(pop)
 }
 
 struct BlinkOut {
@@ -133,7 +138,8 @@ struct BlinkOut {
     a: Actor,
     sh: Vec<u8>,
     ps: Particles,
-    lights: Lights,
+    // the glow of the gathering and of the pop
+    glow: [f64; 2],
     mx: f64,
     my: f64,
     cols: [u32; 5],
@@ -155,12 +161,18 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let r = Rng::new(o.num("seed"));
     let a = o.actor().unwrap().clone();
     let sh = shades(&a);
-    let ps = Particles::new(ParticlesOpts {
+    let mut ps = Particles::new(ParticlesOpts {
         rng: Some(r.clone()),
         ground: Some(Box::new(|_| 0.0)),
         sparks: Some(vec![WHITE, c[6], c[5], c[4]]),
         ..Default::default()
     });
+    let glow = [o.num("gathering_glow"), o.num("pop_glow")];
+    // the streaks gather; the fragments, sparks, stars and motes are the pop's
+    ps.glow[P::STREAK as usize] = glow[0];
+    for k in [P::EMBER, P::SPARK, P::STAR, P::MOTE] {
+        ps.glow[k as usize] = glow[1];
+    }
     let mx = a.x + a.w / 2.0;
     let my = a.y + a.h * 0.55;
     let cols = [WHITE, c[6], c[6], c[5], c[4]];
@@ -170,7 +182,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         a,
         sh,
         ps,
-        lights: Lights::new(),
+        glow,
         mx,
         my,
         cols,
@@ -215,13 +227,9 @@ impl Sim for BlinkOut {
         }
         if !self.out && t >= OUT {
             self.out = true;
-            self.lights.add(mx, my - LIGHT[0].2, LIGHT[0].0, c[5], LIGHT[0].1, 0.3);
-            self.lights.add(mx, my - LIGHT[1].2, LIGHT[1].0, WHITE, LIGHT[1].1, 0.1);
         }
         if !self.popped && t >= POP {
             self.popped = true;
-            self.lights.add(mx, my - LIGHT[2].2, LIGHT[2].0, c[5], LIGHT[2].1, 0.35);
-            self.lights.add(mx, my - LIGHT[3].2, LIGHT[3].0, WHITE, LIGHT[3].1, 0.08);
             // the line bursts: bits of the character fly off and drift up, sparks and stars scatter
             for _ in 0..self.bits {
                 let y = a.y + r.range(2.0, a.h - 2.0);
@@ -250,7 +258,6 @@ impl Sim for BlinkOut {
             }
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
 
     fn has_draw_back(&self) -> bool {
@@ -281,7 +288,7 @@ impl Sim for BlinkOut {
             band(p, 0.0, 0.0, RING_R0 + self.ring * ease::out_cubic(k), RING_TILT, js::max(1.0, self.ring_w * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) < 0.0, k < 0.25);
         }
         if t < POP + 0.3 {
-            p.glow(0.0, -1.0, FLOOR_GLOW.0, c[5], FLOOR_GLOW.1 * (if t < OUT { t / OUT } else { 1.0 - clamp((t - POP) / 0.3, 0.0, 1.0) }));
+            p.glow(0.0, -1.0, FLOOR_GLOW.0, c[5], FLOOR_GLOW.1 * (if t < OUT { t / OUT } else { 1.0 - clamp((t - POP) / 0.3, 0.0, 1.0) }) * self.glow[1]);
         }
     }
 
@@ -291,64 +298,64 @@ impl Sim for BlinkOut {
         if t < OUT {
             // the body brightens and an outline of light crackles round it, thicker as it gathers
             let k = t / OUT;
-            let mut y = 0.0;
-            while y < a.h {
-                let mut x = 0.0;
-                while x < a.w {
-                    if self.inside(x, y) {
-                        // the body fills with light: its lit pixels most
-                        p.light(a.x + x, a.y + y, c[6], k * k * (if self.sh[(y * a.w + x) as usize] == 1 { 0.3 } else { 0.75 }));
-                    } else if (self.inside(x - 1.0, y) || self.inside(x + 1.0, y) || self.inside(x, y - 1.0) || self.inside(x, y + 1.0)) && rand!(x, y, f) < 0.25 + 0.65 * k {
-                        p.px(a.x + x, a.y + y, if k > 0.6 && rand!(x, y, 7) < 0.5 { WHITE } else { c[6] });
+            p.glowing(self.glow[0], |p| {
+                let mut y = 0.0;
+                while y < a.h {
+                    let mut x = 0.0;
+                    while x < a.w {
+                        if self.inside(x, y) {
+                            // the body fills with light: its lit pixels most
+                            p.dot(a.x + x, a.y + y, c[6], k * k * (if self.sh[(y * a.w + x) as usize] == 1 { 0.3 } else { 0.75 }));
+                        } else if (self.inside(x - 1.0, y) || self.inside(x + 1.0, y) || self.inside(x, y - 1.0) || self.inside(x, y + 1.0)) && rand!(x, y, f) < 0.25 + 0.65 * k {
+                            p.px(a.x + x, a.y + y, if k > 0.6 && rand!(x, y, 7) < 0.5 { WHITE } else { c[6] });
+                        }
+                        x += 1.0;
                     }
-                    x += 1.0;
+                    y += 1.0;
                 }
-                y += 1.0;
-            }
-            p.glow(mx, my, GATHER_GLOW.0, c[5], GATHER_GLOW.1 * k);
+            });
         } else if t < OUT + 0.05 {
-            squeezed(p, a, &self.sh, 1.0, WHITE, c[6], 1.0, 0.0);
-            p.glow(mx, my, FLASH_GLOW.0, c[5], FLASH_GLOW.1);
+            p.glowing(self.glow[1], |p| squeezed(p, a, &self.sh, 1.0, WHITE, c[6], 1.0, 0.0));
         } else if t < OUT + SQUEEZE {
             // squeezed into a line
             let q = ease::in_cubic((t - OUT - 0.05) / (SQUEEZE - 0.05));
-            squeezed(p, a, &self.sh, 1.0 - q, WHITE, c[6], 1.0, 0.0);
-            p.glow(mx, my, SQUEEZE_GLOW.0, c[5], SQUEEZE_GLOW.1);
+            p.glowing(self.glow[1], |p| squeezed(p, a, &self.sh, 1.0 - q, WHITE, c[6], 1.0, 0.0));
         } else if t < POP {
             // the line shrinks to a point
             let q = (t - OUT - SQUEEZE) / COLLAPSE;
             let hh = (a.h / 2.0 + 2.0) * (1.0 - ease::in_quad(q));
-            let mut y = -hh - 3.0;
-            while y <= hh + 3.0 {
-                p.dot(mx, my + y, if y.abs() < hh { WHITE } else { c[6] }, if y.abs() < hh { 1.0 } else { 0.7 });
-                y += 1.0;
-            }
-            if hh > 4.0 {
-                let mut y = -hh * 0.7;
-                while y <= hh * 0.7 {
-                    p.dot(mx - 1.0, my + y, c[5], 0.6);
-                    p.dot(mx + 1.0, my + y, c[5], 0.6);
+            p.glowing(self.glow[1], |p| {
+                let mut y = -hh - 3.0;
+                while y <= hh + 3.0 {
+                    p.dot(mx, my + y, if y.abs() < hh { WHITE } else { c[6] }, if y.abs() < hh { 1.0 } else { 0.7 });
                     y += 1.0;
                 }
-            }
-            p.glow(mx, my, LINE_GLOW.0, c[5], LINE_GLOW.1);
-            p.glow(mx, my, 8.0, WHITE, 0.5);
+                if hh > 4.0 {
+                    let mut y = -hh * 0.7;
+                    while y <= hh * 0.7 {
+                        p.dot(mx - 1.0, my + y, c[5], 0.6);
+                        p.dot(mx + 1.0, my + y, c[5], 0.6);
+                        y += 1.0;
+                    }
+                }
+            });
         }
         if (POP..POP + 0.22).contains(&t) {
             let q = (t - POP) / 0.22;
-            flare(p, mx, my, self.flash * js::pow(1.0 - q, 1.5) + 2.0, 1.0 - q, c);
-            if q < 0.3 {
-                p.circle(mx, my, 4.0 * (1.0 - q / 0.3) + 1.0, WHITE, 1.0);
-            }
+            p.glowing(self.glow[1], |p| {
+                flare(p, mx, my, self.flash * js::pow(1.0 - q, 1.5) + 2.0, 1.0 - q, c);
+                if q < 0.3 {
+                    p.circle(mx, my, 4.0 * (1.0 - q / 0.3) + 1.0, WHITE, 1.0);
+                }
+            });
         }
         let k = (t - POP) / 0.5;
         if (0.0..1.0).contains(&k) {
             band(p, 0.0, 0.0, RING_R0 + self.ring * ease::out_cubic(k), RING_TILT, js::max(1.0, self.ring_w * (1.0 - k)), 1.15 - k, &[c[3], c[5], c[6], WHITE], |g| js::sin(g) >= 0.0, k < 0.25);
         }
         if t > POP && t < POP + 0.3 {
-            sparkle(p, mx, my - 1.0, 3.0, c[6], c[5], 0.3 * (1.0 - (t - POP) / 0.3));
+            p.glowing(self.glow[1], |p| sparkle(p, mx, my - 1.0, 3.0, c[6], c[5], 0.0));
         }
         self.ps.draw(p, None);
-        self.lights.draw(p);
     }
 }

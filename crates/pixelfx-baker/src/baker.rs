@@ -29,7 +29,7 @@ use crate::look::{CacheKey, EffectLook};
 use crate::queue::{Job, Lane, Popped, TwoLaneQueue};
 use crate::reclaim::{IDLE_RECLAIM, free_later, reclaim};
 use crate::stats::Stats;
-use crate::upload::{FlushReport, LayerPixels, Region, Route, SetId, SheetLayout, UploadError, Uploader};
+use crate::upload::{FlushReport, LayerPixels, Region, Route, SetId, SheetCell, SheetLayout, SheetPage, UploadError, Uploader};
 
 const MIB: u64 = 1024 * 1024;
 /// Finished-frame messages the channel holds before a worker waits for the main thread to take some. A bounded channel
@@ -164,6 +164,8 @@ struct Open {
     ready: Vec<bool>,
     /// Per painted frame, the drawn box of each layer (indexed by `Layer as usize`).
     boxes: Vec<[Option<Rect>; 4]>,
+    /// Per painted frame, whether each layer carries emission (indexed by `Layer as usize`).
+    emits: Vec<[bool; 4]>,
     /// RS: every frame, kept for the CPU pages.
     atlas: Vec<Option<Vec<LayerPixels>>>,
     atlas_bytes: u64,
@@ -199,6 +201,7 @@ impl Open {
             received: BTreeMap::new(),
             ready: vec![false; plan.frames],
             boxes: vec![[None; 4]; plan.frames],
+            emits: vec![[false; 4]; plan.frames],
             atlas: if cpu_atlas { vec![None; plan.frames] } else { Vec::new() },
             atlas_bytes: 0,
             pages: None,
@@ -270,7 +273,7 @@ impl Shared {
 
 /// The bytes of one painted frame, as `send` adds them to `Shared::painted`.
 fn frame_bytes(layers: &[LayerPixels]) -> u64 {
-    layers.iter().map(|l| l.bytes.len() as u64).sum()
+    layers.iter().map(|l| l.staged_bytes() as u64).sum()
 }
 
 /// A painted frame of a set that closed meanwhile: its room goes back, and its buffers are freed off the main thread.
@@ -655,6 +658,7 @@ impl<U: Uploader> Baker<U> {
         let Phase::Open(o) = &mut s.phase else { return drop_frame(&self.shared, layers) };
         for l in &layers {
             o.boxes[index][l.layer as usize] = Some(l.rect);
+            o.emits[index][l.layer as usize] = l.emit.is_some();
         }
         let bytes = frame_bytes(&layers);
         o.painted_bytes += bytes;
@@ -673,6 +677,7 @@ impl<U: Uploader> Baker<U> {
         // every frame is painted: the sheet's layout is known
         match SheetLayout::pack(&o.boxes, self.max_texture_size, self.max_page_bytes) {
             Ok(sheet) => {
+                let sheet = sheet.with_emission(&o.emits);
                 let sheet = Arc::new(sheet);
                 if self.cpu_atlas {
                     let frames = o.atlas.drain(..).map(|f| f.expect("every frame is painted")).collect();
@@ -935,11 +940,11 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The part `r` of an RGBA8 image `w` pixels wide.
-fn crop(px: &[u8], w: usize, r: Rect) -> Vec<u8> {
-    let mut out = Vec::with_capacity(r.w as usize * r.h as usize * 4);
+/// The part `r` of an image `w` pixels wide with `bpp` bytes per pixel.
+fn crop(px: &[u8], w: usize, r: Rect, bpp: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(r.w as usize * r.h as usize * bpp);
     for y in r.y as usize..(r.y + r.h) as usize {
-        out.extend_from_slice(&px[(y * w + r.x as usize) * 4..(y * w + (r.x + r.w) as usize) * 4]);
+        out.extend_from_slice(&px[(y * w + r.x as usize) * bpp..(y * w + (r.x + r.w) as usize) * bpp]);
     }
     out
 }
@@ -1098,7 +1103,7 @@ fn paint(shared: &Shared, bake: &mut Bake, draw: impl FnOnce(&mut Bake)) -> Resu
         let layers = bake
             .drawn()
             .into_iter()
-            .filter_map(|DrawnLayer { layer, mut rect, rgba: mut px }| {
+            .filter_map(|DrawnLayer { layer, mut rect, rgba: mut px, mut emit }| {
                 if layer != Layer::Light
                     && let Some(post) = &shared.post_paint
                 {
@@ -1106,11 +1111,12 @@ fn paint(shared: &Shared, bake: &mut Bake, draw: impl FnOnce(&mut Bake)) -> Resu
                     let whole = Rect { x: 0, y: 0, ..rect };
                     let left = opaque_box(&px, rect.w as usize, whole)?;
                     if left != whole {
-                        px = crop(&px, rect.w as usize, left);
+                        emit = emit.map(|e| crop(&e, rect.w as usize, left, 1));
+                        px = crop(&px, rect.w as usize, left, 4);
                         rect = Rect { x: rect.x + left.x, y: rect.y + left.y, ..left };
                     }
                 }
-                Some(LayerPixels { layer, rect, bytes: px.into() })
+                Some(LayerPixels { layer, rect, bytes: px.into(), emit: emit.map(Into::into) })
             })
             .collect();
         Ok(layers)
@@ -1135,22 +1141,31 @@ fn failed(shared: &Shared, w: &SetWork, error: BakeError) {
     let _ = shared.tx.send(Msg::Failed { set: w.set, error });
 }
 
-/// Copies every frame's rect of each layer to its sheet cell, one RGBA8 buffer per sheet page, then lets the frames go.
+/// Copies every frame's rect of each layer to its sheet cell, one buffer per sheet page (RGBA8 for colour pages, R8
+/// for emission pages), then lets the frames go.
 fn assemble(shared: &Shared, w: &SetWork) {
     let Some(a) = lock(&w.assembly).take() else { return };
     let mut pages: Vec<Vec<u8>> = a.sheet.pages.iter().map(|p| vec![0; p.bytes()]).collect();
     for (index, frame) in a.frames.iter().enumerate() {
         for pixels in frame {
             let Some(c) = a.sheet.cell(index, pixels.layer) else { continue };
-            let pw = a.sheet.pages[c.page].size[0] as usize;
-            let page = &mut pages[c.page];
-            let rw = c.rect.w as usize;
-            for row in 0..c.rect.h as usize {
-                let d = ((c.at[1] as usize + row) * pw + c.at[0] as usize) * 4;
-                page[d..d + rw * 4].copy_from_slice(&pixels.bytes[row * rw * 4..(row + 1) * rw * 4]);
+            copy_cell(&mut pages[c.page], a.sheet.pages[c.page], c, &pixels.bytes);
+            if let Some(emit) = &pixels.emit {
+                let e = a.sheet.emit_cell(index, pixels.layer).expect("an emitting frame has an emission page");
+                copy_cell(&mut pages[e.page], a.sheet.pages[e.page], e, emit);
             }
         }
     }
     drop(a);
     let _ = shared.tx.send(Msg::Pages { set: w.set, pages });
+}
+
+/// Copies the rows of `src` (`cell.rect` wide and high, in `page`'s format) to `cell.at` in `dst`, a buffer of `page`.
+fn copy_cell(dst: &mut [u8], page: SheetPage, cell: SheetCell, src: &[u8]) {
+    let bpp = page.format.bytes_per_pixel();
+    let (pw, rw) = (page.size[0] as usize, cell.rect.w as usize);
+    for row in 0..cell.rect.h as usize {
+        let d = ((cell.at[1] as usize + row) * pw + cell.at[0] as usize) * bpp;
+        dst[d..d + rw * bpp].copy_from_slice(&src[row * rw * bpp..(row + 1) * rw * bpp]);
+    }
 }

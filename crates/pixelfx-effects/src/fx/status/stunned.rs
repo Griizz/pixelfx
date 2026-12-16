@@ -30,6 +30,7 @@ pub static EFFECT: Effect = Effect {
             "star_size": 4,
             "trail": 12,
             "twinkles": 14,
+            "stars_glow": 1,
             "seed": 2
         }"##,
         controls: &[
@@ -40,6 +41,7 @@ pub static EFFECT: Effect = Effect {
             Control { key: "star_size", label: "Star size", group: "Stars", help: "Size of the stars.", kind: ControlKind::Num { min: 3.0, max: 5.0, step: 0.2 } },
             Control { key: "trail", label: "Glitter trail", group: "Stars", help: "Length of the glitter trail behind each star.", kind: ControlKind::Count { min: 0, max: 12 } },
             Control { key: "twinkles", label: "Twinkles", group: "Stars", help: "Twinkles popping round the ring.", kind: ControlKind::Count { min: 0, max: 28 } },
+            Control::glow("stars_glow", "Stars"),
             Control { key: "palette", label: "Star colours", group: "Colour", help: "Gold ramp, dark to light.", kind: ControlKind::Palette },
             Control { key: "birds", label: "Bird colours", group: "Colour", help: "Bird ramp, dark to light.", kind: ControlKind::Palette },
             Control { key: "beak", label: "Beak colour", group: "Colour", help: "Colour of the beaks.", kind: ControlKind::Color },
@@ -68,38 +70,41 @@ pub fn act() -> Act {
 }
 
 // the ring's height over the head's top; stars and glitter sit `LIFT` above the ring, birds `BIRD.1` with a bob of
-// `BIRD.2`; a star's icon (near, far), glows (radius, strength, depth swell) and flare length
+// `BIRD.2`; a star's icon (near, far) and flare length
 const RING_DY: f64 = 2.0;
 const LIFT: f64 = 1.0;
 const BIRD: (f64, f64, f64) = (7.0, 3.0, 0.7);
 const STAR_ICON: (f64, f64) = (7.0, 5.0);
-const STAR_GLOW: [(f64, f64, f64); 2] = [(11.0, 0.24, 0.3), (4.0, 0.0, 0.3)];
 const FLARE_L: f64 = 9.0;
 // twinkles: across (parts of the width), height over the head's top, the ring's depth they ride, how far up they start,
-// arm, glow strength; the glow round the head (radius, strength, height)
+// arm; the light round the head (no pixels of its own, so the stars' glow scales it: radius, strength, height)
 const TWINKLE_X: (f64, f64) = (0.45, 0.95);
 const TWINKLE_Y: (f64, f64, f64) = (1.0, 7.0, 9.0);
 const TWINKLE_ARM: (f64, f64) = (1.0, 2.6);
-const TWINKLE_K: f64 = 0.35;
 const HEAD_GLOW: (f64, f64, f64) = (26.0, 0.13, 1.0);
 
-// the ring of stars and birds round the head with its glitter, the twinkles and the glow
+// the ring of stars and birds round the head with its glitter, the twinkles and the light
 fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let (rx, ry, cy) = (a.w * o.num("ring_w"), o.num("ring_tilt"), a.y + RING_DY);
-    // a star's icon, glows and flare, and a bird's icon, ride the ring
-    let star = icon_reach(0.0, 0.0, STAR_ICON.0.max(STAR_ICON.1))
-        .union(glow_reach(0.0, 0.0, STAR_GLOW[0].0, STAR_GLOW[0].1 + STAR_GLOW[0].2))
-        .union(glow_reach(0.0, 0.0, STAR_GLOW[1].0, STAR_GLOW[1].2))
-        .union(bounds::reach(0.0, 0.0, FLARE_L));
+    // a star's icon and flare, and a bird's icon, ride the ring
+    let star = icon_reach(0.0, 0.0, STAR_ICON.0.max(STAR_ICON.1)).union(bounds::reach(0.0, 0.0, FLARE_L));
     let stars = sweep(star, [-rx, rx], [cy - ry - LIFT, cy + ry - LIFT]);
     let birds = sweep(icon_reach(0.0, 0.0, BIRD.0), [-rx, rx], [cy - ry - BIRD.1 - BIRD.2, cy + ry - BIRD.1 + BIRD.2]);
     let glitter = ellipse_reach(0.0, cy - LIFT, rx, ry).grow(1.0);
     // twinkles
     let arm = js::round(TWINKLE_ARM.1);
     let tx = a.w * TWINKLE_X.1;
-    let twinkles = sweep(sparkle_reach(0.0, 0.0, arm, TWINKLE_K), [-tx, tx], [a.y + TWINKLE_Y.0 - TWINKLE_Y.1 - TWINKLE_Y.2, a.y + TWINKLE_Y.0 + TWINKLE_Y.1]);
-    stars.union(birds).union(glitter).union(twinkles).union(glow_reach(0.0, a.y + HEAD_GLOW.2, HEAD_GLOW.0, HEAD_GLOW.1))
+    let twinkles = sweep(sparkle_reach(0.0, 0.0, arm), [-tx, tx], [a.y + TWINKLE_Y.0 - TWINKLE_Y.1 - TWINKLE_Y.2, a.y + TWINKLE_Y.0 + TWINKLE_Y.1]);
+    let glow = o.num("stars_glow");
+    let lit = stars.union(glitter);
+    stars
+        .union(birds)
+        .union(glitter)
+        .union(lit)
+        .union(twinkles)
+        .union(twinkles)
+        .union(glow_reach(0.0, a.y + HEAD_GLOW.2, HEAD_GLOW.0, HEAD_GLOW.1 * glow))
 }
 
 const STAR7: &[&str] = &["...#...", "..###..", "#######", ".#####.", "..###..", ".##.##.", ".#...#."];
@@ -165,51 +170,49 @@ fn draw1(p: &mut Painter, t: f64, o: &Opts, far: bool) {
     let a = o.actor().unwrap();
     let (turns, trail, star_size) = (o.num("orbits"), o.num("trail") as i32, o.num("star_size"));
     let dim = |col: u32| if far { mix(col, bd[0], 0.3) } else { col };
-    for it in ring(t, a, o) {
-        if it.near == far {
-            continue;
-        }
-        // glitter left along the ring behind each star
-        if !it.bird {
-            for k in 1..=trail {
-                let kf = k as f64;
-                let th = it.th - kf * 0.085;
-                let x = js::cos(th) * it.rx;
-                let y = it.cy - LIFT + js::sin(th) * it.ry;
-                if (js::sin(th) >= 0.0) == far || rand!(it.i, k, (((t / D) * turns + kf * 0.37) * 9.0).floor()) < 0.25 {
-                    continue;
-                }
-                p.dot(x, y, dim(if k < 4 { c[6] } else if k < 8 { c[5] } else { c[4] }), 1.1 - kf / 13.0);
-                if k < 6 {
-                    p.light(x, y, c[4], 0.3 * (1.0 - kf / 6.0));
+    // (the stars and their glitter throw light, the birds do not)
+    p.glowing(o.num("stars_glow"), |p| {
+        for it in ring(t, a, o) {
+            if it.near == far {
+                continue;
+            }
+            // glitter left along the ring behind each star
+            if !it.bird {
+                for k in 1..=trail {
+                    let kf = k as f64;
+                    let th = it.th - kf * 0.085;
+                    let x = js::cos(th) * it.rx;
+                    let y = it.cy - LIFT + js::sin(th) * it.ry;
+                    if (js::sin(th) >= 0.0) == far || rand!(it.i, k, (((t / D) * turns + kf * 0.37) * 9.0).floor()) < 0.25 {
+                        continue;
+                    }
+                    p.dot(x, y, dim(if k < 4 { c[6] } else if k < 8 { c[5] } else { c[4] }), 1.1 - kf / 13.0);
                 }
             }
-        }
-        if it.bird {
-            let up = (t * 8.0 + it.i as f64 * 0.5).floor() % 2.0 == 0.0;
-            let bob = js::sin((t / D) * TAU * 4.0 + it.i as f64) * BIRD.2;
-            let flip = it.near;
-            let ins = move |dx: f64, dy: f64| if flip { bird(up, -dx, dy) } else { bird(up, dx, dy) };
-            let paint = [('e', bd[0]), ('b', dim(o.color("beak"))), ('w', dim(bd[1]))];
-            icon(p, it.x, it.y - BIRD.1 + bob, BIRD.0, ins, &[bd[0], dim(bd[1]), dim(bd[2]), dim(bd[3])], 1.0, Some(&paint));
-        } else {
-            let spin = (t / D) * TAU * 3.0 + it.i as f64;
-            let rr = [c[0], dim(c[3]), dim(c[4]), dim(c[5])];
-            if it.depth > 0.55 {
-                icon(p, it.x, it.y - LIFT, STAR_ICON.0, shaped(star_shape(0.44), star_size + 0.8 * it.depth, spin), &rr, 1.0, None);
+            if it.bird {
+                let up = (t * 8.0 + it.i as f64 * 0.5).floor() % 2.0 == 0.0;
+                let bob = js::sin((t / D) * TAU * 4.0 + it.i as f64) * BIRD.2;
+                let flip = it.near;
+                let ins = move |dx: f64, dy: f64| if flip { bird(up, -dx, dy) } else { bird(up, dx, dy) };
+                let paint = [('e', bd[0]), ('b', dim(o.color("beak"))), ('w', dim(bd[1]))];
+                p.glowing(0.0, |p| icon(p, it.x, it.y - BIRD.1 + bob, BIRD.0, ins, &[bd[0], dim(bd[1]), dim(bd[2]), dim(bd[3])], 1.0, Some(&paint)));
             } else {
-                icon(p, it.x, it.y - LIFT, STAR_ICON.1, bitmap(STAR7, 1.0, false), &rr, 1.0, None);
-            }
-            p.px(it.x, it.y - LIFT, if far { c[5] } else { c[6] });
-            p.glow(it.x, it.y - LIFT, STAR_GLOW[0].0, c[4], STAR_GLOW[0].1 + STAR_GLOW[0].2 * it.depth);
-            p.glow(it.x, it.y - LIFT, STAR_GLOW[1].0, c[6], STAR_GLOW[1].2 * it.depth);
-            // a flare as it sweeps past the front, nearest the eye
-            let fr = js::exp(-js::pow(js::atan2(js::sin(it.th - PI / 2.0), js::cos(it.th - PI / 2.0)) / 0.32, 2.0));
-            if !far && fr > 0.08 {
-                flare(p, it.x, it.y - LIFT, FLARE_L * fr, fr, &[c[3], c[4], c[5], c[6]]);
+                let spin = (t / D) * TAU * 3.0 + it.i as f64;
+                let rr = [c[0], dim(c[3]), dim(c[4]), dim(c[5])];
+                if it.depth > 0.55 {
+                    icon(p, it.x, it.y - LIFT, STAR_ICON.0, shaped(star_shape(0.44), star_size + 0.8 * it.depth, spin), &rr, 1.0, None);
+                } else {
+                    icon(p, it.x, it.y - LIFT, STAR_ICON.1, bitmap(STAR7, 1.0, false), &rr, 1.0, None);
+                }
+                p.px(it.x, it.y - LIFT, if far { c[5] } else { c[6] });
+                // a flare as it sweeps past the front, nearest the eye
+                let fr = js::exp(-js::pow(js::atan2(js::sin(it.th - PI / 2.0), js::cos(it.th - PI / 2.0)) / 0.32, 2.0));
+                if !far && fr > 0.08 {
+                    flare(p, it.x, it.y - LIFT, FLARE_L * fr, fr, &[c[3], c[4], c[5], c[6]]);
+                }
             }
         }
-    }
+    });
 }
 
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
@@ -221,16 +224,18 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let a = o.actor().unwrap();
     draw1(p, t, o, false);
     // little twinkles popping round the ring
-    cycle(t, D, o.num("twinkles") as usize, o.num("seed") + 3.0, |r: &Rng| r.range(0.25, 0.5), |age, life, r, _| {
-        let th = r.range(0.0, TAU);
-        let u = age / life;
-        let x = js::cos(th) * a.w * r.range(TWINKLE_X.0, TWINKLE_X.1);
-        let y = a.y + TWINKLE_Y.0 + js::sin(th) * TWINKLE_Y.1 - r.range(0.0, TWINKLE_Y.2);
-        let arm = js::round(r.range(TWINKLE_ARM.0, TWINKLE_ARM.1) * js::sin(PI * u));
-        if arm < 1.0 {
-            p.dot(x, y, c[6], js::sin(PI * u) * 1.4);
-        }
-        sparkle(p, x, y, arm, c[5], c[4], TWINKLE_K * js::sin(PI * u));
+    p.glowing(o.num("stars_glow"), |p| {
+        cycle(t, D, o.num("twinkles") as usize, o.num("seed") + 3.0, |r: &Rng| r.range(0.25, 0.5), |age, life, r, _| {
+            let th = r.range(0.0, TAU);
+            let u = age / life;
+            let x = js::cos(th) * a.w * r.range(TWINKLE_X.0, TWINKLE_X.1);
+            let y = a.y + TWINKLE_Y.0 + js::sin(th) * TWINKLE_Y.1 - r.range(0.0, TWINKLE_Y.2);
+            let arm = js::round(r.range(TWINKLE_ARM.0, TWINKLE_ARM.1) * js::sin(PI * u));
+            if arm < 1.0 {
+                p.dot(x, y, c[6], js::sin(PI * u) * 1.4);
+            }
+            sparkle(p, x, y, arm, c[5], c[4], 0.0);
+        });
     });
-    p.glow(0.0, a.y + HEAD_GLOW.2, HEAD_GLOW.0, c[4], HEAD_GLOW.1);
+    p.glow(0.0, a.y + HEAD_GLOW.2, HEAD_GLOW.0, c[4], HEAD_GLOW.1 * o.num("stars_glow"));
 }

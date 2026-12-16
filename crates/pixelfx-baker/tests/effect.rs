@@ -102,6 +102,22 @@ fn a_control_step_rounds_its_option_unless_meta_steps_says_otherwise() {
     assert_eq!(l.opts(&POWERED).num("tuned"), 1.5);
 }
 
+static LIT: Effect = Effect {
+    meta: Meta {
+        name: "test-lit",
+        options: r#"{ "blast_glow": 1 }"#,
+        controls: &[Control::glow("blast_glow", "Blast")],
+        ..Meta::DEFAULT
+    },
+    ..Effect::EMPTY
+};
+
+#[test]
+fn a_glow_option_rounds_to_tenths() {
+    assert_eq!(look(&LIT, r#"{ "blast_glow": 0.74 }"#).opts(&LIT).num("blast_glow"), 0.7);
+    assert_eq!(look(&LIT, r#"{ "blast_glow": 0.76 }"#), look(&LIT, r#"{ "blast_glow": 0.8 }"#));
+}
+
 #[test]
 fn a_look_rounds_numbers_to_their_step_and_ramps_to_levels() {
     let l = look(&BLAST, r##"{ "radius": 4.4, "size": 1.7, "spread": 0.31, "palette": ["#fe0000", "#10ee08"] }"##);

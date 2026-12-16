@@ -18,16 +18,19 @@ pub static EFFECT: Effect = Effect {
         loop_: true,
         fps: 30.0,
         bg: "dark",
-        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "spread": 0.21, "power": 1, "back_puffs": 12, "front_puffs": 10, "flecks": 18, "streaks": 26, "crystals": 9, "mouth_glow": 0.7, "seed": 11 }"##,
+        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "spread": 0.21, "power": 1, "back_puffs": 12, "front_puffs": 10, "flecks": 18, "streaks": 26, "crystals": 9, "breath_glow": 1, "puffs_glow": 1, "ice_glow": 1, "wind_glow": 1, "seed": 11 }"##,
         controls: &[
             Control { key: "power", label: "Breath power", group: "Breath", help: "How fast and how far the breath blows.", kind: ControlKind::Num { min: 0.6, max: 1.2, step: 0.05 } },
             Control { key: "spread", label: "Cone spread", group: "Breath", help: "How wide the cone opens, in radians.", kind: ControlKind::Num { min: 0.05, max: 0.25, step: 0.01 } },
+            Control::glow("breath_glow", "Breath"),
             Control { key: "back_puffs", label: "Back puffs", group: "Puffs", help: "Soft frost puffs drawn behind the cone.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "front_puffs", label: "Front puffs", group: "Puffs", help: "Soft frost puffs drawn in front.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control::glow("puffs_glow", "Puffs"),
             Control { key: "flecks", label: "Frost flecks", group: "Ice", help: "Single flecks of frost carried by the wind.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "crystals", label: "Ice crystals", group: "Ice", help: "Ice crystals tumbling and glinting in the breath.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control::glow("ice_glow", "Ice"),
             Control { key: "streaks", label: "Wind streaks", group: "Wind", help: "Fast streaks racing through the cone.", kind: ControlKind::Count { min: 0, max: 60 } },
-            Control { key: "mouth_glow", label: "Mouth glow", group: "Wind", help: "Brightness of the glow at the mouth.", kind: ControlKind::Num { min: 0.0, max: 1.0, step: 0.02 } },
+            Control::glow("wind_glow", "Wind"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -52,7 +55,6 @@ const BACK_Y: f64 = 1.0;
 const BACK_DRAG: f64 = 1.4;
 const BACK_R: (f64, f64) = (2.0, 12.0);
 const PUFF_FLOOR: f64 = 40.0;
-const PUFF_GLOW: f64 = 1.7;
 // front puffs: the same, at `FRONT_FAN` of the spread
 const FRONT_LIFE: [f64; 2] = [0.7, 0.95];
 const FRONT_FAN: f64 = 0.8;
@@ -67,7 +69,7 @@ const FLECK_X: f64 = 4.0;
 const FLECK_G: f64 = 1.4;
 const FLECK_DRAG: f64 = 1.5;
 const FLECK_SWAY: f64 = 1.5;
-// streaks: life, fan, speed, start (x, y off the axis), drag, length (least, per speed), glow
+// streaks: life, fan, speed, start (x, y off the axis), drag, length (least, per speed)
 const STREAK_LIFE: [f64; 2] = [0.22, 0.36];
 const STREAK_FAN: f64 = 0.9;
 const STREAK_V: [f64; 2] = [280.0, 380.0];
@@ -75,41 +77,42 @@ const STREAK_X: f64 = 6.0;
 const STREAK_Y: f64 = 2.0;
 const STREAK_DRAG: f64 = 0.9;
 const STREAK_LEN: (f64, f64) = (4.0, 0.03);
-const STREAK_GLOW: f64 = 3.0;
-// crystals: life, speed, start, drag, half length, the glint's glow
+// crystals: life, speed, start, drag, half length
 const CRYSTAL_LIFE: [f64; 2] = [0.65, 0.9];
 const CRYSTAL_V: [f64; 2] = [150.0, 230.0];
 const CRYSTAL_X: f64 = 5.0;
 const CRYSTAL_DRAG: f64 = 1.1;
 const CRYSTAL_L: [f64; 2] = [1.5, 2.6];
-const CRYSTAL_GLOW: f64 = 6.0;
-// the mouth: tongues of `TONGUE.0` and up to `TONGUE.1` more (noise is at most 1); the glows there (`MOUTH_GLOW`'s
-// flickering one and the white core)
+// the mouth: tongues of `TONGUE.0` and up to `TONGUE.1` more (noise is at most 1)
 const TONGUE: (f64, f64) = (9.0, 6.0);
-const MOUTH_GLOW: [f64; 2] = [24.0, 9.0];
 
 // the wind, the puffs, flecks, streaks and crystals the breath carries (the puffs sink onto `PUFF_FLOOR`), the mouth
-// and its glows; the spread and the power move them
+// and the light they throw; the spread and the power move them
 fn extent(o: &Opts) -> Extent {
     let (sp, power) = (o.num("spread"), o.num("power"));
     let hw = GUST_HW + GUST_X[1] * js::tan(sp) * GUST_OPEN;
-    let mut e = box_reach(GUST_X[0], -js::min(GUST_H, hw), GUST_X[1], js::min(GUST_H, GUST_BOW + hw));
+    let gust = box_reach(GUST_X[0], -js::min(GUST_H, hw), GUST_X[1], js::min(GUST_H, GUST_BOW + hw));
+    let mut e = gust;
     let puffs = |f: Fly, drag: f64, r: (f64, f64)| {
         let rad = r.0 + r.1;
-        let b = flight(&f, SINK, drag).grow(rad * PUFF_GLOW + 0.5);
-        Extent::new(b.l, b.t, b.r, js::min(b.b, PUFF_FLOOR + (PUFF_GLOW - 1.0) * rad + 0.5))
+        let b = flight(&f, SINK, drag).grow(rad + 0.5);
+        Extent::new(b.l, b.t, b.r, js::min(b.b, PUFF_FLOOR + 0.5))
     };
-    e = e.union(puffs(Fly::at(3.0, 0.0, BACK_LIFE[1]).y(-BACK_Y, BACK_Y).polar([-sp, sp], [BACK_V[0] * power, BACK_V[1] * power]), BACK_DRAG, BACK_R));
-    e = e.union(puffs(Fly::at(3.0, 0.0, FRONT_LIFE[1]).y(-BACK_Y, BACK_Y).polar([-sp * FRONT_FAN, sp * FRONT_FAN], [FRONT_V[0] * power, FRONT_V[1] * power]), FRONT_DRAG, FRONT_R));
+    let back = puffs(Fly::at(3.0, 0.0, BACK_LIFE[1]).y(-BACK_Y, BACK_Y).polar([-sp, sp], [BACK_V[0] * power, BACK_V[1] * power]), BACK_DRAG, BACK_R);
+    let front = puffs(Fly::at(3.0, 0.0, FRONT_LIFE[1]).y(-BACK_Y, BACK_Y).polar([-sp * FRONT_FAN, sp * FRONT_FAN], [FRONT_V[0] * power, FRONT_V[1] * power]), FRONT_DRAG, FRONT_R);
+    e = e.union(back).union(front);
     let flecks = Fly::at(FLECK_X, 0.0, FLECK_LIFE[1]).polar([-sp * FLECK_FAN, sp * FLECK_FAN], FLECK_V);
     e = e.union(flight(&flecks, SINK * FLECK_G, FLECK_DRAG).grow(FLECK_SWAY + 1.0));
     let streaks = Fly::at(STREAK_X, 0.0, STREAK_LIFE[1]).y(-STREAK_Y, STREAK_Y).polar([-sp * STREAK_FAN, sp * STREAK_FAN], STREAK_V);
-    e = e.union(flight(&streaks, 0.0, STREAK_DRAG).grow(js::max(STREAK_LEN.0 + STREAK_V[1] * STREAK_LEN.1, STREAK_GLOW) + 1.0));
+    let streaks = flight(&streaks, 0.0, STREAK_DRAG).grow(STREAK_LEN.0 + STREAK_V[1] * STREAK_LEN.1 + 1.0);
     let crystals = Fly::at(CRYSTAL_X, 0.0, CRYSTAL_LIFE[1]).polar([-sp, sp], CRYSTAL_V);
-    e = e.union(flight(&crystals, SINK, CRYSTAL_DRAG).grow(js::max(CRYSTAL_L[1] + 1.0, CRYSTAL_GLOW) + 1.0));
-    e = e.union(box_reach(2.0, -1.4, 2.0 + TONGUE.0 + TONGUE.1, 1.4)).union(reach(2.5, 0.0, 4.6)).union(reach(2.0, 0.0, MOUTH_GLOW[0]));
-    e = e.union(reach(4.0, 0.0, 24.0)).union(reach(120.0, 6.0, 24.0)).union(reach(60.0, 4.0, 44.0));
-    e
+    let crystals = flight(&crystals, SINK, CRYSTAL_DRAG).grow(CRYSTAL_L[1] + 1.0);
+    let mouth = box_reach(2.0, -1.4, 2.0 + TONGUE.0 + TONGUE.1, 1.4).union(reach(2.5, 0.0, 4.6));
+    e = e.union(streaks).union(crystals).union(mouth);
+    e = e.union(gust);
+    e = e.union(back.union(front));
+    e = e.union(crystals);
+    e.union(streaks.union(mouth))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -124,7 +127,6 @@ fn puff(p: &mut Painter, c: &[u32], x: f64, y: f64, r: f64, a: f64, k: f64, fron
         let q2 = a * 0.7 * (1.0 - k / 0.55);
         p.disc(x - r * 0.25, y - r * 0.3, r * 0.5, cap, |d: f64, _: f64| q2 * (1.0 - d * d));
     }
-    p.glow(x, y, r * 1.7, c[4], 0.1 * a);
 }
 
 fn gust(p: &mut Painter, c: &[u32], t: f64, o: &Opts) {
@@ -145,10 +147,8 @@ fn gust(p: &mut Painter, c: &[u32], t: f64, o: &Opts) {
         if d < 0.08 {
             return;
         }
-        p.blend_px(sx, sy, if d > 0.72 { c[7] } else if d > 0.52 { c[6] } else if d > 0.32 { c[5] } else { c[4] }, js::min(0.78, d * 0.95) * clamp01((d - 0.08) / 0.3));
-        if d > 0.3 {
-            p.add(sx, sy, if d > 0.6 { c[6] } else { c[5] }, 0.2 * d);
-        }
+        // the denser wind lights what is round it
+        p.glowing(if d > 0.3 { 1.0 } else { 0.0 }, |p| p.blend_px(sx, sy, if d > 0.72 { c[7] } else if d > 0.52 { c[6] } else if d > 0.32 { c[5] } else { c[4] }, js::min(0.78, d * 0.95) * clamp01((d - 0.08) / 0.3)));
     });
 }
 
@@ -158,8 +158,9 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let sp = o.num("spread");
     let power = o.num("power");
     p.on(Layer::Front);
-    gust(p, &c, t, o);
-    cycle(t, D, o.num("back_puffs") as usize, s, |g: &Rng| g.range(BACK_LIFE[0], BACK_LIFE[1]), |age, life, r, _| {
+    p.glowing(o.num("breath_glow"), |p| gust(p, &c, t, o));
+    let puffs_glow = o.num("puffs_glow");
+    p.glowing(puffs_glow, |p| cycle(t, D, o.num("back_puffs") as usize, s, |g: &Rng| g.range(BACK_LIFE[0], BACK_LIFE[1]), |age, life, r, _| {
         let th = r.range(-sp, sp);
         let v = r.range(BACK_V[0], BACK_V[1]) * power;
         let y0 = r.range(-BACK_Y, BACK_Y);
@@ -167,7 +168,7 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         let k = age / life;
         let rad = BACK_R.0 + BACK_R.1 * js::pow(k, 0.75);
         puff(p, &c, x, js::min(y, PUFF_FLOOR - rad), rad, 0.75 * js::pow(1.0 - k, 1.2) * js::min(1.0, age / 0.08), k, false);
-    });
+    }));
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -176,11 +177,9 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let sp = o.num("spread");
     let power = o.num("power");
     let ph = t / D;
-    p.glow_line(4.0, 0.0, 120.0, 6.0, 24.0, c[4], 0.26);
-    p.glow_line(2.0, 0.0, 50.0, 1.0, 9.0, c[6], 0.3);
-    p.glow(60.0, 4.0, 44.0, c[3], 0.16);
+    let (puffs_glow, ice_glow, wind_glow) = (o.num("puffs_glow"), o.num("ice_glow"), o.num("wind_glow"));
     p.on(Layer::Front);
-    cycle(t, D, o.num("front_puffs") as usize, s + 1.0, |g: &Rng| g.range(FRONT_LIFE[0], FRONT_LIFE[1]), |age, life, r, _| {
+    p.glowing(puffs_glow, |p| cycle(t, D, o.num("front_puffs") as usize, s + 1.0, |g: &Rng| g.range(FRONT_LIFE[0], FRONT_LIFE[1]), |age, life, r, _| {
         let th = r.range(-sp * FRONT_FAN, sp * FRONT_FAN);
         let v = r.range(FRONT_V[0], FRONT_V[1]) * power;
         let y0 = r.range(-BACK_Y, BACK_Y);
@@ -188,7 +187,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let k = age / life;
         let rad = FRONT_R.0 + FRONT_R.1 * js::pow(k, 0.7);
         puff(p, &c, x, js::min(y, PUFF_FLOOR - rad), rad, 0.85 * js::pow(1.0 - k, 1.3) * js::min(1.0, age / 0.06), k, true);
-    });
+    }));
     p.on(Layer::Base);
     cycle(t, D, o.num("flecks") as usize, s + 2.0, |g: &Rng| g.range(FLECK_LIFE[0], FLECK_LIFE[1]), |age, life, r, _| {
         let th = r.range(-sp * FLECK_FAN, sp * FLECK_FAN);
@@ -201,7 +200,7 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             p.px(x, y + sw, col);
         }
     });
-    cycle(t, D, o.num("streaks") as usize, s + 3.0, |g: &Rng| g.range(STREAK_LIFE[0], STREAK_LIFE[1]), |age, life, r, _| {
+    p.glowing(wind_glow, |p| cycle(t, D, o.num("streaks") as usize, s + 3.0, |g: &Rng| g.range(STREAK_LIFE[0], STREAK_LIFE[1]), |age, life, r, _| {
         let th = r.range(-sp * STREAK_FAN, sp * STREAK_FAN);
         let v = r.range(STREAK_V[0], STREAK_V[1]);
         let y0 = r.range(-STREAK_Y, STREAK_Y);
@@ -220,9 +219,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             |u: f64| if u > 0.8 { WHITE } else if u > 0.4 { c[6] } else { c[4] },
             |u: f64| (if u > 0.35 { 1.0 } else { u / 0.35 }) * (if k < 0.75 { 1.0 } else { (1.0 - k) / 0.25 }),
         );
-        p.glow(x, y, STREAK_GLOW, c[5], 0.3 * (1.0 - k));
-    });
-    cycle(t, D, o.num("crystals") as usize, s + 4.0, |g: &Rng| g.range(CRYSTAL_LIFE[0], CRYSTAL_LIFE[1]), |age, life, r, _| {
+    }));
+    p.glowing(ice_glow, |p| cycle(t, D, o.num("crystals") as usize, s + 4.0, |g: &Rng| g.range(CRYSTAL_LIFE[0], CRYSTAL_LIFE[1]), |age, life, r, _| {
         let th = r.range(-sp, sp);
         let v = r.range(CRYSTAL_V[0], CRYSTAL_V[1]);
         let [x, y] = fly(CRYSTAL_X, 0.0, v * js::cos(th), v * js::sin(th), age, SINK, CRYSTAL_DRAG);
@@ -236,26 +234,25 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
         p.line(x - ca * l, y - sa * l, x + ca * l, y + sa * l, c[5], 1.0);
         p.px(x + ca * l, y + sa * l, WHITE);
+        // a glint lights more than a crystal turning
         let gl = js::cos(a * 2.0);
         if gl > 0.92 {
             for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
                 p.px(x + dx, y + dy, c[6]);
             }
             p.px(x, y, WHITE);
-            p.glow(x, y, CRYSTAL_GLOW, c[5], 0.5);
-        } else {
-            p.glow(x, y, 3.0, c[5], 0.2);
         }
-    });
-    for i in 0..3 {
-        let i = i as f64;
-        let l = TONGUE.0 + TONGUE.1 * loop_noise(ph, 1.2, s + i * 7.0);
-        let dy = (i - 1.0) * 1.4;
-        p.line(2.0, dy * 0.5, 2.0 + l, dy, |u: f64| if u < 0.5 { WHITE } else { c[6] }, |u: f64| if u < 0.6 { 1.0 } else { 1.0 - (u - 0.6) / 0.4 });
-    }
-    p.ellipse(2.5, 0.0, 4.6, 3.0, c[6], 1.0);
-    p.ellipse(2.0, 0.0, 3.0, 1.8, WHITE, 1.0);
+    }));
+    // the mouth flickers
     let fl = 0.85 + 0.15 * js::sin(ph * TAU * 3.0);
-    p.glow(2.0, 0.0, MOUTH_GLOW[0], c[5], o.num("mouth_glow") * fl);
-    p.glow(2.0, 0.0, MOUTH_GLOW[1], WHITE, 0.5 * fl);
+    p.glowing(wind_glow * fl, |p| {
+        for i in 0..3 {
+            let i = i as f64;
+            let l = TONGUE.0 + TONGUE.1 * loop_noise(ph, 1.2, s + i * 7.0);
+            let dy = (i - 1.0) * 1.4;
+            p.line(2.0, dy * 0.5, 2.0 + l, dy, |u: f64| if u < 0.5 { WHITE } else { c[6] }, |u: f64| if u < 0.6 { 1.0 } else { 1.0 - (u - 0.6) / 0.4 });
+        }
+        p.ellipse(2.5, 0.0, 4.6, 3.0, c[6], 1.0);
+        p.ellipse(2.0, 0.0, 3.0, 1.8, WHITE, 1.0);
+    });
 }

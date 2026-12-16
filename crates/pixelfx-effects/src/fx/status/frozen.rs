@@ -1,5 +1,5 @@
 use super::lib_::{actor_box, color_at, eyes, shape, sparkle_reach, travel, travel_span, v8_sort};
-use pixelfx::core::bounds::{self, ellipse_reach, glow_reach, rect, sweep};
+use pixelfx::core::bounds::{self, glow_reach, rect, sweep};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -27,6 +27,9 @@ pub static EFFECT: Effect = Effect {
             "frost": 13,
             "chill": 0.38,
             "shiver": 1,
+            "frost_glow": 1,
+            "icicles_glow": 1,
+            "breath_glow": 1,
             "seed": 4
         }"##,
         controls: &[
@@ -34,11 +37,14 @@ pub static EFFECT: Effect = Effect {
             Control { key: "fern_len", label: "Fern length", group: "Frost", help: "How far each fern creeps.", kind: ControlKind::Count { min: 4, max: 12 } },
             Control { key: "chill", label: "Body chill", group: "Frost", help: "How far the body's colours are pulled toward ice.", kind: ControlKind::Num { min: 0.0, max: 0.8, step: 0.02 } },
             Control { key: "frost", label: "Floor frost", group: "Frost", help: "How far the frost spreads underfoot, in pixels.", kind: ControlKind::Num { min: 6.0, max: 20.0, step: 1.0 } },
+            Control::glow("frost_glow", "Frost"),
             Control { key: "icicles", label: "Icicles", group: "Icicles", help: "Icicles hanging from the chin, hands and hair.", kind: ControlKind::Count { min: 0, max: 6 } },
+            Control::glow("icicles_glow", "Icicles"),
             Control { key: "snow", label: "Snow", group: "Snow", help: "Flakes of snow drifting down.", kind: ControlKind::Count { min: 0, max: 20 } },
             Control { key: "flakes", label: "Shiver flakes", group: "Snow", help: "Flakes flung off by each shiver.", kind: ControlKind::Count { min: 0, max: 16 } },
             Control { key: "breath", label: "Breath puffs", group: "Breath", help: "Puffs of steam from the mouth.", kind: ControlKind::Count { min: 1, max: 8 } },
             Control { key: "shiver", label: "Shiver", group: "Breath", help: "How far the body shakes sideways on each shiver.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.5 } },
+            Control::glow("breath_glow", "Breath"),
             Control { key: "palette", label: "Ice colours", group: "Colour", help: "Ice ramp, dark to light.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -86,16 +92,13 @@ fn shake(t: f64) -> f64 {
     }
 }
 
-// the floor frost sways `FROST_SWAY`; its shade is an ellipse of these radii at 0.5; the cold light round the body
-// (radius, strength) and at the feet
+// the floor frost sways `FROST_SWAY`; the cold light round the body (no pixels of its own, so the frost's glow scales
+// it): radius, strength
 const FROST_SWAY: f64 = 3.5;
-const FLOOR: (f64, f64, f64) = (24.0, 4.0, 0.5);
 const COLD_GLOW: [f64; 4] = [30.0, 0.2, 0.12, 0.45];
-const FEET_GLOW: (f64, f64) = (16.0, 0.1);
-// the icicles' glow, the snow above the head and shoulders, and the shiver's sparkle (arm, strength)
-const ICICLE_GLOW: (f64, f64) = (4.0, 0.18);
+// the snow above the head and shoulders, and the shiver's sparkle arm
 const SNOW_LIFT: f64 = 2.0;
-const SHIVER_SPARK: (f64, f64) = (3.0, 0.4);
+const SHIVER_SPARK: f64 = 3.0;
 // breath puffs start `BREATH_AT` into the shiver, `BREATH_STEP` apart, live `BREATH_LIFE`, drift (speed, drag), rise
 // (speed, push, drag), a puff `BREATH_STEP_Y` higher each, its radius `.0 + .1 * sqrt(age)`
 const BREATH_AT: f64 = 0.35;
@@ -122,7 +125,7 @@ const FLAKE_G: f64 = 300.0;
 const FLAKE_Y: f64 = 3.0;
 
 // the shivering body and what grows on it (ferns, snow, icicles, drops), the breath, falling snow and flung flakes,
-// the frost and its shade on the floor, and the cold light
+// the frost on the floor, and the cold light
 fn extent(o: &Opts) -> Extent {
     let a = o.actor().unwrap();
     let (shiver, frost) = (o.num("shiver"), o.num("frost") + FROST_SWAY + 2.0);
@@ -136,15 +139,17 @@ fn extent(o: &Opts) -> Extent {
     let (fx, fy) = (FLAKE_X.0 + FLAKE_X.1 + (FLAKE_VX.0 + FLAKE_VX.1) * FLAKE_TIME, FLAKE_VY.0 + FLAKE_VY.1);
     let up = travel_span([-fy, -FLAKE_VY.0], FLAKE_G, 0.0, FLAKE_TIME);
     let flakes = rect([-fx - 1.0, fx + 1.0], [a.y + up[0] - 1.0, a.y + FLAKE_Y + up[1] + 1.0]);
+    let spark = sweep(sparkle_reach(0.0, 0.0, SHIVER_SPARK), [a.x + js::round(a.w * 0.3) - shiver, a.x + js::round(a.w * 0.3) + shiver], [a.y + 4.0, a.y + 4.0]);
+    let floor = rect([-frost, frost], [-2.0, 4.0]);
     body.union(mouth)
         .union(snow)
         .union(flakes)
-        .union(sweep(glow_reach(0.0, 0.0, ICICLE_GLOW.0, ICICLE_GLOW.1), [a.x - shiver, a.x + a.w + shiver], [a.y, a.y + a.h]))
-        .union(sweep(sparkle_reach(0.0, 0.0, SHIVER_SPARK.0, SHIVER_SPARK.1), [a.x + js::round(a.w * 0.3) - shiver, a.x + js::round(a.w * 0.3) + shiver], [a.y + 4.0, a.y + 4.0]))
-        .union(ellipse_reach(0.0, FLOOR.2, FLOOR.0, FLOOR.1))
-        .union(rect([-frost, frost], [-2.0, 4.0]))
-        .union(glow_reach(0.0, a.y + a.h * COLD_GLOW[3], COLD_GLOW[0], COLD_GLOW[1] + COLD_GLOW[2]))
-        .union(glow_reach(0.0, a.y + 2.0, FEET_GLOW.0, FEET_GLOW.1))
+        .union(spark)
+        .union(spark)
+        .union(body)
+        .union(floor)
+        .union(floor)
+        .union(glow_reach(0.0, a.y + a.h * COLD_GLOW[3], COLD_GLOW[0], (COLD_GLOW[1] + COLD_GLOW[2]) * o.num("frost_glow")))
 }
 
 struct Icicle {
@@ -277,15 +282,7 @@ fn frost(p: &mut Painter, c: &[u32], t: f64, reach: f64) {
 pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let reach = o.num("frost") + FROST_SWAY * js::sin((t / D) * TAU);
-    p.shade(-28.0, -3.0, 28.0, 6.0, |x, y, out| {
-        let d = js::hypot(x / FLOOR.0, (y - FLOOR.2) / FLOOR.1);
-        if d < 1.0 {
-            out.l = c[4];
-            out.k = 0.24 * (1.0 - d) * (1.0 - d);
-        }
-        0
-    });
-    frost(p, &c, t, reach);
+    p.glowing(o.num("frost_glow"), |p| frost(p, &c, t, reach));
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
@@ -334,34 +331,35 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     // icicles hanging under the chin, hands and hair: they grow, a drop gathers and falls, they shrink back
-    for ic in &pl.icicles {
-        let per = ic.period;
-        let u = ((t / per + ic.phase) % 1.0 + 1.0) % 1.0;
-        let l = ic.len * (0.55 + 0.45 * smooth(0.0, 0.7, u));
-        let x = xx(ic.x);
-        let y0 = yy(ic.y);
-        let mut j = 0.0;
-        while j < l {
-            let v = j / l;
-            p.px(x, y0 + j, if v > 0.75 { WHITE } else if v < 0.3 { c[7] } else { c[6] });
-            if v < 0.5 {
-                p.px(x + 1.0, y0 + j, c[4]);
+    p.glowing(o.num("icicles_glow"), |p| {
+        for ic in &pl.icicles {
+            let per = ic.period;
+            let u = ((t / per + ic.phase) % 1.0 + 1.0) % 1.0;
+            let l = ic.len * (0.55 + 0.45 * smooth(0.0, 0.7, u));
+            let x = xx(ic.x);
+            let y0 = yy(ic.y);
+            let mut j = 0.0;
+            while j < l {
+                let v = j / l;
+                p.px(x, y0 + j, if v > 0.75 { WHITE } else if v < 0.3 { c[7] } else { c[6] });
+                if v < 0.5 {
+                    p.px(x + 1.0, y0 + j, c[4]);
+                }
+                j += 1.0;
             }
-            j += 1.0;
-        }
-        // the drop: it swells at the tip, lets go and falls to the floor
-        if u > 0.7 && u < 0.86 {
-            p.px(x, y0 + l, c[6]);
-        } else if u >= 0.86 {
-            let f = (u - 0.86) * per;
-            let y = y0 + l + 0.5 * 760.0 * f * f;
-            if y < -1.0 {
-                p.px(x, y, c[6]);
-                p.px(x, y - 1.0, c[5]);
+            // the drop: it swells at the tip, lets go and falls to the floor
+            if u > 0.7 && u < 0.86 {
+                p.px(x, y0 + l, c[6]);
+            } else if u >= 0.86 {
+                let f = (u - 0.86) * per;
+                let y = y0 + l + 0.5 * 760.0 * f * f;
+                if y < -1.0 {
+                    p.px(x, y, c[6]);
+                    p.px(x, y - 1.0, c[5]);
+                }
             }
         }
-        p.glow(x, y0 + l * 0.6, ICICLE_GLOW.0, c[5], ICICLE_GLOW.1);
-    }
+    });
     // breath steaming from the mouth between shivers
     let [mx0, my0] = pl.mouth;
     p.on(Layer::Front);
@@ -400,9 +398,8 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
         }
     }
     if ph < 0.25 {
-        sparkle(p, xx(js::round(s.w * 0.3)), yy(4.0), js::round(SHIVER_SPARK.0 * (1.0 - ph / 0.25)), c[6], c[5], SHIVER_SPARK.1);
+        p.glowing(o.num("breath_glow"), |p| sparkle(p, xx(js::round(s.w * 0.3)), yy(4.0), js::round(SHIVER_SPARK * (1.0 - ph / 0.25)), c[6], c[5], 0.0));
     }
     // cold light: off the body, lifting with each shiver
-    p.glow(0.0, a.y + h * COLD_GLOW[3], COLD_GLOW[0], c[4], COLD_GLOW[1] + COLD_GLOW[2] * js::exp(-ph / 0.2));
-    p.glow(0.0, a.y + 2.0, FEET_GLOW.0, c[5], FEET_GLOW.1);
+    p.glow(0.0, a.y + h * COLD_GLOW[3], COLD_GLOW[0], c[4], (COLD_GLOW[1] + COLD_GLOW[2] * js::exp(-ph / 0.2)) * o.num("frost_glow"));
 }

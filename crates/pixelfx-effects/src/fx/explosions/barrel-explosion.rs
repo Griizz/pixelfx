@@ -2,7 +2,7 @@
 // rings) is adapted from Sprite Fusion's open-source explosion (https://www.spritefusion.com/pixel-art-vfx/explosion),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{brands, cull, draw_ps, fade_edges, fan, fire_group, fire_ramp, heat_ramp, outline, pool, scorch, scorch_reach, slices, smoke_over, Pen, Rock, Rocks, Roll, SPARK_R};
-use pixelfx::core::bounds::{self, box_reach, cell_box, ellipse_reach, glow_radius, glow_reach, reach, Fly};
+use pixelfx::core::bounds::{self, box_reach, cell_box, ellipse_reach, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -30,16 +30,22 @@ pub static EFFECT: Effect = Effect {
             "brands": 14,
             "staves": 9,
             "pools": 7,
+            "blast_glow": 1,
+            "sparks_glow": 1,
+            "debris_glow": 1,
             "seed": 8
         }"##,
         controls: &[
             Control { key: "fire", label: "Fire puffs", group: "Blast", help: "Fire puffs in the fireball.", kind: ControlKind::Count { min: 0, max: 80 } },
+            Control::glow("blast_glow", "Blast"),
             Control { key: "smoke", label: "Smoke puffs", group: "Smoke", help: "Puffs of oily black smoke.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "sparks", label: "Spark count", group: "Sparks", help: "Sparks thrown out by the blast.", kind: ControlKind::Count { min: 0, max: 200 } },
             Control { key: "embers", label: "Ember count", group: "Sparks", help: "Glowing embers that drift away.", kind: ControlKind::Count { min: 0, max: 100 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "brands", label: "Burning fuel", group: "Debris", help: "Burning fuel flung out that lands and keeps burning.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "staves", label: "Barrel staves", group: "Debris", help: "Plates torn off the drum and thrown out.", kind: ControlKind::Count { min: 0, max: 20 } },
             Control { key: "pools", label: "Fuel pools", group: "Debris", help: "Puddles of fuel left burning on the floor.", kind: ControlKind::Count { min: 0, max: 14 } },
+            Control::glow("debris_glow", "Debris"),
             Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
             Control { key: "barrel", label: "Barrel palette", group: "Colour", help: "Colours of the barrel, dark to bright.", kind: ControlKind::Palette },
         ],
@@ -57,14 +63,13 @@ const X1: f64 = SIZE[0] - ORIGIN[0] - 3.0;
 const Y0: f64 = -ORIGIN[1] + 3.0;
 const Y1: f64 = SIZE[1] - ORIGIN[1] - 3.0;
 
-// what reaches, as drawn and rolled: the drum's shake and bulge and the glow of its lid, the lid's flight, what it
+// what reaches, as drawn and rolled: the drum's shake and bulge and its glowing lid, the lid's flight, what it
 // clanks off the floor, the fireball's first puffs, a fan of puffs, a column driven up, black smoke, sparks, embers,
-// burning fuel, staves, fuel pools, the floor's dust and grit, the strain before it blows, and the light it throws
+// burning fuel, staves, fuel pools, the floor's dust and grit, the strain before it blows, and the light the fire, sparks and debris throw
 const BLAST_Y: f64 = -BH * 0.5;
 const SHAKE: [f64; 2] = [1.4, 0.8];
 const BULGE: f64 = 2.0;
 const LID_RY: [f64; 2] = [2.2, 0.4];
-const LID_GLOW: [f64; 4] = [10.0, 8.0, 0.25, 0.35];
 const LID_VX: [f64; 2] = [-40.0, 40.0];
 const LID_VY: [f64; 2] = [430.0, 480.0];
 const LID_DRAG: f64 = 0.4;
@@ -124,7 +129,6 @@ const STAVE_HEAT: [f64; 2] = [0.4, 0.9];
 const STAVE_DRAG: f64 = 0.5;
 const STAVE_BOUNCE: f64 = 0.35;
 const STAVE_BOW: f64 = 1.2;
-const STAVE_GLOW: [f64; 2] = [6.0, 0.25];
 const POOL_X: [f64; 2] = [-34.0, 34.0];
 const POOL_W: [f64; 2] = [5.0, 10.0];
 const POOL_POWER: [f64; 2] = [0.8, 1.3];
@@ -154,7 +158,6 @@ const STRAIN_SMOKE_VX: [f64; 2] = [-8.0, 8.0];
 const STRAIN_SMOKE_VY: [f64; 2] = [15.0, 35.0];
 const STRAIN_SMOKE_LIFE: [f64; 2] = [0.8, 1.3];
 const STRAIN_SMOKE_SIZE: [f64; 2] = [2.5, 4.0];
-const LIGHTS: [[f64; 3]; 2] = [[-20.0, 90.0, 0.85], [0.0, 44.0, 0.7]];
 const BAND: [f64; 4] = [100.0, 0.16, 4.5, 0.45];
 const FLASH: [f64; 2] = [18.0, 1.4];
 const FLARE: f64 = 54.0;
@@ -165,34 +168,47 @@ fn extent(o: &Opts) -> Extent {
     let pen = Pen::fade(X0, Y0, X1, Y1);
     let on = |k: &str| o.num(k) > 0.0;
     let y = BLAST_Y;
-    // the drum shaking and bulging, and the glow its lid spits
-    let mut e = box_reach(-BW - 1.0 - SHAKE[0], -BH - 3.0 - SHAKE[1], BW + 1.0 + SHAKE[0], 0.5)
-        .union(ellipse_reach(0.0, -BH - SHAKE[1] - BULGE / 2.0, BW - 0.5 + SHAKE[0], LID_RY[0] + BULGE * LID_RY[1]))
-        .union(glow_reach(0.0, -BH, LID_GLOW[0] + LID_GLOW[1], LID_GLOW[2] + LID_GLOW[3]));
+    // the drum shaking and bulging, its lid glowing
+    let lid_top = ellipse_reach(0.0, -BH - SHAKE[1] - BULGE / 2.0, BW - 0.5 + SHAKE[0], LID_RY[0] + BULGE * LID_RY[1]);
+    let mut e = box_reach(-BW - 1.0 - SHAKE[0], -BH - 3.0 - SHAKE[1], BW + 1.0 + SHAKE[0], 0.5).union(lid_top);
+    // what throws light: the fire and the lid, the sparks and embers, the debris
+    let (mut lb, mut ls, mut ld) = (lid_top, Extent::ZERO, Extent::ZERO);
     // the lid, flung high and turning (its disc reaches 7.5 and the outline), the sparks and dust where it clanks
     let lid = bounds::drift(&Fly::at(0.0, -BH, D - BLOW).speed(LID_VX, [-LID_VY[1], -LID_VY[0]]), [0.0; 2], [LID_G; 2], LID_DRAG, 0.0);
     let lid = Extent::new(lid.l, lid.t, lid.r, js::min(lid.b, -1.0));
     let xs = [-lid.l, lid.r];
     e = e.union(lid.grow(LID_R + 0.8 + 0.5));
-    e = e.union(pen.clip(bounds::spark(&Fly::over(xs, [-1.0; 2], CLANK_VX, [-CLANK_VY[1], -CLANK_VY[0]], CLANK_LIFE[1]), 0.0), SPARK_R));
+    let part = pen.clip(bounds::spark(&Fly::over(xs, [-1.0; 2], CLANK_VX, [-CLANK_VY[1], -CLANK_VY[0]], CLANK_LIFE[1]), 0.0), SPARK_R);
+    ls = ls.union(part);
+    e = e.union(part);
     let dust = Fly::over([xs[0] - CLANK_DUST_AT, xs[1] + CLANK_DUST_AT], [-0.5; 2], [-CLANK_DUST_VX[1], CLANK_DUST_VX[1]], [-CLANK_DUST_VY[1], -CLANK_DUST_VY[0]], CLANK_DUST_LIFE[1]);
     e = e.union(pen.clip_soft(bounds::dust(&dust, CLANK_DUST_SIZE[1]), CLANK_DUST_SIZE[1], 1.5 * CLANK_DUST_SIZE[1] + 0.5));
     // the strain before it blows: flame, a spark and smoke from under the lid
     let strain = Fly::over([-STRAIN_X[1], STRAIN_X[1]], [-BH + 1.0; 2], [-STRAIN_VX[1], STRAIN_VX[1]], [-STRAIN_VY[1], -STRAIN_VY[0]], STRAIN_LIFE[1]);
-    e = e.union(fire_group(&pen, &strain, STRAIN_SIZE[1], 0.0, None));
+    let part = fire_group(&pen, &strain, STRAIN_SIZE[1], 0.0, None);
+    lb = lb.union(part);
+    e = e.union(part);
     let spit = Fly::over([-STRAIN_SPARK_AT, STRAIN_SPARK_AT], [-BH + 1.0; 2], [-STRAIN_SPARK_VX[1], STRAIN_SPARK_VX[1]], [-STRAIN_SPARK_VY[1], -STRAIN_SPARK_VY[0]], STRAIN_SPARK_LIFE[1]);
-    e = e.union(pen.clip(bounds::spark(&spit, 0.0), SPARK_R));
+    let part = pen.clip(bounds::spark(&spit, 0.0), SPARK_R);
+    ls = ls.union(part);
+    e = e.union(part);
     let fume = Fly::over(STRAIN_SMOKE_X, [-BH; 2], STRAIN_SMOKE_VX, [-STRAIN_SMOKE_VY[1], -STRAIN_SMOKE_VY[0]], STRAIN_SMOKE_LIFE[1]);
     e = e.union(pen.clip_soft(bounds::smoke(&fume, STRAIN_SMOKE_SIZE[1], false), STRAIN_SMOKE_SIZE[1], smoke_over(STRAIN_SMOKE_SIZE[1], false)));
     // the blast: its first puffs and the fan of puffs that burn out into smoke, the column driven up out of the drum
     let at = [0.0, y];
     let first = Fly::over([PUFF0_AT[0], PUFF0_AT[1]], [y + PUFF0_AT[0], y + PUFF0_AT[1]], PUFF0_VX, PUFF0_VY, PUFF0_LIFE[1]);
-    e = e.union(fire_group(&pen, &first, PUFF0_SIZE[1], 0.0, None));
+    let part = fire_group(&pen, &first, PUFF0_SIZE[1], 0.0, None);
+    lb = lb.union(part);
+    e = e.union(part);
     if on("fire") {
-        e = e.union(fire_group(&pen, &fan(at, FAN_A, FAN_D, FAN_SP, FAN_FLAT, FAN_LIFT, FAN_LIFE[1]), FAN_SIZE[1], 0.0, Some(true)));
+        let part = fire_group(&pen, &fan(at, FAN_A, FAN_D, FAN_SP, FAN_FLAT, FAN_LIFT, FAN_LIFE[1]), FAN_SIZE[1], 0.0, Some(true));
+        lb = lb.union(part);
+        e = e.union(part);
     }
     let col = Fly::over(COL_X, [y - COL_Y[1], y - COL_Y[0]], COL_VX, [-COL_VY[1], -COL_VY[0]], COL_LIFE[1]);
-    e = e.union(fire_group(&pen, &col, COL_SIZE[1], 0.0, Some(true)));
+    let part = fire_group(&pen, &col, COL_SIZE[1], 0.0, Some(true));
+    lb = lb.union(part);
+    e = e.union(part);
     if on("smoke") {
         let (c, s) = bounds::trig_range(OIL_A);
         let oil = Fly::over(bounds::times(c, OIL_D), [y + bounds::times(s, OIL_D)[0], y + bounds::times(s, OIL_D)[1]], bounds::times(c, [OIL_SIDE; 2]), [-OIL_VY[1], -OIL_VY[0]], OIL_LIFE[1]);
@@ -200,25 +216,34 @@ fn extent(o: &Opts) -> Extent {
     }
     if on("sparks") {
         let f = Fly::at(0.0, y, SPARK_LIFE[1]).polar([0.0, TAU], SPARK_SP).push([0.0; 2], [SPARK_LIFT; 2]);
-        e = e.union(pen.clip(bounds::spark(&f, 0.0), SPARK_R));
+        let part = pen.clip(bounds::spark(&f, 0.0), SPARK_R);
+        ls = ls.union(part);
+        e = e.union(part);
     }
     if on("embers") {
         let f = Fly::over([-EMBER_AT, EMBER_AT], [y - EMBER_AT, y + EMBER_AT], [-EMBER_SP[1], EMBER_SP[1]], [-EMBER_SP[1] + EMBER_LIFT, EMBER_SP[1] + EMBER_LIFT], EMBER_LIFE[1]);
-        e = e.union(pen.clip(bounds::ember(&f, 1.0), 3.0 + 1.0 + 0.5));
+        let part = pen.clip(bounds::ember(&f, 1.0), 3.0 + 1.0 + 0.5);
+        ls = ls.union(part);
+        e = e.union(part);
     }
     if on("brands") {
         let f = Fly::over(FUEL_X, [y; 2], [0.0; 2], [0.0; 2], FUEL_LIFE[1]).polar([-PI / 2.0 - FUEL_FAN, -PI / 2.0 + FUEL_FAN], FUEL_SP);
-        e = e.union(brands(&pen, &f, FUEL_BLAZE));
+        let part = brands(&pen, &f, FUEL_BLAZE);
+        ld = ld.union(part);
+        e = e.union(part);
     }
     if on("staves") {
         let f = Fly::over([-STAVE_X[1], STAVE_X[1]], [-STAVE_Y[1], -STAVE_Y[0]], [0.0; 2], [0.0; 2], STAVE_LIFE[1]).polar([-PI / 2.0 - STAVE_FAN[1], -PI / 2.0 + STAVE_FAN[1]], STAVE_SP);
-        let over = js::max(STAVE_S[1] / 2.0 + STAVE_BOW + 1.0 + 0.5, glow_radius(STAVE_GLOW[0], STAVE_GLOW[1] * STAVE_HEAT[1]) + 0.5);
-        e = e.union(pen.sides(8.0).clip(bounds::bits(B::CHUNK, &f, 1.0, STAVE_DRAG, STAVE_BOUNCE, STAVE_S[1], over), over));
+        let over = STAVE_S[1] / 2.0 + STAVE_BOW + 1.0 + 0.5;
+        let part = pen.sides(8.0).clip(bounds::bits(B::CHUNK, &f, 1.0, STAVE_DRAG, STAVE_BOUNCE, STAVE_S[1], over), over);
+        ld = ld.union(part);
+        e = e.union(part);
     }
     // the fuel left burning on the floor: the slick, its light and the fires
     if on("pools") {
-        e = e.union(cell_box(POOL_X[0] - POOL_W[1] - 1.0, 1.0, POOL_X[1] + POOL_W[1] + 1.0, 2.0));
-        e = e.union(super::lib_::blazes(&pen, POOL_X, POOL_POWER[1]));
+        let part = cell_box(POOL_X[0] - POOL_W[1] - 1.0, 1.0, POOL_X[1] + POOL_W[1] + 1.0, 2.0).union(super::lib_::blazes(&pen, POOL_X, POOL_POWER[1]));
+        ld = ld.union(part);
+        e = e.union(part);
     }
     e = e.union(box_reach(-POOL_LIGHT[0], 1.0 - POOL_LIGHT[1], POOL_LIGHT[0], 1.0 + POOL_LIGHT[1]));
     // the floor's dust rolling out and its grit, thrown in a fan that slows to the sides
@@ -230,13 +255,13 @@ fn extent(o: &Opts) -> Extent {
         let f = Fly::at(0.0, -1.0, GRIT_LIFE[1]).x(GRIT_AT * u[0], GRIT_AT * u[1]).polar([-PI / 2.0 + GRIT_FAN * u[0], -PI / 2.0 + GRIT_FAN * u[1]], [GRIT_SP[0], GRIT_SP[1] * (1.0 - GRIT_SLOW * slow)]);
         pen.clip(bounds::grit(&f, 0.0, 2.0), 2.0)
     }));
-    // the scorch under it, the band racing out, the white flash and flare, the lights
-    e = e.union(scorch_reach(SCORCH_RX, SCORCH_ROWS)).union(ellipse_reach(0.0, 0.5, BAND[0], BAND[0] * BAND[1]));
-    e = e.union(reach(0.0, y, FLASH[0] + FLASH[1])).union(reach(0.0, y, FLARE));
-    for [dy, r, k] in LIGHTS {
-        e = e.union(glow_reach(0.0, y + dy, r, k));
-    }
-    e
+    // the scorch under it, the band racing out, the white flash and flare
+    let part = scorch_reach(SCORCH_RX, SCORCH_ROWS).union(ellipse_reach(0.0, 0.5, BAND[0], BAND[0] * BAND[1])).union(reach(0.0, y, FLASH[0] + FLASH[1]));
+    lb = lb.union(part);
+    e = e.union(part).union(reach(0.0, y, FLARE));
+    e = e.union(lb);
+    e = e.union(ls);
+    e.union(ld)
 }
 
 struct Lid {
@@ -262,7 +287,7 @@ struct Barrel {
     r: Rng,
     ps: Particles,
     blazes: Blazes,
-    lights: Lights,
+    glow: [f64; 3],
     staves: Rocks,
     oil: u32,
     soot: u32,
@@ -278,7 +303,12 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let hr = heat_ramp(&fr);
     let c = fit(&o.ramp("barrel"), 6);
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![f[6], f[5], f[3], f[2]]), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![f[6], f[5], f[3], f[2]]), ..Default::default() });
+    let glow = [o.num("blast_glow"), o.num("sparks_glow"), o.num("debris_glow")];
+    ps.glow[P::FIRE as usize] = glow[0];
+    ps.glow[P::SPARK as usize] = glow[1];
+    ps.glow[P::EMBER as usize] = glow[1];
+    ps.glow[P::BRAND as usize] = glow[2];
     let blazes = Blazes::new(&ps);
     Box::new(Barrel {
         f,
@@ -288,7 +318,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         r,
         ps,
         blazes,
-        lights: Lights::new(),
+        glow,
         staves: Rocks::new(Box::new(|_| 0.0)),
         oil: hex("#221a22"),
         soot: hex("#1f1a24"),
@@ -306,8 +336,6 @@ impl Barrel {
         let (r, f) = (&self.r, &self.f);
         let ps = &mut self.ps;
         let y = BLAST_Y;
-        self.lights.add(0.0, y + LIGHTS[0][0], LIGHTS[0][1], mix(f[3], f[6], 0.45), LIGHTS[0][2], 0.9);
-        self.lights.add(0.0, y + LIGHTS[1][0], LIGHTS[1][1], WHITE, LIGHTS[1][2], 0.09);
         // the fireball: bursting out, then a column of fire driven up out of the drum
         for _ in 0..5 {
             let x = r.roll(PUFF0_AT);
@@ -511,63 +539,66 @@ impl Sim for Barrel {
         });
         cull(&mut self.ps, X0, Y0, X1, Y1);
         fade_edges(&mut self.ps, X0, X1, 24.0, Y1);
-        self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
     }
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        let (f, t, oil) = (&self.f, self.t, self.oil);
+        let (f, t, oil, glow) = (&self.f, self.t, self.oil, self.glow);
         if self.blown {
             let u = t - BLOW;
             let out = 1.0 - smooth(D - BLOW - 1.0, D - BLOW - 0.2, u);
-            scorch(p, &self.hr, u, SCORCH_RX, 2.2, out, SCORCH_ROWS);
+            p.glowing(glow[0], |p| scorch(p, &self.hr, u, SCORCH_RX, 2.2, out, SCORCH_ROWS));
             // the spilled fuel: a dark slick on the floor, lit by its own fire, shrinking as it burns off
             p.on(Layer::Back);
             let left = 1.0 - smooth(1.6, 3.4, u);
             if left > 0.0 {
-                for q in &self.pools {
-                    let mut x = (-q.w * left).floor();
-                    while x <= (q.w * left).ceil() {
-                        let e = x.abs() / (q.w * left + 0.01);
-                        p.dot(q.x + x, 1.0, if rand!((q.x + x).floor(), (t * 12.0).floor()) < 0.25 { f[4] } else { oil }, out * (if e < 0.8 { 1.0 } else { 0.6 }));
-                        if e < 0.6 {
-                            p.dot(q.x + x, 2.0, oil, out * 0.8);
+                p.glowing(glow[2], |p| {
+                    for q in &self.pools {
+                        let mut x = (-q.w * left).floor();
+                        while x <= (q.w * left).ceil() {
+                            let e = x.abs() / (q.w * left + 0.01);
+                            p.dot(q.x + x, 1.0, if rand!((q.x + x).floor(), (t * 12.0).floor()) < 0.25 { f[4] } else { oil }, out * (if e < 0.8 { 1.0 } else { 0.6 }));
+                            if e < 0.6 {
+                                p.dot(q.x + x, 2.0, oil, out * 0.8);
+                            }
+                            x += 1.0;
                         }
-                        x += 1.0;
                     }
-                }
+                });
             }
             let k = u / BAND[3];
             if k < 1.0 {
                 p.on(Layer::Back);
-                band(p, 0.0, 0.5, BAND[0] * ease::out_cubic(k), BAND[1], js::max(1.0, BAND[2] * (1.0 - k)), 1.15 - k, &[hex("#4a3f69"), hex("#6e6390"), f[3], f[6]], |g| js::sin(g) < 0.0, false);
+                p.glowing(glow[0], |p| band(p, 0.0, 0.5, BAND[0] * ease::out_cubic(k), BAND[1], js::max(1.0, BAND[2] * (1.0 - k)), 1.15 - k, &[hex("#4a3f69"), hex("#6e6390"), f[3], f[6]], |g| js::sin(g) < 0.0, false));
             }
         }
         draw_ps(p, &mut self.ps, Pass::Back, &self.fr);
         p.on(Layer::Base);
-        self.blazes.draw_back(p);
+        p.glowing(glow[2], |p| self.blazes.draw_back(p));
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
-        let (f, c, t) = (&self.f, &self.c, self.t);
+        let (f, c, t, glow) = (&self.f, &self.c, self.t, self.glow);
         if !self.blown {
             // the barrel, shaking harder, its lid bulging
             let k = t / BLOW;
             let jx = js::sin(t * 70.0) * k * k * SHAKE[0];
             let jy = js::sin(t * 53.0).abs() * k * k * SHAKE[1];
-            draw_barrel(p, c, jx, -jy, k);
-            p.glow(0.0, -BH, LID_GLOW[0] + LID_GLOW[1] * k, f[4], LID_GLOW[2] + LID_GLOW[3] * k * k * (0.6 + 0.4 * js::sin(t * 40.0)));
+            // the lid glows as the fuel inside strains to blow
+            draw_barrel(p, c, jx, -jy, k, glow[0] * k * k * (0.6 + 0.4 * js::sin(t * 40.0)));
         } else {
             let u = t - BLOW;
             let k = u / BAND[3];
             if k < 1.0 {
-                band(p, 0.0, 0.5, BAND[0] * ease::out_cubic(k), BAND[1], js::max(1.0, BAND[2] * (1.0 - k)), 1.15 - k, &[hex("#4a3f69"), hex("#6e6390"), f[3], f[6]], |g| js::sin(g) >= 0.0, false);
+                p.glowing(glow[0], |p| band(p, 0.0, 0.5, BAND[0] * ease::out_cubic(k), BAND[1], js::max(1.0, BAND[2] * (1.0 - k)), 1.15 - k, &[hex("#4a3f69"), hex("#6e6390"), f[3], f[6]], |g| js::sin(g) >= 0.0, false));
             }
         }
         draw_ps(p, &mut self.ps, Pass::Front, &self.fr);
-        for b in &self.staves.list {
-            stave(p, &b.b, b.heat, c, &self.fr);
-        }
+        p.glowing(glow[2], |p| {
+            for b in &self.staves.list {
+                stave(p, &b.b, b.heat, c, &self.fr);
+            }
+        });
         if self.lid.on {
             draw_lid(p, c, &self.lid, js::min(1.0, (D - t) / 0.4));
         }
@@ -577,23 +608,24 @@ impl Sim for Barrel {
                 let k2 = 1.0 - u / 0.08;
                 let r = FLASH[0] * (0.85 + 0.15 * k2);
                 let y = BLAST_Y;
-                p.circle(0.0, y, r + FLASH[1], f[2], 1.0);
-                p.circle(0.0, y, r, if k2 > 0.45 { f[6] } else { f[5] }, 1.0);
-                p.circle(0.0, y, r * 0.6, if k2 > 0.45 { WHITE } else { f[6] }, 1.0);
+                p.glowing(glow[0], |p| {
+                    p.circle(0.0, y, r + FLASH[1], f[2], 1.0);
+                    p.circle(0.0, y, r, if k2 > 0.45 { f[6] } else { f[5] }, 1.0);
+                    p.circle(0.0, y, r * 0.6, if k2 > 0.45 { WHITE } else { f[6] }, 1.0);
+                });
             }
             if u < 0.22 {
                 flare(p, 0.0, BLAST_Y, FLARE * js::pow(1.0 - u / 0.22, 1.4), 1.0 - u / 0.22, f);
             }
             // the burning fuel lights the floor
-            pool(p, 0.0, 1.0, POOL_LIGHT[0], POOL_LIGHT[1], f[3], POOL_LIGHT[2] * js::max(0.0, 1.0 - u / 0.7) + POOL_LIGHT[3] * (1.0 - smooth(1.6, 3.4, u)));
+            pool(p, 0.0, 1.0, POOL_LIGHT[0], POOL_LIGHT[1], f[3], POOL_LIGHT[2] * js::max(0.0, 1.0 - u / 0.7) * glow[0] + POOL_LIGHT[3] * (1.0 - smooth(1.6, 3.4, u)) * glow[2]);
         }
-        self.lights.draw(p);
     }
 }
 
 // a steel drum standing on the floor at x: red, two ribs, a lit left side, a dark right side, an outline, a pale
-// band; the lid bulges with k
-fn draw_barrel(p: &mut Painter, c: &[u32], x: f64, y: f64, k: f64) {
+// band; the lid bulges with k and throws light at strength `lit`
+fn draw_barrel(p: &mut Painter, c: &[u32], x: f64, y: f64, k: f64, lit: f64) {
     let bulge = js::round(k * k * BULGE);
     let ol = outline();
     let (b0, b1, b2) = (hex("#e8d8b0"), hex("#b8a888"), hex("#6e6050"));
@@ -633,7 +665,7 @@ fn draw_barrel(p: &mut Painter, c: &[u32], x: f64, y: f64, k: f64) {
         c[i as usize]
     });
     // the lid: a dark ellipse with a lit rim, pushed up as the drum swells
-    p.ellipse(x, y - BH - bulge * 0.5, BW - 0.5, 2.2 + bulge * 0.4, |d: f64, a: f64| if d > 0.7 { if js::sin(a) < 0.0 { c[4] } else { c[2] } } else { c[1] }, 1.0);
+    p.glowing(lit, |p| p.ellipse(x, y - BH - bulge * 0.5, BW - 0.5, 2.2 + bulge * 0.4, |d: f64, a: f64| if d > 0.7 { if js::sin(a) < 0.0 { c[4] } else { c[2] } } else { c[1] }, 1.0));
 }
 
 // a stave: a curved plate torn from the drum, its painted face and its dark inside showing as it turns; hot edges glow
@@ -651,12 +683,10 @@ fn stave(p: &mut Painter, b: &Bit, heat: f64, c: &[u32], fr: &[u32]) {
         let y = b.y + sa * d + ca * bow;
         let hot = heat > 0.3 && d.abs() > l / 2.0 - 1.0;
         p.dot(x + sa, y - ca, ol, fade);
-        p.dot(x, y, if hot { fr[if heat > 0.6 { 3 } else { 5 }] } else if face { c[4] } else { c[1] }, fade);
+        // only the hot edges throw light
+        p.glowing(if hot { 1.0 } else { 0.0 }, |p| p.dot(x, y, if hot { fr[if heat > 0.6 { 3 } else { 5 }] } else if face { c[4] } else { c[1] }, fade));
         p.dot(x - sa, y + ca, if face { c[2] } else { ol }, fade);
         d += 0.5;
-    }
-    if heat > 0.3 {
-        p.glow(b.x, b.y, 6.0, fr[4], 0.25 * heat * fade);
     }
 }
 

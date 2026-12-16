@@ -4,7 +4,7 @@ use super::lib_::{
     column_reach, cull, draft, draw_ps, fade_edges, fan, fire_group, fire_ramp, glow_dome, haze, plume_core, plume_reach, plume_top, pool, slices, smoke_over, Column, ColumnOpts, DraftOpts, Pen, Plume, PlumeOpts, PlumeShape, Roll, PLUME_RAGGED,
     SPARK_R,
 };
-use pixelfx::core::bounds::{self, box_reach, ellipse_reach, glow_reach, reach, Fly};
+use pixelfx::core::bounds::{self, box_reach, ellipse_reach, reach, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 
@@ -21,15 +21,17 @@ pub static EFFECT: Effect = Effect {
         loop_: false,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"], "dust": "#8a7466", "cap": 50, "stem": 84, "veil": 72, "skirt": 110, "fire": 26, "sparks": 90, "embers": 50, "surge": 120, "grit": 40, "seed": 5 }"##,
+        options: r##"{ "palette": ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"], "dust": "#8a7466", "cap": 50, "stem": 84, "veil": 72, "skirt": 110, "fire": 26, "sparks": 90, "embers": 50, "surge": 120, "grit": 40, "blast_glow": 1, "sparks_glow": 1, "seed": 5 }"##,
         controls: &[
             Control { key: "cap", label: "Cap puffs", group: "Cloud", help: "Puffs that roll in the mushroom cap.", kind: ControlKind::Count { min: 20, max: 90 } },
             Control { key: "stem", label: "Stem puffs", group: "Cloud", help: "Puffs feeding the thin stem.", kind: ControlKind::Count { min: 20, max: 160 } },
             Control { key: "veil", label: "Veil puffs", group: "Cloud", help: "Condensation veil arching over the cap.", kind: ControlKind::Count { min: 0, max: 140 } },
             Control { key: "skirt", label: "Skirt puffs", group: "Cloud", help: "Condensation bell flaring round the stem.", kind: ControlKind::Count { min: 0, max: 200 } },
             Control { key: "fire", label: "Fire puffs", group: "Blast", help: "Fire puffs in the first fireball.", kind: ControlKind::Count { min: 0, max: 60 } },
+            Control::glow("blast_glow", "Blast"),
             Control { key: "sparks", label: "Spark count", group: "Sparks", help: "Sparks thrown out by the blast.", kind: ControlKind::Count { min: 0, max: 200 } },
             Control { key: "embers", label: "Ember count", group: "Sparks", help: "Glowing embers that rise and drift.", kind: ControlKind::Count { min: 0, max: 120 } },
+            Control::glow("sparks_glow", "Sparks"),
             Control { key: "surge", label: "Dust surge", group: "Debris", help: "Dust racing out along the floor.", kind: ControlKind::Count { min: 30, max: 240 } },
             Control { key: "grit", label: "Grit", group: "Debris", help: "Grit thrown up in a fan.", kind: ControlKind::Count { min: 0, max: 100 } },
             Control { key: "palette", label: "Fire palette", group: "Colour", help: "Fire colours, dark to bright.", kind: ControlKind::Palette },
@@ -58,9 +60,8 @@ const TOP_K: f64 = 0.3;
 // what reaches, as drawn and rolled: the cloud (the plume and the column, and what they shed), the skirt (a veil and
 // a bell of white discs), the blast's particles (fire, sparks, embers, the surge along the floor, grit), the wind
 // drawn in, the shock (a ring, a dome of light and a band on the floor), the wash and the flash, the floor's pool and
-// the lights
+// the light the fire and the sparks throw
 const CORE_Y: f64 = -26.0;
-const BOOM_LIGHT: [f64; 3] = [-60.0, 150.0, 0.7];
 const FIRE_A: [f64; 2] = [-PI, 0.0];
 const FIRE_D: [f64; 2] = [4.0, 22.0];
 const FIRE_SP: [f64; 2] = [40.0, 160.0];
@@ -210,6 +211,8 @@ fn extent(o: &Opts) -> Extent {
     // the cap and the stem, and the skirt round them
     let cap = plume_reach(&plume, t_end);
     let mut e = cap.union(column_reach(&column, plume_top(&plume, t_end, TOP_K)));
+    // what throws light: the fire (the cloud's glowing lobes, the first fire, the ball and the shock) and the sparks
+    let (mut lb, mut ls) = (e, Extent::ZERO);
     e = e.union(skirt_reach(&plume, on("veil"), on("skirt")));
     // what the cap sheds: smoke off its edge, embers off its heart; the wind drawn in along the floor
     let lobe = plume.size[1] * (1.0 + plume.swell) * (1.0 + PLUME_RAGGED) * FRAY_SIZE[1];
@@ -217,22 +220,29 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(soft(&fray, lobe, false));
     let core = plume_core(&plume, t_end);
     let heat = Fly::over([-core.l, core.r], [-core.t, core.b], [-HEAT_VX[1], HEAT_VX[1]], [-HEAT_VY[1], -HEAT_VY[0]], HEAT_LIFE[1]);
-    e = e.union(pen.clip(bounds::ember(&heat, 1.0), 4.5));
+    let part = pen.clip(bounds::ember(&heat, 1.0), 4.5);
+    ls = ls.union(part);
+    e = e.union(part);
     let wind = Fly::over([-WIND_X[1], WIND_X[1]], [-WIND_Y[1], -WIND_Y[0]], [-WIND_VX[1], WIND_VX[1]], [-WIND_VY[1], -WIND_VY[0]], WIND_LIFE[1]);
     e = e.union(pen.clip_soft(bounds::dust(&wind, WIND_SIZE[1]), WIND_SIZE[1], 1.5 * WIND_SIZE[1] + 0.5));
     // the blast: the first fire, sparks and embers, the surge along the floor (a fast front and a slow ring) and grit
-    e = e.union(glow_reach(0.0, BOOM_LIGHT[0], BOOM_LIGHT[1], BOOM_LIGHT[2]));
     if on("fire") {
         let f = fan([0.0, CORE_Y], FIRE_A, FIRE_D, FIRE_SP, FIRE_FLAT, FIRE_LIFT, FIRE_LIFE[1]);
-        e = e.union(fire_group(&pen, &f, FIRE_SIZE[1], 0.0, Some(true)));
+        let part = fire_group(&pen, &f, FIRE_SIZE[1], 0.0, Some(true));
+        lb = lb.union(part);
+        e = e.union(part);
     }
     if on("sparks") {
         let f = fan([0.0, CORE_Y], SPARK_A, [SPARK_D; 2], SPARK_SP, 1.0, SPARK_LIFT, SPARK_LIFE[1]);
-        e = e.union(pen.clip(bounds::spark(&f, 0.0), SPARK_R));
+        let part = pen.clip(bounds::spark(&f, 0.0), SPARK_R);
+        ls = ls.union(part);
+        e = e.union(part);
     }
     if on("embers") {
         let f = fan([0.0, CORE_Y], EMBER_A, [EMBER_D; 2], EMBER_SP, 1.0, EMBER_LIFT, EMBER_LIFE[1]);
-        e = e.union(pen.clip(bounds::ember(&f, 1.0), 4.5));
+        let part = pen.clip(bounds::ember(&f, 1.0), 4.5);
+        ls = ls.union(part);
+        e = e.union(part);
     }
     for k in 0..2 {
         let sp = SURGE_SP[k];
@@ -250,7 +260,9 @@ fn extent(o: &Opts) -> Extent {
     // the floor's pool
     let out = Extent::new(OX - 3.0, OY - 3.0, OX - 3.0, 0.0);
     let big = SHOCK[0] + SHOCK[1];
-    e = e.union(box_reach(-big, CORE_Y - big, big, CORE_Y + big).grow(SHOCK_W + 0.5).intersect(out.grow(SHOCK_W + 0.5)));
+    let part = box_reach(-big, CORE_Y - big, big, CORE_Y + big).grow(SHOCK_W + 0.5).intersect(out.grow(SHOCK_W + 0.5));
+    lb = lb.union(part);
+    e = e.union(part);
     e = e.union(Extent::new(OX - 3.0, OY - 3.0, OX - 4.0, 0.0).grow(1.0));
     e = e.union(ellipse_reach(0.0, 0.5, BAND[0], BAND[0] * BAND[1]));
     e = e.union(box_reach(-POOL[0], 1.0 - POOL[1], POOL[0], 1.0 + POOL[1]));
@@ -258,7 +270,9 @@ fn extent(o: &Opts) -> Extent {
     let (rx, up, down) = (js::min(OX + WASH_AT[0], W - OX - WASH_AT[0]) - 4.0, OY + WASH_AT[1] - 4.0, H - OY - WASH_AT[1] - 4.0);
     e = e.union(box_reach(WASH_AT[0] - rx, WASH_AT[1] - up, WASH_AT[0] + rx, WASH_AT[1] + down));
     e = e.union(reach(0.0, WASH_AT[1], FLASH_R)).union(reach(0.0, CORE_Y, BALL[0] + BALL[1] + 1.5));
-    e
+    lb = lb.union(reach(0.0, WASH_AT[1], FLASH_R)).union(reach(0.0, CORE_Y, BALL[0] + BALL[1] + 1.5));
+    e = e.union(lb);
+    e.union(ls)
 }
 
 struct Veil {
@@ -287,7 +301,7 @@ struct Nuke {
     dusts: Vec<u32>,
     r: Rng,
     ps: Particles,
-    lights: Lights,
+    glow: [f64; 2],
     plume: Plume,
     column: Column,
     veil: Vec<Veil>,
@@ -304,7 +318,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let dusts = vec![mix(dust, WHITE, 0.22), dust, mix(dust, hex("#3a3040"), 0.35), mix(dust, hex("#2a2330"), 0.6), mix(dust, hex("#1c1720"), 0.8)];
     // the cap's smoke: a lit crescent, two mid tones, a dark underside, the darkest hollow
     let cap = ramp(&["#a0918c", "#7c6f6e", "#5f5458", "#40373f", "#271f27"]);
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![f[6], f[5], f[3], f[2]]), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![f[6], f[5], f[3], f[2]]), ..Default::default() });
+    let glow = [o.num("blast_glow"), o.num("sparks_glow")];
+    ps.glow[P::FIRE as usize] = glow[0];
+    ps.glow[P::SPARK as usize] = glow[1];
+    ps.glow[P::EMBER as usize] = glow[1];
     // a wide, flat cap rolling like a torus: lobes go up the middle, out over the top and curl under at the rim
     let plume = Plume::new(r.clone(), plume_opts(o.num("cap")));
     // a thin stem that keeps feeding the cap, then breaks up from the bottom
@@ -334,7 +352,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
             Skirt { ph, v, s, w, e, dx, dy }
         })
         .collect();
-    Box::new(Nuke { f, fr, cap, dust, dusts, r, ps, lights: Lights::new(), plume, column, veil, skirt, t: 0.0, boomed: false })
+    Box::new(Nuke { f, fr, cap, dust, dusts, r, ps, glow, plume, column, veil, skirt, t: 0.0, boomed: false })
 }
 
 impl Nuke {
@@ -346,7 +364,6 @@ impl Nuke {
         let n = |k: &str| o.num(k) as i64;
         let (r, f, dust) = (&self.r, &self.f, self.dust);
         let ps = &mut self.ps;
-        self.lights.add(0.0, BOOM_LIGHT[0], BOOM_LIGHT[1], f[4], BOOM_LIGHT[2], 1.6);
         // the fireball's first fire, sparks and embers
         for _ in 0..n("fire") {
             let a = r.roll(FIRE_A);
@@ -444,7 +461,6 @@ impl Sim for Nuke {
         self.ps.update(dt);
         cull(&mut self.ps, X0, Y0, X1, Y1);
         fade_edges(&mut self.ps, X0, X1, 34.0, Y1);
-        self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
@@ -455,18 +471,19 @@ impl Sim for Nuke {
             return;
         }
         let (f, fr, cap, dusts) = (&self.f, &self.fr, &self.cap, &self.dusts);
+        let glow = self.glow;
         let s = self.plume.shape();
         // the ground shock: a ring racing out along the floor ahead of the dust (far half)
         let k = (t - LIFT) / 0.8;
         if k > 0.0 && k < 1.0 {
             p.on(Layer::Back);
-            band(p, 0.0, 0.5, BAND[0] * ease::out_cubic(k), BAND[1], js::max(1.0, BAND[2] * (1.0 - k)), 1.15 - k, &[dusts[2], dusts[0], f[5], f[7]], |g| js::sin(g) < 0.0, false);
+            p.glowing(glow[0], |p| band(p, 0.0, 0.5, BAND[0] * ease::out_cubic(k), BAND[1], js::max(1.0, BAND[2] * (1.0 - k)), 1.15 - k, &[dusts[2], dusts[0], f[5], f[7]], |g| js::sin(g) < 0.0, false));
         }
         draw_ps(p, &mut self.ps, Pass::Back, fr);
         p.on(Layer::Back);
         skirt_draw(p, t, &s, &self.veil, &self.skirt, true);
         p.on(Layer::Base);
-        self.plume.draw(p, fr, cap, None);
+        p.glowing(glow[0], |p| self.plume.draw(p, fr, cap, glow[0], None));
         // the dark hollow under the cap where the stem goes in, its heart still warm while the inside glows
         let e = self.plume.ember();
         let gone = smooth(self.plume.o.fade[0], self.plume.o.fade[1] - 0.6, t - LIFT);
@@ -474,42 +491,47 @@ impl Sim for Nuke {
             let hy = s.y + s.tube * 0.42;
             let rx = s.ring * 0.7 + 5.0;
             let ry = s.tube * 0.28 + 2.0;
-            haze(
-                p,
-                0.0,
-                hy,
-                rx,
-                ry,
-                |d| if d < 0.55 * e { mix(cap[4], fr[if d < 0.3 * e { 5 } else { 6 }], 0.75 * e) } else { cap[4] },
-                |d| (if d < 0.6 { 0.8 } else if d < 0.85 { 0.5 } else { 0.22 }) * (1.0 - gone),
-            );
+            p.glowing(glow[0], |p| {
+                haze(
+                    p,
+                    0.0,
+                    hy,
+                    rx,
+                    ry,
+                    |d| if d < 0.55 * e { mix(cap[4], fr[if d < 0.3 * e { 5 } else { 6 }], 0.75 * e) } else { cap[4] },
+                    |d| (if d < 0.6 { 0.8 } else if d < 0.85 { 0.5 } else { 0.22 }) * (1.0 - gone),
+                )
+            });
         }
         let top = self.top();
-        self.column.draw(p, top, fr, dusts, clamp01(1.0 - t / 1.8), e * 0.8);
+        p.glowing(glow[0], |p| self.column.draw(p, top, fr, dusts, clamp01(1.0 - t / 1.8), e * 0.8));
         p.on(Layer::Front);
         skirt_draw(p, t, &s, &self.veil, &self.skirt, false);
-        pool(p, 0.0, 1.0, POOL[0], POOL[1], f[3], 0.3 * self.plume.hot());
+        pool(p, 0.0, 1.0, POOL[0], POOL[1], f[3], 0.3 * self.plume.hot() * glow[0]);
     }
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let t = self.t;
         let (f, dusts) = (&self.f, &self.dusts);
+        let glow = self.glow;
         // the blinding frame: a white-hot core in a wash of white light that fades out before the canvas edges
         if t < FLASH {
-            wash(p, WASH_AT[0], WASH_AT[1], WHITE, 1.6);
-            p.circle(WASH_AT[0], WASH_AT[1], FLASH_R, WHITE, 1.0);
+            wash(p, WASH_AT[0], WASH_AT[1], WHITE, 1.6 * glow[0]);
+            p.glowing(glow[0], |p| p.circle(WASH_AT[0], WASH_AT[1], FLASH_R, WHITE, 1.0));
             return;
         }
         let k = (t - LIFT) / 0.8;
         if k > 0.0 && k < 1.0 {
-            band(p, 0.0, 0.5, BAND[0] * ease::out_cubic(k), BAND[1], js::max(1.0, BAND[2] * (1.0 - k)), 1.15 - k, &[dusts[2], dusts[0], f[5], f[7]], |g| js::sin(g) >= 0.0, false);
+            p.glowing(glow[0], |p| band(p, 0.0, 0.5, BAND[0] * ease::out_cubic(k), BAND[1], js::max(1.0, BAND[2] * (1.0 - k)), 1.15 - k, &[dusts[2], dusts[0], f[5], f[7]], |g| js::sin(g) >= 0.0, false));
         }
         // out of the white: a crisp white-hot sphere, cooling into the fireball
         let fk = (t - FLASH) / 0.13;
         if fk < 1.0 {
             let r = BALL[0] + BALL[1] * fk;
-            p.circle(0.0, CORE_Y, r + 1.5, f[2], 1.0);
-            p.circle(0.0, CORE_Y, r, if fk < 0.5 { f[6] } else { f[5] }, 1.0);
-            p.circle(0.0, CORE_Y, r * 0.62, if fk < 0.5 { WHITE } else { f[6] }, 1.0);
+            p.glowing(glow[0], |p| {
+                p.circle(0.0, CORE_Y, r + 1.5, f[2], 1.0);
+                p.circle(0.0, CORE_Y, r, if fk < 0.5 { f[6] } else { f[5] }, 1.0);
+                p.circle(0.0, CORE_Y, r * 0.62, if fk < 0.5 { WHITE } else { f[6] }, 1.0);
+            });
         }
         draw_ps(p, &mut self.ps, Pass::Front, &self.fr);
         // the shock in the air: a thin bright shell racing out from the fireball, cut off by the floor and the canvas
@@ -518,15 +540,14 @@ impl Sim for Nuke {
             let r = SHOCK[0] + SHOCK[1] * ease::out_cubic(u);
             let cy = CORE_Y;
             let out = |a: f64| cy + js::sin(a) * r > 0.0 || (js::cos(a) * r).abs() > OX - 3.0 || cy + js::sin(a) * r < 3.0 - OY;
-            p.ring(0.0, cy, r, js::max(1.0, SHOCK_W * (1.0 - u)), if u < 0.3 { WHITE } else { f[6] }, |_v: f64, a: f64| if out(a) { 0.0 } else { 1.1 - u });
-            glow_dome(p, 0.0, cy, r, SHOCK_GLOW, f[5], 0.3 * (1.0 - u), [3.0 - OX, 3.0 - OY, W - OX - 4.0, 0.0]);
+            p.glowing(glow[0], |p| p.ring(0.0, cy, r, js::max(1.0, SHOCK_W * (1.0 - u)), if u < 0.3 { WHITE } else { f[6] }, |_v: f64, a: f64| if out(a) { 0.0 } else { 1.1 - u }));
+            glow_dome(p, 0.0, cy, r, SHOCK_GLOW, f[5], 0.3 * (1.0 - u) * glow[0], [3.0 - OX, 3.0 - OY, W - OX - 4.0, 0.0]);
         }
         // the light of it: everything washed white, falling away fast, then the fireball's own warm light
         let w = js::exp(-(t - FLASH) / 0.13);
         if w > 0.02 {
-            wash(p, WASH_AT[0], WASH_AT[1], WHITE, 0.9 * w);
+            wash(p, WASH_AT[0], WASH_AT[1], WHITE, 0.9 * w * glow[0]);
         }
-        self.lights.draw(p);
     }
 }
 

@@ -26,6 +26,9 @@ pub static EFFECT: Effect = Effect {
             "star_count": 7,
             "sparkles": 10,
             "dust": 6,
+            "smoke_glow": 1,
+            "streaks_glow": 1,
+            "stars_glow": 1,
             "seed": 21
         }"##,
         controls: &[
@@ -33,9 +36,12 @@ pub static EFFECT: Effect = Effect {
             Control { key: "lingering", label: "Slow puffs", group: "Smoke", help: "Big puffs that stay and lift away.", kind: ControlKind::Count { min: 0, max: 10 } },
             Control { key: "puff_size", label: "Puff size", group: "Smoke", help: "Scales every smoke ball.", kind: ControlKind::Num { min: 0.5, max: 1.5, step: 0.05 } },
             Control { key: "puff_speed", label: "Burst speed", group: "Smoke", help: "How fast the puffs fly out.", kind: ControlKind::Num { min: 0.4, max: 1.5, step: 0.05 } },
+            Control::glow("smoke_glow", "Smoke"),
             Control { key: "streaks", label: "Speed lines", group: "Streaks", help: "Lines shooting out of the pop.", kind: ControlKind::Count { min: 0, max: 20 } },
+            Control::glow("streaks_glow", "Streaks"),
             Control { key: "star_count", label: "Big stars", group: "Stars", help: "Stars spinning up and away.", kind: ControlKind::Count { min: 0, max: 16 } },
             Control { key: "sparkles", label: "Sparkles", group: "Stars", help: "Tiny stars scattered around.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control::glow("stars_glow", "Stars"),
             Control { key: "dust", label: "Ground dust", group: "Dust", help: "Specks kicked up along the floor.", kind: ControlKind::Count { min: 0, max: 16 } },
             Control { key: "palette", label: "Smoke colours", group: "Colour", help: "Smoke ramp, dark to light.", kind: ControlKind::Palette },
             Control { key: "stars", label: "Star colours", group: "Colour", help: "Colours of the stars and sparkles.", kind: ControlKind::Palette },
@@ -50,7 +56,7 @@ const CY: f64 = -17.0;
 
 // what reaches: the three groups of balls (start radius, speed, size, life, delay, flattening and lift of the vertical;
 // the lingering ones start at `LINGER_R0` of the size), how they slow and rise and how their radius swells; the
-// speed lines (length, glow) and the pop's flash, flare and ring; the stars, sparkles and dust thrown (start, speed,
+// speed lines (length, width) and the pop's flash, flare and ring; the stars, sparkles and dust thrown (start, speed,
 // life, size, lift); the lights, the glow behind, and what a ball leaves when it pops
 const RING_AT: f64 = 3.0;
 const RING_V: [f64; 2] = [95.0, 140.0];
@@ -87,7 +93,7 @@ const BALL_BODY: [(f64, f64, f64); 2] = [(0.16, 0.2, 1.0), (-0.06, -0.08, 0.86)]
 const POP_MIN_R: f64 = 4.0;
 const POP_STAR: (f64, f64, f64) = (-8.0, 0.22, 0.6);
 const STREAK_R: [f64; 2] = [24.0, 34.0];
-const STREAK_GLOW: (f64, f64) = (3.0, 0.25);
+const STREAK_W: f64 = 1.0;
 const FLOOR: f64 = -2.0;
 const FLASH: [f64; 2] = [9.0, 3.0];
 const FLASH_FLARE: f64 = 20.0;
@@ -108,7 +114,6 @@ const DUST_V: [f64; 2] = [25.0, 70.0];
 const DUST_UP: [f64; 2] = [2.0, 10.0];
 const DUST_LIFE: [f64; 2] = [0.4, 0.7];
 const DUST_SIZE: [f64; 2] = [1.6, 3.0];
-const LIGHT: [(f64, f64); 2] = [(46.0, 0.8), (22.0, 0.8)];
 const BACK_GLOW: (f64, f64) = (26.0, 0.25);
 
 struct Ball {
@@ -162,7 +167,7 @@ fn draw_ball(p: &mut Painter, c: &[u32], b: &Ball, layer: u8) {
 struct Poof {
     c: Vec<u32>,
     ps: Particles,
-    lights: Lights,
+    glow: [f64; 3],
     balls: Vec<Ball>,
     lines: Vec<Line>,
     t: f64,
@@ -173,7 +178,8 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let s = fit(&o.ramp("stars"), 3);
     let r = Rng::new(o.num("seed"));
     let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![WHITE, s[1], s[0], c[2]]), ..Default::default() });
-    let mut lights = Lights::new();
+    let glow = [o.num("smoke_glow"), o.num("streaks_glow"), o.num("stars_glow")];
+    ps.glow[P::STAR as usize] = glow[2];
     let mut balls = Vec::new();
     let mut lines = Vec::new();
     let ring = o.num("puffs") as usize;
@@ -227,20 +233,20 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         let sg = r.sign();
         ps.spawn(P::DUST, sg * r.range(DUST_X[0], DUST_X[1]), -1.0, sg * r.range(DUST_V[0], DUST_V[1]), -r.range(DUST_UP[0], DUST_UP[1]), r.range(DUST_LIFE[0], DUST_LIFE[1]), c[2], r.range(DUST_SIZE[0], DUST_SIZE[1]), r.range(0.02, 0.08), 0);
     }
-    lights.add(0.0, CY, LIGHT[0].0, c[4], LIGHT[0].1, 0.4);
-    lights.add(0.0, CY, LIGHT[1].0, WHITE, LIGHT[1].1, 0.1);
-    Box::new(Poof { c, ps, lights, balls, lines, t: 0.0 })
+    Box::new(Poof { c, ps, glow, balls, lines, t: 0.0 })
 }
 
-// the lights and the glow behind; the balls (flights from a small disc round the pop, slowed and lifted, kept above
+// the glow behind; the balls (flights from a small disc round the pop, slowed and lifted, kept above
 // the floor, each a body of discs at the radius it swells and shrinks to) and the stars they leave; the flash, flare
 // and ring of the pop; the speed lines, cut at the floor; the stars, sparkles and dust thrown
 fn extent(o: &Opts) -> Extent {
     let (size, spd) = (o.num("puff_size"), o.num("puff_speed"));
     let at = |r: f64| reach(0.0, CY, r);
-    let mut e = glow_reach(0.0, CY, LIGHT[0].0, LIGHT[0].1).union(glow_reach(0.0, CY, LIGHT[1].0, LIGHT[1].1));
-    e = e.union(glow_reach(0.0, -1.0, BACK_GLOW.0, BACK_GLOW.1));
-    e = e.union(at(FLASH[0] + FLASH[1])).union(at(FLASH_FLARE)).union(at(PULSE[0] + PULSE[1]));
+    let mut stars = Extent::ZERO;
+    let mut e = glow_reach(0.0, -1.0, BACK_GLOW.0, BACK_GLOW.1 * o.num("smoke_glow"));
+    // the pop's flash, flare and ring light the scene
+    let pop = at(FLASH[0] + FLASH[1]).union(at(FLASH_FLARE)).union(at(PULSE[0] + PULSE[1]));
+    e = e.union(pop);
     // a ball's radius: its swell, breathing and the dip before it shrinks
     let swell = back_peak(BALL_BACK);
     let dip = 1.0 - back_dip(BALL_IN);
@@ -264,22 +270,26 @@ fn extent(o: &Opts) -> Extent {
     }
     e = e.union(ball(FAST_AT, FAST_V[1], FAST_FLAT, FAST_LIFT, FAST_LIFE[1], FAST_R[1] * size * FAST_R0, FAST_R[1] * size));
     if o.num("streaks") > 0.0 {
-        let line = ray_reach(0.0, CY, [0.0, TAU], STREAK_R[1], STREAK_GLOW.0).intersect(Extent::new(1e9, 1e9, 1e9, FLOOR + STREAK_GLOW.0 + 0.5));
+        let line = ray_reach(0.0, CY, [0.0, TAU], STREAK_R[1], STREAK_W).intersect(Extent::new(1e9, 1e9, 1e9, FLOOR + STREAK_W + 0.5));
         e = e.union(line);
     }
     if o.num("star_count") > 0.0 {
         let f = Fly::at(0.0, CY, STAR_LIFE[1]).x(-STAR_AT, STAR_AT).y(-STAR_AT, STAR_AT).polar(STAR_A, STAR_V).push([0.0; 2], [-STAR_LIFT; 2]);
-        e = e.union(twinkle(&f, STAR_SIZE[1]));
+        let part = twinkle(&f, STAR_SIZE[1]);
+        stars = stars.union(part);
+        e = e.union(part);
     }
     if o.num("sparkles") > 0.0 {
         let f = Fly::at(0.0, CY, SPARKLE_LIFE[1]).x(-SPARKLE_AT, SPARKLE_AT).y(-SPARKLE_AT, SPARKLE_AT).polar([0.0, TAU], SPARKLE_V).push([0.0; 2], [-SPARKLE_LIFT; 2]);
-        e = e.union(twinkle(&f, SPARKLE_SIZE));
+        let part = twinkle(&f, SPARKLE_SIZE);
+        stars = stars.union(part);
+        e = e.union(part);
     }
     if o.num("dust") > 0.0 {
         let f = Fly::over([-DUST_X[1], DUST_X[1]], [-1.0, -1.0], [-DUST_V[1], DUST_V[1]], [-DUST_UP[1], -DUST_UP[0]], DUST_LIFE[1]);
         e = e.union(dust(&f, DUST_SIZE[1]));
     }
-    e
+    e.union(stars)
 }
 
 impl Sim for Poof {
@@ -308,7 +318,6 @@ impl Sim for Poof {
             b.y = js::min(b.y + b.vy * dt, -radius(b) * BALL_FLOOR);
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
     fn has_draw_back(&self) -> bool {
         true
@@ -316,7 +325,7 @@ impl Sim for Poof {
     fn draw_back(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let s = 1.0 - smooth(0.1, 0.9, self.t);
         if s > 0.0 {
-            p.glow(0.0, -1.0, BACK_GLOW.0, self.c[4], BACK_GLOW.1 * s);
+            p.glow(0.0, -1.0, BACK_GLOW.0, self.c[4], BACK_GLOW.1 * s * self.glow[0]);
         }
         self.ps.draw(p, Some(Pass::Back));
     }
@@ -329,17 +338,19 @@ impl Sim for Poof {
             }
         }
         p.on(Layer::Base);
-        if t < 0.07 {
-            let k = t / 0.07;
-            p.circle(0.0, CY, FLASH[0] + FLASH[1] * k, c[4], 1.0);
-            p.circle(0.0, CY, 7.0 + 3.0 * k, WHITE, 1.0);
-            flare(p, 0.0, CY, FLASH_FLARE * (1.0 - k * 0.5), 1.0 - k, c);
-        }
-        let rk = (t - 0.03) / 0.2;
-        if rk > 0.0 && rk < 1.0 {
-            p.ring(0.0, CY, PULSE[0] + PULSE[1] * ease::out_cubic(rk), js::max(1.0, 2.5 * (1.0 - rk)), if rk < 0.3 { WHITE } else { c[4] }, 1.1 - rk);
-        }
-        for l in &self.lines {
+        p.glowing(self.glow[0], |p| {
+            if t < 0.07 {
+                let k = t / 0.07;
+                p.circle(0.0, CY, FLASH[0] + FLASH[1] * k, c[4], 1.0);
+                p.circle(0.0, CY, 7.0 + 3.0 * k, WHITE, 1.0);
+                flare(p, 0.0, CY, FLASH_FLARE * (1.0 - k * 0.5), 1.0 - k, c);
+            }
+            let rk = (t - 0.03) / 0.2;
+            if rk > 0.0 && rk < 1.0 {
+                p.ring(0.0, CY, PULSE[0] + PULSE[1] * ease::out_cubic(rk), js::max(1.0, 2.5 * (1.0 - rk)), if rk < 0.3 { WHITE } else { c[4] }, 1.1 - rk);
+            }
+        });
+        p.glowing(self.glow[1], |p| for l in &self.lines {
             let u = (t - l.d) / 0.2;
             if u <= 0.0 || u >= 1.0 {
                 continue;
@@ -349,9 +360,7 @@ impl Sim for Poof {
             let ca = js::cos(l.a);
             let sa = js::sin(l.a);
             p.line(ca * tail, CY + sa * tail, ca * head, CY + sa * head, |v: f64| if v > 0.6 { WHITE } else { c[4] }, 1.0);
-            p.glow_line(ca * tail, CY + sa * tail, ca * head, CY + sa * head, STREAK_GLOW.0, c[4], STREAK_GLOW.1);
-        }
+        });
         self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
     }
 }

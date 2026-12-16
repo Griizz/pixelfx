@@ -19,6 +19,7 @@ pub static EFFECT: Effect = Effect {
             "hop": 1,
             "puff": 1,
             "buzz": 1,
+            "fly_glow": 1,
             "dust": 18,
             "grit": 8,
             "seed": 1
@@ -27,6 +28,7 @@ pub static EFFECT: Effect = Effect {
             Control { key: "hop", label: "Leap height", group: "Body", help: "How high it leaps for the fly.", kind: ControlKind::Num { min: 0.4, max: 1.8, step: 0.05 } },
             Control { key: "puff", label: "Throat puff", group: "Body", help: "How far the throat swells.", kind: ControlKind::Num { min: 0.0, max: 1.5, step: 0.05 } },
             Control { key: "buzz", label: "Fly wander", group: "Fly", help: "How widely the fly buzzes about.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control::glow("fly_glow", "Fly"),
             Control { key: "dust", label: "Landing dust", group: "Dust", help: "Puffs of dust thrown out on landing.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "grit", label: "Grit", group: "Dust", help: "Specks of grit bouncing off the floor.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "palette", label: "Skin palette", group: "Colour", help: "Skin colours, dark to bright.", kind: ControlKind::Palette },
@@ -86,8 +88,8 @@ fn extent(o: &Opts) -> Extent {
     let home = [[HOME[0] - HOME[1] * buzz, HOME[0] + HOME[1] * buzz], [HOME[2] - HOME[3] * buzz, HOME[2] + HOME[3] * buzz]];
     let fly = rect([IN_FROM[0].min(home[0][0]), home[0][1]], [IN_FROM[1].min(home[1][0]) - IN_WOBBLE, IN_FROM[1].max(home[1][1]) + IN_WOBBLE]);
     let tongue = rect([TONGUE_X.min(home[0][0]), TONGUE_X.max(home[0][1])], [home[1][0].min(-up + TONGUE_Y), home[1][1].max(TONGUE_Y + 1.0)]);
-    // a fly is a pair of pixels and wings in a glow of 3; the tongue's tip a circle of 1.4
-    let flies = fly.grow(3.5).union(tongue.grow(2.5));
+    // a fly is a pair of pixels and wings, with the light they throw; the tongue's tip a circle of 1.4
+    let flies = fly.grow(1.5).union(tongue.grow(2.5));
     let reach = DUST_X0 + DUST_V[1] / DUST_SLOW;
     let size = DUST_SIZE[1];
     // a puff of dust is a disc of up to 1.6 its size (flag BIG), the second 5% of a radius off
@@ -340,11 +342,12 @@ pub fn draw(p: &mut Painter, time: f64, o: &Opts) {
     // the fly, buzzing
     if let Some(f) = fly(t, buzz) {
         let flap = js::sin(t * 90.0) > 0.0;
-        p.px(f[0], f[1], fly_c);
-        p.px(f[0] + 1.0, f[1], fly_c);
-        p.dot(f[0], f[1] - (if flap { 1.0 } else { 0.0 }), wings, 0.8);
-        p.dot(f[0] + 1.0, f[1] - (if flap { 0.0 } else { 1.0 }), wings, 0.8);
-        p.glow(f[0], f[1], 3.0, wings, 0.15);
+        p.glowing(o.num("fly_glow"), |p| {
+            p.px(f[0], f[1], fly_c);
+            p.px(f[0] + 1.0, f[1], fly_c);
+            p.dot(f[0], f[1] - (if flap { 1.0 } else { 0.0 }), wings, 0.8);
+            p.dot(f[0] + 1.0, f[1] - (if flap { 0.0 } else { 1.0 }), wings, 0.8);
+        });
     }
     // dust thrown out along the floor as it takes off and lands, and grit bouncing
     let mut sw = Swarm::new();

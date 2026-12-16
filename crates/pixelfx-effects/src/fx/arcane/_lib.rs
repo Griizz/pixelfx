@@ -49,9 +49,9 @@ pub fn tone(r: &[u32], i: f64, x: f64, y: f64, lo: f64, sharp: f64) -> u32 {
     r[k as usize]
 }
 
-/// A drifting mote at (x, y) moving (vx, vy) px/s. (JS defaults size = 1, k = 1, glow = 0.4.)
+/// A drifting mote at (x, y) moving (vx, vy) px/s. (JS defaults size = 1, k = 1.) Callers light it with `p.glowing`.
 #[allow(clippy::too_many_arguments)]
-pub fn mote(p: &mut Painter, x: f64, y: f64, vx: f64, vy: f64, c: u32, size: f64, k: f64, glow: f64) {
+pub fn mote(p: &mut Painter, x: f64, y: f64, vx: f64, vy: f64, c: u32, size: f64, k: f64) {
     let sp = js::hypot(vx, vy);
     let sp = if sp == 0.0 || sp.is_nan() { 1.0 } else { sp };
     let ux = vx / sp;
@@ -62,14 +62,12 @@ pub fn mote(p: &mut Painter, x: f64, y: f64, vx: f64, vy: f64, c: u32, size: f64
         p.line(x - ux * len, y - uy * len, x - ux * len * 0.35, y - uy * len * 0.35, scale(c, 0.55), a);
     }
     p.line(x - ux * len * 0.4, y - uy * len * 0.4, x, y, c, a);
-    if glow > 0.0 {
-        p.glow(x, y, 2.5 + size, c, glow * k);
-    }
 }
 
-/// Energy rushing in: a white tip, a colored body, a dim dotted tail. (JS defaults a = 1, maxLen = 7, glow = 0.4.)
+/// Energy rushing in: a white tip, a colored body, a dim dotted tail. (JS defaults a = 1, maxLen = 7.) Callers light
+/// it with `p.glowing`.
 #[allow(clippy::too_many_arguments)]
-pub fn streak(p: &mut Painter, x: f64, y: f64, vx: f64, vy: f64, c: u32, a: f64, max_len: f64, glow: f64) {
+pub fn streak(p: &mut Painter, x: f64, y: f64, vx: f64, vy: f64, c: u32, a: f64, max_len: f64) {
     let sp = js::hypot(vx, vy);
     let sp = if sp == 0.0 || sp.is_nan() { 1.0 } else { sp };
     let ux = vx / sp;
@@ -90,9 +88,6 @@ pub fn streak(p: &mut Painter, x: f64, y: f64, vx: f64, vy: f64, c: u32, a: f64,
             (if d < l * 0.5 { 1.0 } else { 1.2 - d / l }) * a,
         );
         d -= 0.5;
-    }
-    if glow > 0.0 {
-        p.glow(x, y, 4.0, c, glow * a);
     }
 }
 
@@ -144,13 +139,12 @@ pub fn arc(r: &Rng, x0: f64, y0: f64, x1: f64, y1: f64, o: ArcOpts) -> Vec<ArcPa
     out
 }
 
-/// `drawArc` colors: `{ core, body, halo, glow }`.
+/// `drawArc` colors: `{ core, body, halo }`.
 #[derive(Clone, Copy, Debug)]
 pub struct ArcCols {
     pub core: u32,
     pub body: u32,
     pub halo: u32,
-    pub glow: u32,
 }
 
 fn steps(paths: &[ArcPath], mut f: impl FnMut(f64, f64, &ArcPath, usize, bool)) {
@@ -168,9 +162,9 @@ fn steps(paths: &[ArcPath], mut f: impl FnMut(f64, f64, &ArcPath, usize, bool)) 
     }
 }
 
-/// Draw arc paths: a dithered halo while fresh, a body beside the core, a white core, light along the path.
-/// k: 1 fresh .. 0 gone. (JS defaults k = 1, glowK = 0.5.)
-pub fn draw_arc(p: &mut Painter, paths: &[ArcPath], cols: ArcCols, k: f64, glow_k: f64) {
+/// Draw arc paths: a dithered halo while fresh, a body beside the core, a white core. Callers light it with
+/// `p.glowing`. k: 1 fresh .. 0 gone. (JS default k = 1.)
+pub fn draw_arc(p: &mut Painter, paths: &[ArcPath], cols: ArcCols, k: f64) {
     if k > 0.45 {
         steps(paths, |x, y, path, _, _| {
             if path.w >= 1.0 {
@@ -188,11 +182,8 @@ pub fn draw_arc(p: &mut Painter, paths: &[ArcPath], cols: ArcCols, k: f64, glow_
             }
         });
     }
-    steps(paths, |x, y, path, i, first| {
+    steps(paths, |x, y, path, _, _| {
         p.px(x, y, if path.w >= 1.0 && k > 0.3 { cols.core } else { cols.body });
-        if first && i % 3 == 0 {
-            p.glow(x, y, (if path.w >= 1.0 { 9.0 } else { 5.0 }) * (0.5 + k * 0.5), cols.glow, glow_k * k * path.w);
-        }
     });
 }
 

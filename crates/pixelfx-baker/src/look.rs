@@ -221,6 +221,7 @@ fn num_step(effect: &Effect, key: &str) -> f64 {
         Some(Step::Num(s)) => s,
         _ => match effect.meta.controls.iter().find(|c| c.key == key).map(|c| c.kind) {
             Some(ControlKind::Num { step, .. }) => step,
+            Some(ControlKind::Glow) => 0.1,
             _ => 1.0,
         },
     }

@@ -8,7 +8,7 @@
 
 use pixelfx::core::js;
 use pixelfx::core::*;
-use pixelfx::core::bounds::{glow_radius, ray_reach, rect, trig_range};
+use pixelfx::core::bounds::{ray_reach, rect, trig_range};
 
 /// Like cycle(), but particle i is born exactly at i * period / n: an emitter with a steady beat.
 /// `f(age, life, r, i)`, r the same rng every period.
@@ -285,9 +285,9 @@ fn blur(src: &[f32], w: usize, h: usize, step: usize, r: i64) -> Vec<f32> {
 }
 
 /// A spark: a two-tone streak stretched along its screen velocity, its head cooling down S (hot, warm, cool,
-/// tail colors) as k falls, with a point of light. JS defaults: glow 0.45, stretch 0.022, max 9.
+/// tail colors) as k falls; inside a `glowing` scope it lights what is round it, fading with k. JS defaults: stretch 0.022, max 9.
 #[allow(clippy::too_many_arguments)]
-pub fn spark(p: &mut Painter, x: f64, y: f64, vx: f64, vy: f64, k: f64, s: &[u32], glow: f64, stretch: f64, max: f64) {
+pub fn spark(p: &mut Painter, x: f64, y: f64, vx: f64, vy: f64, k: f64, s: &[u32], stretch: f64, max: f64) {
     let was = p.layer();
     p.on(Layer::Front);
     let h = js::hypot(vx, vy);
@@ -296,9 +296,10 @@ pub fn spark(p: &mut Painter, x: f64, y: f64, vx: f64, vy: f64, k: f64, s: &[u32
     let uy = vy / sp;
     let len = js::min(max, 1.0 + sp * stretch);
     let head = if k > 0.6 { s[0] } else if k > 0.3 { s[1] } else { s[2] };
-    p.line(x - ux * len, y - uy * len, x - ux * len * 0.4, y - uy * len * 0.4, if k > 0.5 { head } else { s[3] }, 1.0);
-    p.line(x - ux * len * 0.45, y - uy * len * 0.45, x, y, head, 1.0);
-    p.glow(x, y, 3.0, head, glow * k);
+    p.glowing(k, |p| {
+        p.line(x - ux * len, y - uy * len, x - ux * len * 0.4, y - uy * len * 0.4, if k > 0.5 { head } else { s[3] }, 1.0);
+        p.line(x - ux * len * 0.45, y - uy * len * 0.45, x, y, head, 1.0);
+    });
     p.on(was);
 }
 
@@ -487,19 +488,21 @@ pub fn casing(mut x: f64, mut y: f64, mut vx: f64, mut vy: f64, mut va: f64, age
     Casing { x, y: floor, a: js::round(a / PI) * PI, rest: true, hit }
 }
 
-/// Draw a casing: a 3 px brass slug turned by its angle, lit on one end; a glint when it has just hit.
-/// JS default fade = 1.
+/// Draw a casing: a 3 px brass slug turned by its angle, lit on one end; a glint when it has just hit, which lights
+/// what is round it inside a `glowing` scope. JS default fade = 1.
 pub fn draw_casing(p: &mut Painter, k: &Casing, b: &[u32], fade: f64) {
     let ca = js::cos(k.a);
     let sa = js::sin(k.a);
     let x = k.x;
     let y = k.y - 0.5;
-    p.dot(x - ca, y - sa, b[1], fade);
-    p.dot(x, y, b[2], fade);
-    p.dot(x + ca, y + sa, b[3], fade);
-    if k.hit >= 0.0 && k.hit < 0.07 {
+    let glint = k.hit >= 0.0 && k.hit < 0.07;
+    p.glowing(if glint { 1.0 - k.hit / 0.07 } else { 0.0 }, |p| {
+        p.dot(x - ca, y - sa, b[1], fade);
+        p.dot(x, y, b[2], fade);
+        p.dot(x + ca, y + sa, b[3], fade);
+    });
+    if glint {
         p.px(x + ca * 0.5, y - 1.0, WHITE);
-        p.glow(x, y, 5.0, b[3], 0.55 * (1.0 - k.hit / 0.07));
     }
 }
 
@@ -586,9 +589,9 @@ pub fn advance(q: &mut SmokeAdd, dt: f64, sway: f64) {
 
 // ---- how far these helpers draw ----
 
-/// How far past its head a `spark` with streak `max` and glow strength `glow` draws: the streak, or the point of light.
-pub fn spark_r(max: f64, glow: f64) -> f64 {
-    max.max(glow_radius(3.0, glow)) + 1.0
+/// How far past its head a `spark` with streak `max` draws: the streak.
+pub fn spark_r(max: f64) -> f64 {
+    max + 1.0
 }
 
 /// Where `wake` bodies are over `[0, life]`: they start anywhere in `x` and `y` (each `[lo, hi]`), leave at a speed in
@@ -713,9 +716,9 @@ pub fn flash_reach(x: f64, y: f64, af: [f64; 2], o: &FlashShapeOpts) -> Extent {
     e.union(Extent::point(x, y).grow(3.0))
 }
 
-/// How far a casing draws past where `casing` puts it: its cells, and the glint where it hits the floor.
+/// How far a casing draws past where `casing` puts it: its cells.
 pub fn casing_r() -> f64 {
-    glow_radius(5.0, 0.55) + 1.0
+    2.5
 }
 
 /// Where `casing` puts a casing thrown from (`x`, `y`) at a speed in `vx` and `vy` (ranges), under `g`, off a floor

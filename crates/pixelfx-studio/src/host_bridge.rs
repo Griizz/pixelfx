@@ -102,6 +102,7 @@ fn control_takes(d: &ControlDef) -> String {
     match &d.kind {
         ControlKind::Num { min, max, .. } => format!("a number from {min} to {max}"),
         ControlKind::Count { min, max } => format!("a whole number from {min} to {max}"),
+        ControlKind::Glow => "a number from 0 to 2; 0 is off".into(),
         ControlKind::Flag => "true or false".into(),
         ControlKind::Color => "a colour like \"#ff8800\"".into(),
         ControlKind::Palette => "an array of colours".into(),
@@ -574,7 +575,7 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let s = snapshot(&fx.ed, &state, fx.tmp.path());
         assert_eq!(s.effect, Some(EffectInfo { id: "fire/torch".into(), path: format!("{FX_DIR}/{REL}") }));
         assert_eq!((s.frame, s.frame_count, s.fps), (0, 60, 30.0));
-        assert_eq!(s.view.planes, ["composite", "base", "light"]);
+        assert_eq!(s.view.planes, ["composite", "base", "light", "emit-base"]);
         assert_eq!(s.canvas, Some([32, 32]));
         let keys: Vec<_> = s.options.iter().map(|o| o.key.as_str()).collect();
         assert_eq!(keys, ["n", "f", "tint", "ramp", "label", "table"], "the seed is the view's, not an option");

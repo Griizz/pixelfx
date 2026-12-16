@@ -29,6 +29,10 @@ pub static EFFECT: Effect = Effect {
             "spray": 20,
             "flakes": 20,
             "mist": 9,
+            "impact_glow": 1,
+            "crown_glow": 1,
+            "rings_glow": 1,
+            "spray_glow": 1,
             "seed": 3
         }"##,
         steps: &[("crown", Step::Num(0.05)), ("jet", Step::Num(0.05)), ("rings", Step::Num(0.05))],
@@ -37,11 +41,15 @@ pub static EFFECT: Effect = Effect {
             Control { key: "crown", label: "Crown height", group: "Crown", help: "How high the crown of water leaps.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
             Control { key: "fingers", label: "Crown fingers", group: "Crown", help: "Fingers of water tearing into droplets.", kind: ControlKind::Count { min: 4, max: 24 } },
             Control { key: "jet", label: "Rebound jet", group: "Crown", help: "How high the jet bounces back up the middle.", kind: ControlKind::Num { min: 0.0, max: 1.8, step: 0.05 } },
+            Control::glow("crown_glow", "Crown"),
             Control { key: "rings", label: "Ring reach", group: "Rings", help: "How far the rings spread across the water.", kind: ControlKind::Num { min: 0.4, max: 1.3, step: 0.05 } },
+            Control::glow("rings_glow", "Rings"),
             Control { key: "spray", label: "Spray drops", group: "Spray", help: "The first sheet of drops thrown up by the hit.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "flakes", label: "Spray flecks", group: "Spray", help: "Fine flecks of spray hanging in the air.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "mist", label: "Mist", group: "Spray", help: "Mist rolling out low along the water.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control::glow("spray_glow", "Spray"),
             Control { key: "palette", label: "Water colours", group: "Impact", help: "Ramp of the water, dark to bright.", kind: ControlKind::Palette },
+            Control::glow("impact_glow", "Impact"),
         ],
         ..Meta::DEFAULT
     },
@@ -66,13 +74,10 @@ const FOOT: [f64; 2] = [3.0, 7.5];
 const LIP: [f64; 2] = [0.42, 3.0];
 const JET_RISE: f64 = 26.0;
 const PINCH: f64 = 0.12;
-// the spikes: how long (of the crown's height), how far they lean out (of their length), their light (radius, strength)
+// the spikes: how long (of the crown's height), how far they lean out (of their length)
 const SPIKE_L: [f64; 2] = [0.2, 0.36];
 const LEAN: f64 = 0.45;
-const FINGER_LIGHT: (f64, f64) = (6.0, 0.22);
-const JET_LIGHT: (f64, f64) = (7.0, 0.3);
-// the lights (y, radius, strength, life) at the hit and (y, radius, strength) on the water while it settles
-const FLASH: [(f64, f64, f64, f64); 2] = [(-6.0, 52.0, 0.6, 0.45), (-4.0, 16.0, 0.5, 0.08)];
+// the lights (y, radius, strength) on the water while it settles
 const SETTLE: [(f64, f64, f64); 2] = [(-2.0, 34.0, 0.2), (2.0, 64.0, 0.16)];
 // the rings: the main and the second (times `rings`), the slump's, a bubble's
 const RING_MAIN: f64 = 56.0;
@@ -107,7 +112,6 @@ const SMALL_LIFE: f64 = 1.0;
 // where a drop lands: its ring (base, per size), its plink's light and height, the small drops it splits into
 const LAND_R: (f64, f64) = (2.0, 1.8);
 const SIZE_MAX: f64 = 3.0;
-const PLINK_LIGHT: (f64, f64) = (4.0, 0.3);
 const PLINK_H: f64 = 3.0;
 const SPLIT_V: [f64; 2] = [10.0, 34.0];
 const SPLIT_VH: [f64; 2] = [55.0, 110.0];
@@ -147,8 +151,10 @@ fn jet_h(u: f64, k: f64) -> f64 {
 fn extent(o: &Opts) -> Extent {
     let (ch, jk, rk) = (o.num("crown"), o.num("jet"), o.num("rings"));
     let (spray, flakes, mist, fingers) = (o.num("spray"), o.num("flakes"), o.num("mist"), o.num("fingers"));
+    let rgl = o.num("rings_glow");
     let at = |lo: f64, hi: f64| (0..=200).map(move |i| lo + (hi - lo) * i as f64 / 200.0);
     let mut e = Extent::ZERO;
+    let mut crown = Extent::ZERO;
     if o.flag("stone") {
         e = e.union(sweep(reach(0.0, 0.0, STONE_R), [0.0; 2], [-STONE_FALL - STONE_STREAK, 0.0]));
     }
@@ -157,24 +163,26 @@ fn extent(o: &Opts) -> Extent {
         if h < 0.7 {
             continue;
         }
-        e = e.union(rect([-rt, rt], [-h, rt * SY]).grow(1.0).plus(glow_reach(0.0, 0.0, FINGER_LIGHT.0, FINGER_LIGHT.1)));
+        crown = crown.union(rect([-rt, rt], [-h, rt * SY]).grow(1.0));
         if fingers > 0.0 && u < TEAR + 0.1 {
             let l = h * SPIKE_L[1];
-            e = e.union(rect([-rt - l * LEAN, rt + l * LEAN], [-h - l - 1.0, 0.0]).grow(3.0));
+            crown = crown.union(rect([-rt - l * LEAN, rt + l * LEAN], [-h - l - 1.0, 0.0]).grow(3.0));
         }
     }
-    // the jet: its light down its length holds the mound, the shade and the bulb
+    e = e.union(crown);
+    // the jet: the mound, the shade and the bulb
     let hj = at(0.0, 0.6).map(|u| jet_h(u, jk)).fold(0.0, f64::max);
     if hj >= 0.8 {
-        e = e.union(sweep(glow_reach(0.0, 0.0, JET_LIGHT.0, JET_LIGHT.1), [0.0; 2], [-hj, -1.0]));
+        let jet = rect([-5.0, 5.0], [-hj - 3.0, 2.4]);
+        e = e.union(jet);
     }
-    e = e.union(ring_reach(0.0, 0.0, RING_MAIN * rk, SY, 0.0, 1.0)).union(ring_reach(0.0, 0.0, RING_SECOND * rk, SY, 0.0, 0.0)).union(ring_reach(0.0, 0.0, SLUMP_RING, SY, 0.0, 0.0));
-    e = e.union(sweep(ring_reach(0.0, 0.0, BUBBLE_RING, SY, 0.0, 0.0), BUBBLE_AT[0], [BUBBLE_AT[1][0] * SY, BUBBLE_AT[1][1] * SY]));
-    for (y, r, k, _) in FLASH {
-        e = e.union(glow_reach(0.0, y, r, k));
-    }
+    // the hit's flash on the surface, with its sparkle
+    e = e.union(rect([-10.0, 10.0], [-9.0, 3.0]));
+    let mut rings = ring_reach(0.0, 0.0, RING_MAIN * rk, SY, 0.0).union(ring_reach(0.0, 0.0, RING_SECOND * rk, SY, 0.0)).union(ring_reach(0.0, 0.0, SLUMP_RING, SY, 0.0));
+    rings = rings.union(sweep(ring_reach(0.0, 0.0, BUBBLE_RING, SY, 0.0), BUBBLE_AT[0], [BUBBLE_AT[1][0] * SY, BUBBLE_AT[1][1] * SY]));
+    e = e.union(rings);
     for (y, r, k) in SETTLE {
-        e = e.union(glow_reach(0.0, y, r, k));
+        e = e.union(glow_reach(0.0, y, r, k * rgl));
     }
     // the drops
     let long = Drop::DEFAULT.life;
@@ -206,8 +214,9 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(fly);
     (lx, lz) = (hull(lx, x), hull(lz, z));
     // and make a ring and a plink where they land
-    let land = ring_reach(0.0, 0.0, LAND_R.0 + LAND_R.1 * SIZE_MAX, SY, 0.0, 0.0).union(glow_reach(0.0, 0.0, PLINK_LIGHT.0, PLINK_LIGHT.1)).union(rect([0.0; 2], [-PLINK_H - 1.0, 0.0]).grow(0.5));
-    e = e.union(sweep(land, lx, [lz[0] * SY, lz[1] * SY]));
+    let land_ring = sweep(ring_reach(0.0, 0.0, LAND_R.0 + LAND_R.1 * SIZE_MAX, SY, 0.0), lx, [lz[0] * SY, lz[1] * SY]);
+    let plink = sweep(rect([0.0; 2], [-PLINK_H - 1.0, 0.0]).grow(0.5), lx, [lz[0] * SY, lz[1] * SY]);
+    e = e.union(land_ring).union(plink);
     // the mist, flecks and stars
     let hp = jet_h(PINCH, jk);
     if mist > 0.0 {
@@ -217,9 +226,11 @@ fn extent(o: &Opts) -> Extent {
     e = e.union(puff_reach(&SLUMP, SLUMP.x, up(SLUMP.y), SLUMP.vx, up(SLUMP.vy)));
     if flakes > 0.0 {
         let (x, y) = ([-FLAKE_AT, FLAKE_AT], [-FLAKE_UP[1] - FLAKE_AT * SY, -FLAKE_UP[0] + FLAKE_AT * SY]);
-        e = e.union(flake(&Fly::over(x, y, both(FLAKE_VX), up(FLAKE_VY), FLAKE_LIFE[1])));
+        let f = flake(&Fly::over(x, y, both(FLAKE_VX), up(FLAKE_VY), FLAKE_LIFE[1]));
+        e = e.union(f);
     }
-    e.union(twinkle(&Fly::over(STAR.x, up(STAR.y), STAR.vx, STAR.vy, STAR.life[1]), STAR.size[1]))
+    let star = twinkle(&Fly::over(STAR.x, up(STAR.y), STAR.vx, STAR.vy, STAR.life[1]), STAR.size[1]);
+    e.union(star)
 }
 
 struct Spike {
@@ -257,7 +268,6 @@ struct Splash {
     stone: bool,
     ps: Particles,
     mist: Mist,
-    lights: Lights,
     rings: Ripples,
     plinks: Vec<Plink>,
     bubbles: Vec<Bubble>,
@@ -271,6 +281,11 @@ struct Splash {
     n_spray: usize,
     n_flake: usize,
     n_mist: usize,
+    // the glow of the impact, the crown, the rings and the spray
+    ig: f64,
+    cg: f64,
+    rgl: f64,
+    sg: f64,
 }
 const K_HIT: usize = 0;
 const K_SPRAY: usize = 1;
@@ -285,7 +300,10 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let r = Rng::new(o.num("seed"));
     let st = rock();
     let phi = r.range(0.0, TAU);
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ..Default::default() });
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ..Default::default() });
+    let sg = o.num("spray_glow");
+    ps.glow[P::FLAKE as usize] = sg;
+    ps.glow[P::STAR as usize] = sg;
     let fingers = o.num("fingers") as usize;
     let spikes = (0..fingers).map(|k| Spike { a: ((k as f64 * TAU) / fingers as f64 + phi) % TAU, l: r.range(SPIKE_L[0], SPIKE_L[1]) }).collect();
     Box::new(Splash {
@@ -297,7 +315,6 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         stone: o.flag("stone"),
         ps,
         mist: Mist::new(),
-        lights: Lights::new(),
         rings: Ripples::new(SY),
         plinks: Vec::new(),
         bubbles: Vec::new(),
@@ -311,6 +328,10 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         n_spray: o.num("spray") as usize,
         n_flake: o.num("flakes") as usize,
         n_mist: o.num("mist") as usize,
+        ig: o.num("impact_glow"),
+        cg: o.num("crown_glow"),
+        rgl: o.num("rings_glow"),
+        sg,
     })
 }
 
@@ -447,48 +468,51 @@ impl Splash {
                 }
             }
         }
-        for q in &cells {
-            if q.r == 0 {
-                p.blend(q.x, q.y, q.c, q.a);
-            } else {
-                p.px(q.x, q.y, q.c);
+        // the far side of the sheet throws no light
+        let cg = if back { 0.0 } else { self.cg };
+        p.glowing(cg, |p| {
+            for q in &cells {
+                if q.r == 0 {
+                    p.blend(q.x, q.y, q.c, q.a);
+                } else {
+                    p.px(q.x, q.y, q.c);
+                }
             }
-        }
+        });
         // fingers: spikes running on up and out from the lip, a bead on each until it tears off
         let reach = 1.0 - smooth(TEAR, TEAR + 0.1, u);
-        for f in &self.spikes {
-            if (js::sin(f.a) < 0.0) != back || reach <= 0.0 {
-                continue;
+        p.glowing(cg, |p| {
+            for f in &self.spikes {
+                if (js::sin(f.a) < 0.0) != back || reach <= 0.0 {
+                    continue;
+                }
+                let hh = self.scallop(f.a, h);
+                let l = h * f.l * reach;
+                let x0 = js::cos(f.a) * rt;
+                let y0 = js::sin(f.a) * rt * SY - hh;
+                let x1 = x0 + js::cos(f.a) * l * LEAN;
+                let y1 = y0 - l;
+                if l >= 1.0 {
+                    p.line(
+                        x0,
+                        y0,
+                        x1,
+                        y1,
+                        if white {
+                            WHITE
+                        } else if back {
+                            c[4]
+                        } else {
+                            c[6]
+                        },
+                        1.0,
+                    );
+                }
+                if u > 0.04 && u < TEAR {
+                    bead(p, x1 - (if back { 0.0 } else { 0.5 }), y1 - 1.0, 0.0, -1.0, if back { 1.0 } else { 2.0 }, c, 1.0);
+                }
             }
-            let hh = self.scallop(f.a, h);
-            let l = h * f.l * reach;
-            let x0 = js::cos(f.a) * rt;
-            let y0 = js::sin(f.a) * rt * SY - hh;
-            let x1 = x0 + js::cos(f.a) * l * LEAN;
-            let y1 = y0 - l;
-            if l >= 1.0 {
-                p.line(
-                    x0,
-                    y0,
-                    x1,
-                    y1,
-                    if white {
-                        WHITE
-                    } else if back {
-                        c[4]
-                    } else {
-                        c[6]
-                    },
-                    1.0,
-                );
-            }
-            if u > 0.04 && u < TEAR {
-                bead(p, x1 - (if back { 0.0 } else { 0.5 }), y1 - 1.0, 0.0, -1.0, if back { 1.0 } else { 2.0 }, c, 1.0);
-            }
-            if !back && js::sin(f.a) > 0.3 {
-                p.glow(x0, y0, FINGER_LIGHT.0, c[5], FINGER_LIGHT.1 * reach);
-            }
-        }
+        });
     }
 
     fn jet(&self, p: &mut Painter) {
@@ -501,6 +525,7 @@ impl Splash {
         let top = -h;
         // a mound of water heaves up under it
         let (c5, c6) = (c[5], c[6]);
+        p.glowing(self.cg, |p| {
         p.ellipse(
             0.0,
             0.0,
@@ -543,7 +568,7 @@ impl Splash {
             p.circle(-0.3, top - 1.3, 1.1, c[6], 1.0);
             p.px(-1.0, top - 2.0, WHITE);
         }
-        p.glow_line(0.0, -1.0, 0.0, top, JET_LIGHT.0, c[5], JET_LIGHT.1);
+        });
     }
 }
 
@@ -554,8 +579,6 @@ impl Sim for Splash {
         let r = self.r.clone();
         let c = self.c.clone();
         if self.once(K_HIT, HIT) {
-            self.lights.add(0.0, FLASH[0].0, FLASH[0].1, c[5], FLASH[0].2, FLASH[0].3);
-            self.lights.add(0.0, FLASH[1].0, FLASH[1].1, WHITE, FLASH[1].2, FLASH[1].3);
             self.rings.add(0.0, 0.0, 8.0, RING_MAIN * self.rk, 2.0, &RippleOpts { n: 2.0, gap: 3.4, k: 1.35, hot: 0.16, glint: 1.0, ..RippleOpts::DEFAULT });
             self.rings.add(0.0, 0.0, 5.0, RING_SECOND * self.rk, 1.7, &RippleOpts { n: 1.0, k: 0.9, delay: 0.14, ..RippleOpts::DEFAULT });
             // the first sheet of spray, thrown up fast and fine
@@ -716,7 +739,6 @@ impl Sim for Splash {
         self.rings.update(dt);
         self.mist.update(dt);
         self.ps.update(dt);
-        self.lights.update(dt);
     }
 
     fn has_draw_back(&self) -> bool {
@@ -732,17 +754,17 @@ impl Sim for Splash {
             let (c1, c2) = (c[1], c[2]);
             p.ellipse(0.0, 0.0, r, r * SY + 0.6, move |_: f64, a: f64| if js::sin(a) < 0.0 { c1 } else { c2 }, 1.0);
         }
-        self.rings.draw(p, c, -1.0);
+        p.glowing(self.rgl, |p| self.rings.draw(p, c, -1.0));
         p.on(Layer::Base);
         self.crown(p, true);
-        self.drops.draw(p, c, Some(Pass::Back));
+        p.glowing(0.0, |p| self.drops.draw(p, c, Some(Pass::Back)));
     }
 
     fn draw(&mut self, p: &mut Painter, _t: f64, _o: &Opts) {
         let t = self.t;
         let c = &self.c;
         let u = t - HIT;
-        self.rings.draw(p, c, 1.0);
+        p.glowing(self.rgl, |p| self.rings.draw(p, c, 1.0));
         if u > 0.2 {
             let rx = 4.0 + 11.0 * ease::out_cubic(clamp01((u - 0.2) / 0.7));
             let k = smooth(0.2, 0.32, u) * (1.0 - smooth(0.5, 2.0, u)) * 0.9;
@@ -758,30 +780,34 @@ impl Sim for Splash {
             let r = b.r * ease::out_back(g);
             let x = b.x;
             let y = b.z * SY;
-            let mut a = PI;
-            while a <= TAU + 0.01 {
-                p.dot(x + js::cos(a) * r, y + js::sin(a) * r, c[6], 1.0);
-                a += 0.5 / js::max(1.0, r);
-            }
-            p.px(x - r * 0.4, y - r * 0.6, WHITE);
-            p.glow(x, y - 1.0, 4.0, c[5], 0.25);
+            p.glowing(self.rgl, |p| {
+                let mut a = PI;
+                while a <= TAU + 0.01 {
+                    p.dot(x + js::cos(a) * r, y + js::sin(a) * r, c[6], 1.0);
+                    a += 0.5 / js::max(1.0, r);
+                }
+                p.px(x - r * 0.4, y - r * 0.6, WHITE);
+            });
         }
         for q in &self.plinks {
             let k = q.age / 0.14;
-            if k < 0.5 {
-                p.px(q.x, q.y, WHITE);
-            }
-            if q.s > 1.0 {
-                p.line(q.x, q.y - 1.0, q.x, q.y - 1.0 - 3.0 * (1.0 - k), if k < 0.4 { WHITE } else { c[6] }, 1.0);
-            }
-            p.glow(q.x, q.y, 4.0, c[5], 0.3 * (1.0 - k));
+            p.glowing(self.sg * (1.0 - k), |p| {
+                if k < 0.5 {
+                    p.px(q.x, q.y, WHITE);
+                }
+                if q.s > 1.0 {
+                    p.line(q.x, q.y - 1.0, q.x, q.y - 1.0 - 3.0 * (1.0 - k), if k < 0.4 { WHITE } else { c[6] }, 1.0);
+                }
+            });
         }
-        self.drops.draw(p, c, Some(Pass::Front));
+        p.glowing(self.sg, |p| self.drops.draw(p, c, Some(Pass::Front)));
         // the hit: a flat white flash on the surface for two frames
         if (0.0..0.07).contains(&u) {
             let c6 = c[6];
-            p.ellipse(0.0, 0.0, 10.0, 2.4, move |d: f64, _: f64| if d < 0.6 { WHITE } else { c6 }, 1.0);
-            sparkle(p, 0.0, -3.0, 5.0 * (1.0 - u / 0.07), c[6], c[5], 0.5);
+            p.glowing(self.ig, |p| {
+                p.ellipse(0.0, 0.0, 10.0, 2.4, move |d: f64, _: f64| if d < 0.6 { WHITE } else { c6 }, 1.0);
+                sparkle(p, 0.0, -3.0, 5.0 * (1.0 - u / 0.07), c[6], c[5], 0.0);
+            });
         }
         // the stone, falling fast with a streak of air off it
         if self.stone && t < HIT {
@@ -790,15 +816,14 @@ impl Sim for Splash {
             p.line(0.0, y - STONE_STREAK, 0.0, y - 3.0, self.st[4], |w: f64| w * 0.8);
             pebble(p, 0.0, y, STONE_R, &self.st);
         }
-        self.mist.draw(p, c[5]);
+        self.mist.draw(p, c[5], self.sg);
         // spray and glints
         p.on(Layer::Front);
         self.ps.draw(p, None);
-        self.lights.draw(p);
         // the disturbed water keeps a cool light on it while it settles
         if u > 0.0 {
-            p.glow(0.0, SETTLE[0].0, SETTLE[0].1, c[4], SETTLE[0].2 * (1.0 - smooth(0.0, 1.6, u)));
-            p.glow(0.0, SETTLE[1].0, SETTLE[1].1, c[3], SETTLE[1].2 * (1.0 - smooth(0.1, 2.1, u)));
+            p.glow(0.0, SETTLE[0].0, SETTLE[0].1, c[4], SETTLE[0].2 * (1.0 - smooth(0.0, 1.6, u)) * self.rgl);
+            p.glow(0.0, SETTLE[1].0, SETTLE[1].1, c[3], SETTLE[1].2 * (1.0 - smooth(0.1, 2.1, u)) * self.rgl);
         }
     }
 }

@@ -3,8 +3,8 @@
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 
 use super::lib_::sparkle_r;
-use pixelfx::core::bounds::reach;
 use pixelfx::core::js;
+use pixelfx::core::bounds::{glow_reach};
 use pixelfx::core::*;
 
 const D: f64 = 3.0;
@@ -19,15 +19,16 @@ pub static EFFECT: Effect = Effect {
         loop_: true,
         fps: 30.0,
         bg: "ground",
-        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "height": 34, "size": 8, "bob": 2.5, "turns": 1, "motes": 16, "orbit": 1, "glow": 0.26, "seed": 21 }"##,
+        options: r##"{ "palette": ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], "height": 34, "size": 8, "bob": 2.5, "turns": 1, "motes": 16, "orbit": 1, "crystal_glow": 1, "motes_glow": 1, "seed": 21 }"##,
         controls: &[
             Control { key: "height", label: "Float height", group: "Crystal", help: "How high the crystal floats above the ground.", kind: ControlKind::Num { min: 20.0, max: 60.0, step: 1.0 } },
             Control { key: "size", label: "Crystal size", group: "Crystal", help: "Size of the crystal.", kind: ControlKind::Num { min: 5.0, max: 12.0, step: 0.5 } },
             Control { key: "bob", label: "Bob", group: "Crystal", help: "How far the crystal bobs up and down.", kind: ControlKind::Num { min: 0.0, max: 6.0, step: 0.25 } },
             Control { key: "turns", label: "Turns per loop", group: "Crystal", help: "Sixth-turns the crystal makes in one loop (0 holds it still).", kind: ControlKind::Count { min: 0, max: 3 } },
-            Control { key: "glow", label: "Cold glow", group: "Glow", help: "Strength of the cold light round the crystal.", kind: ControlKind::Num { min: 0.0, max: 0.6, step: 0.02 } },
+            Control::glow("crystal_glow", "Crystal"),
             Control { key: "motes", label: "Frost motes", group: "Motes", help: "Frost motes circling the crystal.", kind: ControlKind::Count { min: 0, max: 40 } },
             Control { key: "orbit", label: "Orbit width", group: "Motes", help: "How wide the motes circle.", kind: ControlKind::Num { min: 0.6, max: 1.4, step: 0.05 } },
+            Control::glow("motes_glow", "Motes"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -46,22 +47,20 @@ const RING: f64 = 0.45;
 const RIM: f64 = 1.2;
 const GLINT: (f64, f64, f64) = (2.0, 0.96, 150.0);
 const TOP_ARM: f64 = 5.0;
-// the floor shadow's half width at size 8 (and its growth with `bob`) and the floor glow; the two glows round the crystal
+// the floor shadow's half width at size 8 (and its growth with `bob`) and the glow the crystal throws on the floor
 const SHADOW_X: f64 = 11.0;
 const SHADOW_BOB: f64 = 12.0;
 const FLOOR_GLOW: f64 = 24.0;
-const GLOWS: [f64; 2] = [34.0, 14.0];
-// motes: orbit radius, start height, rise, life, turn, how flat the orbit looks, glow
+// motes: orbit radius, start height, rise, life, turn, how flat the orbit looks
 const MOTE_R: [f64; 2] = [14.0, 22.0];
 const MOTE_Y: [f64; 2] = [-14.0, 12.0];
 const MOTE_RISE: [f64; 2] = [3.0, 7.0];
 const MOTE_LIFE: [f64; 2] = [1.6, 2.6];
 const MOTE_TURN: [f64; 2] = [1.6, 2.6];
 const MOTE_FLAT: f64 = 0.3;
-const MOTE_GLOW: f64 = 4.0;
 
-// the crystal and its glints and rim as it bobs, the glows, the shadow and the motes round it; height, size, bob and
-// the orbit move them
+// the crystal and its glints and rim as it bobs, the light it throws, the shadow and the motes round it; height,
+// size, bob and the orbit move them
 fn extent(o: &Opts) -> Extent {
     let (h, r, bob, orbit) = (o.num("height"), o.num("size"), o.num("bob"), o.num("orbit"));
     let (up, down) = (-h - bob, -h + bob);
@@ -69,15 +68,15 @@ fn extent(o: &Opts) -> Extent {
     let top = js::max(TOP * ct, RING * ct + st) * r + RIM + 1.0;
     let foot = js::max(FOOT * ct, RING * ct + st) * r + RIM + 1.0;
     let arm = js::round(GLINT.0 + (1.0 - GLINT.1) * GLINT.2);
-    let mut e = Extent::new(r + RIM + 1.0, top - up, r + RIM + 1.0, down + foot).grow(sparkle_r(arm));
-    for y in [up, down] {
-        e = e.union(reach(0.0, y, GLOWS[0]));
-    }
+    let crystal = Extent::new(r + RIM + 1.0, top - up, r + RIM + 1.0, down + foot).grow(sparkle_r(arm));
+    let g = o.num("crystal_glow");
     let rx = SHADOW_X * (1.0 + bob / SHADOW_BOB) * (r / 8.0);
-    e = e.union(Extent::new(rx + 1.0, 0.0, rx + 1.0, 2.0)).union(reach(0.0, -1.0, FLOOR_GLOW));
+    let mut e = crystal.union(Extent::new(rx + 1.0, 0.0, rx + 1.0, 2.0)).union(glow_reach(0.0, -1.0, FLOOR_GLOW, 0.25 * g));
     let mr = MOTE_R[1] * orbit;
-    let motes = Extent::new(mr, -up - MOTE_Y[0] + MOTE_RISE[1] * MOTE_LIFE[1] + MOTE_FLAT * mr, mr, down + MOTE_Y[1] + MOTE_FLAT * mr);
-    e.union(motes.grow(MOTE_GLOW + 1.0))
+    let motes = Extent::new(mr, -up - MOTE_Y[0] + MOTE_RISE[1] * MOTE_LIFE[1] + MOTE_FLAT * mr, mr, down + MOTE_Y[1] + MOTE_FLAT * mr).grow(2.0);
+    e = e.union(motes);
+    e = e.union(crystal);
+    e.union(motes)
 }
 
 fn norm([x, y, z]: [f64; 3]) -> [f64; 3] {
@@ -180,7 +179,8 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
         }
         x += 1.0;
     }
-    p.glow(0.0, -1.0, FLOOR_GLOW, c[4], 0.2 + 0.05 * js::sin(TAU * ph * 2.0));
+    // the light on the floor has no source drawn there: it stays a glow, at the crystal's strength
+    p.glow(0.0, -1.0, FLOOR_GLOW, c[4], (0.2 + 0.05 * js::sin(TAU * ph * 2.0)) * o.num("crystal_glow"));
     motes(p, &c, t, o, y, false);
 }
 
@@ -199,13 +199,14 @@ fn motes(p: &mut Painter, c: &[u32], t: f64, o: &Opts, y0: f64, front: bool) {
         let yy = y + s * rr * MOTE_FLAT;
         let a = js::min(1.0, age / 0.2) * (if k > 0.75 { (1.0 - k) / 0.25 } else { 1.0 });
         if front {
-            p.dot(x, yy, if i % 4 == 0 { WHITE } else { c[6] }, a);
-            if i % 4 == 0 {
-                for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
-                    p.dot(x + dx, yy + dy, c[5], a);
+            p.glowing(o.num("motes_glow"), |p| {
+                p.dot(x, yy, if i % 4 == 0 { WHITE } else { c[6] }, a);
+                if i % 4 == 0 {
+                    for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+                        p.dot(x + dx, yy + dy, c[5], a);
+                    }
                 }
-            }
-            p.glow(x, yy, MOTE_GLOW, c[5], 0.3 * a);
+            });
         } else {
             p.dot(x, yy, c[4], a * 0.9);
         }
@@ -218,8 +219,6 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let bob = js::sin(TAU * ph) * o.num("bob");
     let y0 = -o.num("height") + bob;
     let r = o.num("size");
-    p.glow(0.0, y0, GLOWS[0], c[3], o.num("glow"));
-    p.glow(0.0, y0, GLOWS[1], c[5], 0.18 + 0.08 * js::sin(TAU * ph * 3.0));
     let faces = crystal_faces((TAU / 6.0) * ph * o.num("turns"), r);
     let all: Vec<[f64; 2]> = faces.iter().flat_map(|f| f.pts.iter().copied()).collect();
     let hull = hull_of(&all);
@@ -238,27 +237,30 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
             [x + ((x - mx) / d) * RIM, y + y0 + ((y - my) / d) * RIM]
         })
         .collect();
-    p.poly(&rimp, c[1], 1.0);
-    for f in &faces {
-        let col = if f.spec > 0.985 { WHITE } else { c[clamp(js::round(1.0 + js::pow(f.lit, 1.4) * 6.6), 1.0, 7.0) as usize] };
-        let pts: Vec<[f64; 2]> = f.pts.iter().map(|&[x, y]| [x, y + y0]).collect();
-        p.poly(&pts, col, 1.0);
-    }
-    for f in &faces {
-        for i in 0..f.pts.len() {
-            let [x0, yy0] = f.pts[i];
-            let [x1, yy1] = f.pts[(i + 1) % f.pts.len()];
-            p.line(x0, yy0 + y0, x1, yy1 + y0, if f.lit > 0.6 { c[7] } else if f.lit > 0.3 { c[6] } else { c[4] }, 1.0);
+    // the rim is dark; the facets, their edges and the glints light what is round the crystal
+    p.glowing(0.0, |p| p.poly(&rimp, c[1], 1.0));
+    p.glowing(o.num("crystal_glow"), |p| {
+        for f in &faces {
+            let col = if f.spec > 0.985 { WHITE } else { c[clamp(js::round(1.0 + js::pow(f.lit, 1.4) * 6.6), 1.0, 7.0) as usize] };
+            let pts: Vec<[f64; 2]> = f.pts.iter().map(|&[x, y]| [x, y + y0]).collect();
+            p.poly(&pts, col, 1.0);
         }
-    }
-    for f in &faces {
-        if f.spec > 0.96 {
-            sparkle(p, f.cx, f.cy + y0, js::round(GLINT.0 + (f.spec - GLINT.1) * GLINT.2), c[6], c[4], 0.5);
+        for f in &faces {
+            for i in 0..f.pts.len() {
+                let [x0, yy0] = f.pts[i];
+                let [x1, yy1] = f.pts[(i + 1) % f.pts.len()];
+                p.line(x0, yy0 + y0, x1, yy1 + y0, if f.lit > 0.6 { c[7] } else if f.lit > 0.3 { c[6] } else { c[4] }, 1.0);
+            }
         }
-    }
-    let g = (ph * 2.0) % 1.0;
-    if g < 0.12 {
-        sparkle(p, 0.0, y0 - r * TOP * js::cos(TIP), js::round(TOP_ARM * js::sin((g / 0.12) * PI)), c[6], c[4], 0.6);
-    }
+        for f in &faces {
+            if f.spec > 0.96 {
+                sparkle(p, f.cx, f.cy + y0, js::round(GLINT.0 + (f.spec - GLINT.1) * GLINT.2), c[6], c[4], 0.0);
+            }
+        }
+        let g = (ph * 2.0) % 1.0;
+        if g < 0.12 {
+            sparkle(p, 0.0, y0 - r * TOP * js::cos(TIP), js::round(TOP_ARM * js::sin((g / 0.12) * PI)), c[6], c[4], 0.0);
+        }
+    });
     motes(p, &c, t, o, y0, true);
 }

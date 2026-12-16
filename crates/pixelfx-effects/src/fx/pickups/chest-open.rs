@@ -1,7 +1,7 @@
 // The collection pop (white squash, a ring snapping out, star sparks) and the glints follow Sprite Fusion's
 // open-source pickup (https://www.spritefusion.com/pixel-art-vfx/pickup), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{blob_shadow, blob_shadow_reach, coin, gemlet, glint, glint_reach, pool, Offscreen};
-use pixelfx::core::bounds::{box_reach, dust, ember, glow_radius, ray_reach, reach, spark, sweep, times, trig_range, twinkle, Fly};
+use pixelfx::core::bounds::{box_reach, dust, ember, ray_reach, reach, spark, sweep, times, trig_range, twinkle, Fly};
 use pixelfx::core::js;
 use pixelfx::core::*;
 use std::sync::LazyLock;
@@ -26,8 +26,10 @@ pub static EFFECT: Effect = Effect {
             "rays": 9,
             "ray_len": 1,
             "hold": 2.55,
-            "glow": 1,
             "pickup_sparks": 4,
+            "loot_glow": 1,
+            "timing_glow": 1,
+            "hoard_glow": 1,
             "seed": 3
         }"##,
         controls: &[
@@ -35,11 +37,13 @@ pub static EFFECT: Effect = Effect {
             Control { key: "gems", label: "Gems", group: "Loot", help: "Gems thrown out with the coins.", kind: ControlKind::Count { min: 0, max: 8 } },
             Control { key: "spread", label: "Fan spread", group: "Loot", help: "How wide the loot fans out.", kind: ControlKind::Num { min: 0.5, max: 1.6, step: 0.05 } },
             Control { key: "toss", label: "Toss force", group: "Loot", help: "How hard the loot is thrown.", kind: ControlKind::Num { min: 0.5, max: 1.2, step: 0.05 } },
+            Control::glow("loot_glow", "Loot"),
             Control { key: "hold", label: "Hold time", group: "Timing", help: "When the loot starts getting collected, in seconds.", kind: ControlKind::Num { min: 1.5, max: 2.8, step: 0.05 } },
             Control { key: "pickup_sparks", label: "Pickup sparks", group: "Timing", help: "Sparks thrown off as each piece is collected.", kind: ControlKind::Count { min: 0, max: 8 } },
-            Control { key: "rays", label: "Light rays", group: "Light", help: "Rays of light fanning out of the open chest.", kind: ControlKind::Count { min: 2, max: 16 } },
-            Control { key: "ray_len", label: "Ray length", group: "Light", help: "How far the rays reach.", kind: ControlKind::Num { min: 0.5, max: 1.05, step: 0.05 } },
-            Control { key: "glow", label: "Hoard glow", group: "Light", help: "How brightly the hoard glows.", kind: ControlKind::Num { min: 0.4, max: 1.4, step: 0.05 } },
+            Control::glow("timing_glow", "Timing"),
+            Control { key: "rays", label: "Light rays", group: "Hoard", help: "Rays of light fanning out of the open chest.", kind: ControlKind::Count { min: 2, max: 16 } },
+            Control { key: "ray_len", label: "Ray length", group: "Hoard", help: "How far the rays reach.", kind: ControlKind::Num { min: 0.5, max: 1.05, step: 0.05 } },
+            Control::glow("hoard_glow", "Hoard"),
             Control { key: "palette", label: "Gold colours", group: "Colour", help: "Gold ramp, dark to light.", kind: ControlKind::Palette },
             Control { key: "wood", label: "Wood colours", group: "Colour", help: "Wood ramp for the chest, dark to light.", kind: ControlKind::Palette },
         ],
@@ -74,12 +78,6 @@ const HB: f64 = FH as f64 / CS;
 const LA: f64 = 6.0;
 const LB: f64 = 5.5;
 const STRAPS: [i32; 2] = [-9, 7];
-// what reaches: the loot (where it starts, launch speed, fan angle, size, how far it skids, gravity, how high it
-// lifts as it is collected, how far above it the collecting light sits), its glow and glint (radius, strength with
-// it resting and in the air; arm, strength), its shadow; the rings (start, growth, glow radius, strength, glint arm,
-// strength); the rays (fan, length, narrowing, width, mouth, wobble, box padding); the lights (height, radius,
-// strength, life); the sparks and dust (every range they are thrown from, as pairs); the chest's scratch layer and
-// its shake; the pool and the glow round it; the seam's rays (base length, extra, x scale, fan)
 const DURATION: f64 = 4.6;
 const CLAMP: f64 = 74.0;
 const GRAVITY: f64 = 950.0;
@@ -89,11 +87,10 @@ const LOOT_FAN: [f64; 2] = [0.1, 0.5];
 const LOOT_R: [f64; 2] = [3.0, 2.6];
 const LIFT: f64 = 6.0;
 const LIGHT_UP: f64 = 6.0;
-const LOOT_GLOW: [f64; 3] = [9.0, 0.26, 0.18];
-const LOOT_GLINT: [f64; 2] = [2.6, 0.5];
+const LOOT_GLINT: f64 = 2.6;
 const LOOT_SHADOW: f64 = 3.0;
 const SHADOW_RX: f64 = 15.0;
-const RING: [f64; 6] = [2.0, 5.0, 12.0, 0.45, 3.4, 0.55];
+const RING: [f64; 3] = [2.0, 5.0, 3.4];
 const RAY_FAN: [f64; 2] = [1.05, 0.06];
 const RAY_LEN: [f64; 2] = [46.0, 64.0];
 const RAY_TAPER: [f64; 2] = [1.2, 0.4];
@@ -101,14 +98,8 @@ const RAY_W: [f64; 2] = [0.035, 0.08];
 const RAY_AT: [f64; 2] = [7.0, -12.0];
 const RAY_WOB: [f64; 2] = [0.88, 0.12];
 const RAY_PAD: f64 = 8.0;
-const BURST_LIGHT: [f64; 4] = [-18.0, 64.0, 0.45, 0.7];
-const FLASH_LIGHT: [f64; 4] = [-16.0, 22.0, 0.35, 0.1];
-const POOF_LIGHT: [f64; 4] = [-12.0, 40.0, 0.5, 0.6];
-const PICK_LIGHT: [f64; 3] = [18.0, 0.65, 0.25];
-const LAND_LIGHT: [f64; 4] = [-2.0, 9.0, 0.5, 0.12];
 const FLARE: [f64; 2] = [-14.0, 22.0];
 const POOL: [f64; 5] = [30.0, 10.0, 4.0, 0.1, 0.18];
-const AURA: [f64; 5] = [-16.0, 24.0, 8.0, 0.1, 0.2];
 const CHEST_SIZE: [usize; 2] = [40, 44];
 const CHEST_AT: [f64; 2] = [-20.0, -32.0];
 // the rattles and the strain move the chest at most this far (rounded), the hop lifts it by 1
@@ -457,7 +448,7 @@ struct ChestOpen {
     w: Vec<u32>,
     r: Rng,
     ps: Particles,
-    lights: Lights,
+    pick: Particles,
     loot: Vec<Loot>,
     rings: Vec<Ring>,
     bits: Vec<PoofBit>,
@@ -468,7 +459,7 @@ struct ChestOpen {
     opened: bool,
     poofed: bool,
     t_collect: f64,
-    light: f64,
+    glow: [f64; 3],
     sparks: usize,
 }
 
@@ -476,14 +467,24 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let c = fit(&o.ramp("palette"), 8);
     let w = fit(&o.ramp("wood"), 7);
     let r = Rng::new(o.num("seed"));
-    let ps = Particles::new(ParticlesOpts {
+    let glow = [o.num("hoard_glow"), o.num("loot_glow"), o.num("timing_glow")];
+    let mut ps = Particles::new(ParticlesOpts {
         rng: Some(r.clone()),
         ground: Some(Box::new(|_| 0.0)),
         sparks: Some(vec![c[7], c[6], c[5], c[4]]),
         haze: Some(c[4]),
         ..Default::default()
     });
-    let dust = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[5], c[5], c[4], c[3]]), ..Default::default() });
+    // the chest's stars, sparks and embers light the hoard
+    for k in [P::STAR, P::SPARK, P::EMBER] {
+        ps.glow[k as usize] = glow[0];
+    }
+    // the sparks that bounce off landing loot belong to the loot, the stars thrown off a pickup to the timing
+    let mut pick = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![c[7], c[6], c[5], c[4]]), haze: Some(c[4]), ..Default::default() });
+    pick.glow[P::SPARK as usize] = glow[1];
+    pick.glow[P::STAR as usize] = glow[2];
+    let mut dust = Particles::new(ParticlesOpts { rng: Some(r.clone()), sparks: Some(vec![c[5], c[5], c[4], c[3]]), ..Default::default() });
+    dust.glow[P::EMBER as usize] = glow[0];
     // the rays that fan out of the open chest
     let nr = o.num("rays") as usize;
     let rl = o.num("ray_len");
@@ -546,7 +547,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         w,
         r,
         ps,
-        lights: Lights::new(),
+        pick,
         loot,
         rings: Vec::new(),
         bits: Vec::new(),
@@ -557,7 +558,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         opened: false,
         poofed: false,
         t_collect: tc,
-        light: o.num("glow"),
+        glow,
         sparks: o.num("pickup_sparks") as usize,
     })
 }
@@ -576,34 +577,32 @@ fn inner_at(t: f64, tc: f64) -> f64 {
     (0.62 + 0.3 * js::exp(-(t - T_OPEN) * 5.0)) * (1.0 - smooth(tc - 0.3, T_POOF, t)) + 0.05 * js::sin(t * 9.0)
 }
 
-// the chest's scratch layer, the shadow, the pool and the glow at their strongest (the light inside, scanned over
-// the whole run), the rays over every fan angle with its length, the lights, the flare, the sparks and dust, the
-// seam's rays, and the loot: x within the clamp, y from the top of its throw to the floor, with its glows,
-// glints, lights, rings and what it kicks up
+// the chest's scratch layer, the shadow and the pool at their strongest (the light inside, scanned over the whole
+// run), the rays over every fan angle with its length, the flare, the sparks and dust, the seam's rays, and the
+// loot: x within the clamp, y from the top of its throw to the floor, with its glints, rings and what it kicks up
 fn extent(o: &Opts) -> Extent {
-    let (toss, rl, glow, hold) = (o.num("toss"), o.num("ray_len"), o.num("glow"), o.num("hold"));
+    let (toss, rl, hold) = (o.num("toss"), o.num("ray_len"), o.num("hold"));
     let mut g: f64 = 0.0;
     let mut t = 0.0;
     while t <= DURATION {
-        g = g.max(inner_at(t, hold) * glow);
+        g = g.max(inner_at(t, hold));
         t += 1.0 / 240.0;
     }
     let x = [-CLAMP, CLAMP];
     let up = |p: [f64; 2]| [-p[1], -p[0]];
     let sym = |p: [f64; 2]| [-p[1], p[1]];
     let rx = POOL[0] + POOL[1] * g;
-    let mut e = Extent::new(-CHEST_AT[0] + SHAKE_MAX, -CHEST_AT[1] + HOP, CHEST_AT[0] + CHEST_SIZE[0] as f64 + SHAKE_MAX, CHEST_AT[1] + CHEST_SIZE[1] as f64);
-    e = e.union(blob_shadow_reach([0.0, 0.0], SHADOW_RX, 0.0));
+    // what the hoard, the loot and the pickups light the scene with
+    let mut hoard = Extent::new(-CHEST_AT[0] + SHAKE_MAX, -CHEST_AT[1] + HOP, CHEST_AT[0] + CHEST_SIZE[0] as f64 + SHAKE_MAX, CHEST_AT[1] + CHEST_SIZE[1] as f64);
+    let mut loot = Extent::ZERO;
+    let mut timing = Extent::ZERO;
+    let mut e = blob_shadow_reach([0.0, 0.0], SHADOW_RX, 0.0);
     e = e.union(box_reach(-rx, -POOL[2], rx, POOL[2]));
-    e = e.union(reach(0.0, AURA[0], glow_radius(AURA[1] + AURA[2] * g, (AURA[3] + AURA[4]) * g)));
-    for l in [BURST_LIGHT, FLASH_LIGHT, POOF_LIGHT] {
-        e = e.union(reach(0.0, l[0], glow_radius(l[1], l[2])));
-    }
-    e = e.union(reach(0.0, FLARE[0], FLARE[1]));
+    hoard = hoard.union(reach(0.0, FLARE[0], FLARE[1]));
     // the seam's rays, shot out of the crack from x up to the shake and the jitter off the strip
     let sx = 10.5 + 0.75 + SHAKE_MAX;
     let fan = SEAM[3] * sx / SEAM[2];
-    e = e.union(sweep(ray_reach(0.0, -10.0 - HOP, [-PI / 2.0 - fan, -PI / 2.0 + fan], SEAM[0] + SEAM[1], 4.0), [-sx, sx], [0.0, 0.0]));
+    hoard = hoard.union(sweep(ray_reach(0.0, -10.0 - HOP, [-PI / 2.0 - fan, -PI / 2.0 + fan], SEAM[0] + SEAM[1], 4.0), [-sx, sx], [0.0, 0.0]));
     // the rays: each slice of the fan with the length that goes with it
     let a_max = RAY_FAN[0] + RAY_FAN[1];
     let mouth = RAY_AT[0] * js::sin(a_max);
@@ -613,34 +612,32 @@ fn extent(o: &Opts) -> Extent {
             let (lo, hi) = (js::min(sgn * u0, sgn * u1), js::max(sgn * u0, sgn * u1));
             let len = RAY_LEN[1] * rl * (RAY_TAPER[0] - RAY_TAPER[1] * u0) * (RAY_WOB[0] + RAY_WOB[1]);
             let a = [lo * RAY_FAN[0] - RAY_FAN[1] - PI / 2.0, hi * RAY_FAN[0] + RAY_FAN[1] - PI / 2.0];
-            e = e.union(sweep(ray_reach(0.0, RAY_AT[1], a, len, RAY_PAD), [-mouth, mouth], [0.0, 0.0]));
+            hoard = hoard.union(sweep(ray_reach(0.0, RAY_AT[1], a, len, RAY_PAD), [-mouth, mouth], [0.0, 0.0]));
         }
     }
     // dust and sparks thrown by the chest
     e = e.union(dust(&Fly::over(sym(RATTLE_DUST[0]), [DUST_Y; 2], sym(RATTLE_DUST[1]), up(RATTLE_DUST[2]), RATTLE_DUST[3][1]), RATTLE_DUST[4][1]));
     e = e.union(dust(&Fly::over(sym(OPEN_DUST[0]), [DUST_Y; 2], sym(OPEN_DUST[1]), up(OPEN_DUST[2]), OPEN_DUST[3][1]), OPEN_DUST[4][1]));
-    e = e.union(spark(&Fly::over(BURST[2], [BURST_Y; 2], [0.0; 2], [0.0; 2], BURST[3][1]).polar([-PI / 2.0 + BURST[0][0], -PI / 2.0 + BURST[0][1]], BURST[1]), 0.0));
-    e = e.union(twinkle(&Fly::over(ANTIC[0], [ANTIC_Y; 2], [ANTIC[0][0] * ANTIC_VX, ANTIC[0][1] * ANTIC_VX], up(ANTIC[1]), ANTIC[2][1]), ANTIC[3][1]));
-    e = e.union(ember(&Fly::over(HOLD_EMBER[0], [HOLD_EMBER_Y; 2], HOLD_EMBER[1], up(HOLD_EMBER[2]), HOLD_EMBER[3][1]), HOLD_EMBER[4][1]));
+    hoard = hoard.union(spark(&Fly::over(BURST[2], [BURST_Y; 2], [0.0; 2], [0.0; 2], BURST[3][1]).polar([-PI / 2.0 + BURST[0][0], -PI / 2.0 + BURST[0][1]], BURST[1]), 0.0));
+    hoard = hoard.union(twinkle(&Fly::over(ANTIC[0], [ANTIC_Y; 2], [ANTIC[0][0] * ANTIC_VX, ANTIC[0][1] * ANTIC_VX], up(ANTIC[1]), ANTIC[2][1]), ANTIC[3][1]));
+    hoard = hoard.union(ember(&Fly::over(HOLD_EMBER[0], [HOLD_EMBER_Y; 2], HOLD_EMBER[1], up(HOLD_EMBER[2]), HOLD_EMBER[3][1]), HOLD_EMBER[4][1]));
     let (cos, sin) = trig_range(HOLD_STAR[0]);
     let (star_x, star_y) = (times(sin, HOLD_STAR[1]), times(cos, HOLD_STAR[1]));
-    e = e.union(twinkle(&Fly::over(star_x, [HOLD_STAR_Y - star_y[1], HOLD_STAR_Y - star_y[0]], [0.0; 2], up(HOLD_STAR[2]), HOLD_STAR[3][1]), HOLD_STAR[4][1]));
+    hoard = hoard.union(twinkle(&Fly::over(star_x, [HOLD_STAR_Y - star_y[1], HOLD_STAR_Y - star_y[0]], [0.0; 2], up(HOLD_STAR[2]), HOLD_STAR[3][1]), HOLD_STAR[4][1]));
     // the chest's pieces as it dissolves
-    e = e.union(ember(&Fly::over([CHEST_AT[0], CHEST_AT[0] + CHEST_SIZE[0] as f64], [CHEST_AT[1], CHEST_AT[1] + CHEST_SIZE[1] as f64], POOF_EMBER[0], up(POOF_EMBER[1]), POOF_EMBER[2][1]), POOF_EMBER[3][1]));
+    hoard = hoard.union(ember(&Fly::over([CHEST_AT[0], CHEST_AT[0] + CHEST_SIZE[0] as f64], [CHEST_AT[1], CHEST_AT[1] + CHEST_SIZE[1] as f64], POOF_EMBER[0], up(POOF_EMBER[1]), POOF_EMBER[2][1]), POOF_EMBER[3][1]));
     if o.num("coins") + o.num("gems") > 0.0 {
         let top = sim_span(-LOOT_SPEED[1] * toss, GRAVITY, 0.0, 1.0)[0];
         let fly = [LOOT_AT[1] + top, -1.5];
         let air = [fly[0] - LIFT, fly[1]];
         let boxr = js::max(LOOT_R[0].ceil() + 2.0, (LOOT_R[1] * 1.4).ceil() + 2.0) + 2.5;
-        e = e.union(sweep(Extent::ZERO.grow(boxr), x, air));
-        e = e.union(sweep(reach(0.0, 0.0, glow_radius(LOOT_GLOW[0], LOOT_GLOW[1])), x, air));
-        e = e.union(sweep(glint_reach(LOOT_GLINT[0], LOOT_GLINT[1]), [-CLAMP - 1.0, CLAMP - 1.0], [-4.5, -3.0]));
+        loot = loot.union(sweep(Extent::ZERO.grow(boxr), x, air));
+        loot = loot.union(sweep(glint_reach(LOOT_GLINT), [-CLAMP - 1.0, CLAMP - 1.0], [-4.5, -3.0]));
         e = e.union(sweep(blob_shadow_reach(x, LOOT_SHADOW, 0.0), [0.0; 2], [0.0; 2]));
-        e = e.union(sweep(reach(0.0, LAND_LIGHT[0], glow_radius(LAND_LIGHT[1], LAND_LIGHT[2])), x, [0.0; 2]));
-        // collected: its light, ring and glint sit above where it lies
+        // collected: its ring and glint sit above where it lies
         let pop = [fly[0] - LIGHT_UP, -3.1 - LIGHT_UP];
-        let ring = reach(0.0, 0.0, RING[0] + RING[1] + 1.5).union(reach(0.0, 0.0, glow_radius(RING[2], RING[3]))).union(glint_reach(RING[4], RING[5]));
-        e = e.union(sweep(reach(0.0, 0.0, glow_radius(PICK_LIGHT[0], PICK_LIGHT[1])).union(ring), x, pop));
+        let ring = reach(0.0, 0.0, RING[0] + RING[1] + 1.5).union(glint_reach(RING[2]));
+        timing = timing.union(sweep(ring, x, pop));
         if o.num("pickup_sparks") > 0.0 {
             // the push is 25% of x towards the middle: in slices of x, each side with its own
             for s in [-1.0, 1.0] {
@@ -649,14 +646,19 @@ fn extent(o: &Opts) -> Extent {
                     let px = [js::min(xs[0], xs[1]) * -PICK_PUSH[0], js::max(xs[0], xs[1]) * -PICK_PUSH[0]];
                     let (lo, hi) = (js::min(px[0], px[1]), js::max(px[0], px[1]));
                     let from = [js::min(xs[0], xs[1]), js::max(xs[0], xs[1])];
-                    e = e.union(twinkle(&Fly::over(from, pop, [0.0; 2], [0.0; 2], PICK_SPARK[1][1]).polar([0.0, TAU], PICK_SPARK[0]).push([lo, hi], [-PICK_PUSH[1]; 2]), PICK_SPARK[2][1]));
+                    timing = timing.union(twinkle(&Fly::over(from, pop, [0.0; 2], [0.0; 2], PICK_SPARK[1][1]).polar([0.0, TAU], PICK_SPARK[0]).push([lo, hi], [-PICK_PUSH[1]; 2]), PICK_SPARK[2][1]));
                 }
             }
         }
         e = e.union(dust(&Fly::over(x, [DUST_Y; 2], BOUNCE_DUST[0], up(BOUNCE_DUST[1]), BOUNCE_DUST[2][1]), BOUNCE_DUST[3][1]));
-        e = e.union(spark(&Fly::over(x, [DUST_Y; 2], BOUNCE_SPARK[0], up(BOUNCE_SPARK[1]), BOUNCE_SPARK[2][1]), 0.0));
+        loot = loot.union(spark(&Fly::over(x, [DUST_Y; 2], BOUNCE_SPARK[0], up(BOUNCE_SPARK[1]), BOUNCE_SPARK[2][1]), 0.0));
     }
-    e
+    e.union(hoard)
+        .union(loot)
+        .union(timing)
+        .union(hoard)
+        .union(loot)
+        .union(timing)
 }
 
 impl ChestOpen {
@@ -716,9 +718,9 @@ impl Sim for ChestOpen {
     fn update(&mut self, dt: f64, _o: &Opts) {
         self.t += dt;
         let t = self.t;
-        let g = self.inner() * self.light;
+        let g = self.inner();
         let lid0 = self.lid_angle(0.0);
-        let Self { c, w, r, ps, lights, loot, rings, bits, dust, dust_c, .. } = self;
+        let Self { c, w, r, ps, pick, loot, rings, bits, dust, dust_c, .. } = self;
         let dc = *dust_c;
         for [t0, s] in RATTLES {
             if s > 0.5 && t - dt < t0 + 0.05 && t >= t0 + 0.05 {
@@ -744,8 +746,6 @@ impl Sim for ChestOpen {
         }
         if !self.opened && t >= T_OPEN {
             self.opened = true;
-            lights.add(0.0, BURST_LIGHT[0], BURST_LIGHT[1], c[5], BURST_LIGHT[2], BURST_LIGHT[3]);
-            lights.add(0.0, FLASH_LIGHT[0], FLASH_LIGHT[1], WHITE, FLASH_LIGHT[2], FLASH_LIGHT[3]);
             for _ in 0..7 {
                 let a = -PI / 2.0 + r.range(BURST[0][0], BURST[0][1]);
                 let sp = r.range(BURST[1][0], BURST[1][1]);
@@ -796,7 +796,6 @@ impl Sim for ChestOpen {
                 if it.gem {
                     rings.push(Ring { x: it.x, y, t0: t });
                 }
-                lights.add(it.x, y, PICK_LIGHT[0], if it.gem { gm[4] } else { c[5] }, PICK_LIGHT[1], PICK_LIGHT[2]);
                 for i in 0..self.sparks {
                     let a = r.range(0.0, TAU);
                     let sp = r.range(PICK_SPARK[0][0], PICK_SPARK[0][1]);
@@ -811,7 +810,7 @@ impl Sim for ChestOpen {
                         WHITE
                     };
                     let size = r.range(PICK_SPARK[2][0], PICK_SPARK[2][1]);
-                    ps.spawn(P::STAR, it.x, y, js::cos(a) * sp - it.x * PICK_PUSH[0], js::sin(a) * sp - PICK_PUSH[1], life, col, size, 0.0, 0);
+                    pick.spawn(P::STAR, it.x, y, js::cos(a) * sp - it.x * PICK_PUSH[0], js::sin(a) * sp - PICK_PUSH[1], life, col, size, 0.0, 0);
                 }
                 continue;
             }
@@ -844,9 +843,8 @@ impl Sim for ChestOpen {
                             let vx = r.range(BOUNCE_SPARK[0][0], BOUNCE_SPARK[0][1]);
                             let vy = -r.range(BOUNCE_SPARK[1][0], BOUNCE_SPARK[1][1]);
                             let life = r.range(BOUNCE_SPARK[2][0], BOUNCE_SPARK[2][1]);
-                            ps.spawn(P::SPARK, it.x, DUST_Y, vx, vy, life, WHITE, 1.0, 0.0, 0);
+                            pick.spawn(P::SPARK, it.x, DUST_Y, vx, vy, life, WHITE, 1.0, 0.0, 0);
                         }
-                        lights.add(it.x, LAND_LIGHT[0], LAND_LIGHT[1], c[5], LAND_LIGHT[2], LAND_LIGHT[3]);
                     }
                     it.vy = -it.vy * 0.42;
                     it.vx *= 0.5;
@@ -861,7 +859,6 @@ impl Sim for ChestOpen {
         if !self.poofed && t >= T_POOF {
             // the empty chest dissolves from the lid down into rising gold dust
             self.poofed = true;
-            lights.add(0.0, POOF_LIGHT[0], POOF_LIGHT[1], c[5], POOF_LIGHT[2], POOF_LIGHT[3]);
             let mut l = Offscreen::new(CHEST_SIZE[0], CHEST_SIZE[1]);
             l.begin(CHEST_AT[0], CHEST_AT[1]);
             paint_chest(&mut l, c, w, lid0, 0.3);
@@ -896,8 +893,8 @@ impl Sim for ChestOpen {
             }
         }
         ps.update(dt);
+        pick.update(dt);
         dust.update(dt);
-        lights.update(dt);
     }
 
     fn has_draw_back(&self) -> bool {
@@ -915,13 +912,16 @@ impl Sim for ChestOpen {
 
     fn draw(&mut self, p: &mut Painter<'_>, _t: f64, _o: &Opts) {
         let (c, w, t) = (&self.c, &self.w, self.t);
-        let g = self.inner() * self.light;
+        let g = self.inner();
+        let hoard = self.glow[0];
         let sh = self.shake();
         let th = self.lid_angle(sh.lid);
         // light on the floor and round the chest
         let open = if t >= T_OPEN { 1.0 } else { 0.0 };
-        pool(p, 0.0, 0.0, POOL[0] + POOL[1] * g, POOL[2], c[4], (POOL[3] + POOL[4] * open) * g);
-        p.glow(0.0, AURA[0], AURA[1] + AURA[2] * g, c[4], (AURA[3] + AURA[4] * open) * g);
+        // the pool of light on the floor has no drawn source: the hoard's glow scales it
+        pool(p, 0.0, 0.0, POOL[0] + POOL[1] * g, POOL[2], c[4], (POOL[3] + POOL[4] * open) * g * hoard);
+        // the hoard, the seam, the rays and the flare light the scene
+        p.glowing(hoard, |p| {
         if t < T_POOF {
             let mut l = Offscreen::new(CHEST_SIZE[0], CHEST_SIZE[1]);
             l.begin(CHEST_AT[0], CHEST_AT[1]);
@@ -938,7 +938,6 @@ impl Sim for ChestOpen {
         }
         // light leaking from the seam before it opens
         if t < T_OPEN {
-            p.glow_line(-11.0, -9.5 - sh.hop, 11.0, -9.5 - sh.hop, 5.0, c[5], 0.22 * g);
             // light through the crack under the lid, growing as the hoard brightens
             if g > 0.35 && sh.lid < 0.015 {
                 p.line(
@@ -950,7 +949,6 @@ impl Sim for ChestOpen {
                     |u: f64| (g - 0.35) * 2.2 * (1.0 - (u - 0.5).abs() * 0.9),
                 );
             }
-            p.glow(sh.dx, -7.0 - sh.hop, 6.0, c[6], 0.35 * g);
             // each bump lifts the lid off the seam and light shoots out of the crack in thin rays
             if sh.lid > 0.015 {
                 for i in 0..8 {
@@ -966,7 +964,6 @@ impl Sim for ChestOpen {
                         |u: f64| if u < 0.25 { WHITE } else if u < 0.6 { c[6] } else { c[5] },
                         |u: f64| 1.15 - u,
                     );
-                    p.glow_line(x, y0, x + js::cos(a) * l * 0.7, y0 + js::sin(a) * l * 0.7, 3.0, c[5], 0.25);
                 }
             }
         }
@@ -998,7 +995,7 @@ impl Sim for ChestOpen {
                     return 0;
                 }
                 out.l = if q < hw * 0.45 { c[6] } else { c[5] };
-                out.k = k * 0.55 * f * js::pow(1.0 - d / len, 1.4) * smooth(5.0, 14.0, d);
+                out.k = hoard * k * 0.55 * f * js::pow(1.0 - d / len, 1.4) * smooth(5.0, 14.0, d);
                 0
             });
         }
@@ -1007,9 +1004,10 @@ impl Sim for ChestOpen {
             let a = (t - T_OPEN) / 0.2;
             flare(p, 0.0, FLARE[0], FLARE[1] * js::pow(1.0 - a, 1.4), 1.0 - a, c);
         }
+        });
         // the loot
         let mut il = Offscreen::new(16, 16);
-        for it in &self.loot {
+        p.glowing(self.glow[1], |p| for it in &self.loot {
             if !it.up || it.gone {
                 continue;
             }
@@ -1031,7 +1029,7 @@ impl Sim for ChestOpen {
             }
             if it.y > -10.0 {
                 p.on(Layer::Back);
-                blob_shadow(p, it.x, LOOT_SHADOW, 0.7 * (1.0 - clamp01(-it.y / 30.0)), 0.0);
+                p.glowing(0.0, |p| blob_shadow(p, it.x, LOOT_SHADOW, 0.7 * (1.0 - clamp01(-it.y / 30.0)), 0.0));
                 p.on(Layer::Base);
             }
             if it.gem {
@@ -1039,28 +1037,27 @@ impl Sim for ChestOpen {
             } else {
                 coin(&mut il, p, if flat { js::round(it.x) + 0.5 } else { it.x }, y, it.r, ax, if flat { js::acos(0.5) } else { spin }, c, wh, 1.0, !flat);
             }
-            p.glow(it.x, y, LOOT_GLOW[0], if it.gem { gm[4] } else { c[5] }, if it.rest { LOOT_GLOW[1] } else { LOOT_GLOW[2] });
-            p.glow(it.x, y, 3.0, WHITE, 0.12);
             // resting loot glints in turn
             if it.rest && t < it.pop {
                 let u = (t * 0.9 + it.ph) % 1.0;
                 if u < 0.16 {
                     let col = if it.gem { gm[5] } else { c[6] };
-                    glint(p, it.x - 1.0, y - 1.5, LOOT_GLINT[0] * js::sin((u / 0.16) * PI), col, LOOT_GLINT[1], scale(col, 0.8));
+                    glint(p, it.x - 1.0, y - 1.5, LOOT_GLINT * js::sin((u / 0.16) * PI), col, scale(col, 0.8));
                 }
             }
-        }
-        for r in &self.rings {
+        });
+        p.glowing(self.glow[2], |p| for r in &self.rings {
             let k = (t - r.t0) / 0.3;
             let e = ease::out_cubic(k);
             p.ring(r.x, r.y, RING[0] + RING[1] * e, 1.0, if k < 0.3 { WHITE } else { c[6] }, 1.15 - k);
-            p.glow(r.x, r.y, RING[2], c[5], RING[3] * (1.0 - k));
             if k < 0.5 {
-                glint(p, r.x, r.y, RING[4] * (1.0 - k / 0.5), c[6], RING[5], scale(c[6], 0.8));
+                glint(p, r.x, r.y, RING[2] * (1.0 - k / 0.5), c[6], scale(c[6], 0.8));
             }
-        }
-        self.ps.draw(p, Some(pixelfx::core::Pass::Front));
-        self.dust.draw(p, None);
-        self.lights.draw(p);
+        });
+        p.glowing(1.0, |p| {
+            self.ps.draw(p, Some(pixelfx::core::Pass::Front));
+            self.pick.draw(p, None);
+            self.dust.draw(p, None);
+        });
     }
 }

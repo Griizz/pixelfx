@@ -2,7 +2,7 @@
 // dust rolling out along the floor and climbing) is adapted from Sprite Fusion's open-source explosion
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 use super::lib_::{draw_rock, rock_r, stone_shape};
-use pixelfx::core::bounds::{bits, box_reach, dust, ember, glow_reach, grit, rect, smoke, spark, Fly};
+use pixelfx::core::bounds::{bits, box_reach, dust, ember, grit, rect, smoke, spark, Fly};
 use pixelfx::core::fx::Step;
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -30,6 +30,8 @@ pub static EFFECT: Effect = Effect {
             "stones": 8,
             "dust": 14,
             "sparks": 10,
+            "rift_glow": 1,
+            "debris_glow": 1,
             "seed": 12
         }"##,
         steps: &[("rift_width", Step::Num(0.05)), ("shake", Step::Num(0.1)), ("slab_spacing", Step::Num(0.05))],
@@ -37,12 +39,14 @@ pub static EFFECT: Effect = Effect {
             Control { key: "reach", label: "Reach", group: "Rift", help: "How far the rift tears out along the floor, each way.", kind: ControlKind::Num { min: 40.0, max: 130.0, step: 1.0 } },
             Control { key: "rift_width", label: "Rift width", group: "Rift", help: "How wide the split gapes open.", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.05 } },
             Control { key: "glow", label: "Rift glow colours", group: "Rift", help: "Ramp of the glow deep in the rift.", kind: ControlKind::Palette },
+            Control::glow("rift_glow", "Rift"),
             Control { key: "shake", label: "Shake", group: "Jolts", help: "How hard the ground jolts sideways.", kind: ControlKind::Num { min: 0.0, max: 2.5, step: 0.1 } },
             Control { key: "slab_spacing", label: "Slab spacing", group: "Slabs", help: "How far apart the slabs of floor that heave up are.", kind: ControlKind::Num { min: 0.5, max: 2.0, step: 0.05 } },
             Control { key: "stones", label: "Stones", group: "Debris", help: "Stones thrown up that tumble and bounce.", kind: ControlKind::Count { min: 0, max: 24 } },
             Control { key: "grit", label: "Grit", group: "Debris", help: "Grit thrown up on each jolt.", kind: ControlKind::Count { min: 0, max: 150 } },
             Control { key: "dust", label: "Dust", group: "Debris", help: "Dust bursting out of the split.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "sparks", label: "Sparks", group: "Debris", help: "Sparks struck off the rift.", kind: ControlKind::Count { min: 0, max: 30 } },
+            Control::glow("debris_glow", "Debris"),
             Control { key: "palette", label: "Stone colours", group: "Colour", help: "Ramp of the stone, dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -55,18 +59,14 @@ const JOLTS: [f64; 3] = [0.06, 0.5, 0.92];
 const CLOSE: f64 = 2.2;
 
 // how hard each jolt shakes (the first, and how much less each next one), the rift's depth into the floor and how
-// wide it gapes at the middle (at the ends it is a third of that), the glow along it (radius, strength)
+// wide it gapes at the middle (at the ends it is a third of that)
 const SHAKE: [f64; 2] = [1.6, 0.3];
 const RIFT_DEPTH: f64 = 2.0;
 const RIFT_STEP: [f64; 2] = [2.5, 5.0];
 const GAP_MID: f64 = 2.6;
 const GAP_OPEN: [f64; 2] = [0.6, 0.4];
-const RIFT_GLOW: [f64; 2] = [9.0, 0.35];
-// how far past the rift's open end things are thrown from, the lights each jolt (height, radius and strength)
+// how far past the rift's open end things are thrown from
 const SPAN: f64 = 10.0;
-const LIGHT_Y: f64 = -2.0;
-const LIGHT_A: [f64; 2] = [60.0, 0.5];
-const LIGHT_B: [f64; 2] = [26.0, 0.4];
 // the slabs of floor: where they start and stop along the rift, how far they stray, their size, how fast they are
 // thrown up, gravity, how far they sit above the floor, how far they sink as the rift closes
 const SLAB_EDGE: [f64; 2] = [8.0, 6.0];
@@ -125,16 +125,14 @@ fn open_at(reach: f64, t: f64) -> f64 {
     ease::out_cubic(clamp01((t - JOLTS[0]) / 0.45)) * reach * (0.55 + 0.45 * smooth(JOLTS[1], JOLTS[1] + 0.3, t))
 }
 
-// the rift and its glow, the slabs heaved up, and everything thrown out, with the jolts' shake either way
+// the rift, the slabs heaved up, and everything thrown out, with the jolts' shake either way
 fn extent(o: &Opts) -> Extent {
     let (reach, width, shake) = (o.num("reach"), o.num("rift_width"), o.num("shake"));
     let jx = shake * (0..JOLTS.len()).map(|i| SHAKE[0] - i as f64 * SHAKE[1]).sum::<f64>();
     let gap = (1.0 + GAP_MID) * (GAP_OPEN[0] + GAP_OPEN[1]) * width;
     let mut e = box_reach(-reach - jx, -1.0, reach + jx, RIFT_DEPTH + gap.ceil());
-    for side in [-1.0, 1.0] {
-        e = e.union(glow_reach(side * (reach + jx), RIFT_DEPTH + 1.0, RIFT_GLOW[0], RIFT_GLOW[1]));
-    }
-    e = e.union(glow_reach(0.0, LIGHT_Y, LIGHT_A[0], LIGHT_A[1])).union(glow_reach(0.0, LIGHT_Y, LIGHT_B[0], LIGHT_B[1]));
+    let mut rift = e;
+    let mut sparks = Extent::ZERO;
     // slabs
     let sx = reach - SLAB_EDGE[1] + SLAB_STRAY;
     let apex = SLAB_VY[1] * SLAB_VY[1] / (2.0 * SLAB_G);
@@ -162,15 +160,20 @@ fn extent(o: &Opts) -> Extent {
         }
         if o.num("sparks") > 0.0 {
             let f = Fly::over([-l * SPARK_X, l * SPARK_X], [-1.0; 2], [0.0; 2], [0.0; 2], SPARK_LIFE[1]).polar([-PI / 2.0 - SPARK_A, -PI / 2.0 + SPARK_A], SPARK_SP);
-            e = e.union(spark(&f, 0.0));
+            let part = spark(&f, 0.0);
+            sparks = sparks.union(part);
+            e = e.union(part);
         }
     }
     // the split's own breath, from anywhere along it
     let (g, m, d) = (BREATH_GRIT, BREATH_EMBER, BREATH_DUST);
     e = e.union(grit(&Fly::over([-reach, reach], [-1.0; 2], [-g[0], g[0]], [-g[2], -g[1]], g[4]), 0.0, 1.0));
-    e = e.union(ember(&Fly::over([-reach, reach], [-1.0; 2], [-m[0], m[0]], [-m[2], -m[1]], m[4]), 1.0));
+    let breath = ember(&Fly::over([-reach, reach], [-1.0; 2], [-m[0], m[0]], [-m[2], -m[1]], m[4]), 1.0);
+    rift = rift.union(breath);
+    e = e.union(breath);
     e = e.union(dust(&Fly::over([-reach, reach], [-1.0; 2], [-d[0], d[0]], [-d[2], -d[1]], d[4]), d[6]));
-    e
+    e = e.union(rift);
+    e.union(sparks)
 }
 
 struct Slab {
@@ -195,7 +198,7 @@ struct Quake {
     bits: Bits,
     // JS puts `pts` and `dusted` on each bit; kept alongside, dropped with them
     extra: Vec<(Vec<[f64; 2]>, bool)>,
-    lights: Lights,
+    glow: [f64; 2],
     rift: Vec<[f64; 2]>,
     slabs: Vec<Slab>,
     slab_pts: Vec<[f64; 2]>,
@@ -216,7 +219,11 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
     let reach = o.num("reach");
     let dust = mix(s[6], hex("#8c8494"), 0.4);
     let dust2 = mix(s[5], hex("#6c6474"), 0.35);
-    let ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![g[4], g[3], g[2], g[1]]), ..Default::default() });
+    let glow = [o.num("rift_glow"), o.num("debris_glow")];
+    let mut ps = Particles::new(ParticlesOpts { rng: Some(r.clone()), ground: Some(Box::new(|_| 0.0)), sparks: Some(vec![g[4], g[3], g[2], g[1]]), ..Default::default() });
+    // the split's breath of embers is the rift's, the sparks are debris
+    ps.glow[P::EMBER as usize] = glow[0];
+    ps.glow[P::SPARK as usize] = glow[1];
     let bits = Bits::new(BitsOpts { ground: Some(Box::new(|_| 0.0)) });
     // the rift: a jagged line out both ways, its depth into the floor at each step
     let mut rift = Vec::new();
@@ -235,7 +242,7 @@ pub fn create(o: &Opts) -> Box<dyn Sim> {
         x += r.range(SLAB_GAP[0], SLAB_GAP[1]) * o.num("slab_spacing");
     }
     let slab_pts = vec![[-1.0, -0.38], [1.0, -0.42], [1.02, 0.4], [-0.98, 0.38]];
-    Box::new(Quake { s, g, r, reach, dust, dust2, ps, bits, extra: Vec::new(), lights: Lights::new(), rift, slabs, slab_pts, t: 0.0, j: 0, rift_w: o.num("rift_width"), shake_amp: o.num("shake"), grit: o.num("grit"), stones: o.num("stones"), dust_n: o.num("dust"), sparks: o.num("sparks") })
+    Box::new(Quake { s, g, r, reach, dust, dust2, ps, bits, extra: Vec::new(), glow, rift, slabs, slab_pts, t: 0.0, j: 0, rift_w: o.num("rift_width"), shake_amp: o.num("shake"), grit: o.num("grit"), stones: o.num("stones"), dust_n: o.num("dust"), sparks: o.num("sparks") })
 }
 
 impl Quake {
@@ -269,8 +276,6 @@ impl Sim for Quake {
             let k = 1.0 - self.j as f64 * JOLT_FADE;
             let l = self.open() + SPAN;
             self.j += 1;
-            self.lights.add(0.0, LIGHT_Y, LIGHT_A[0], g[2], LIGHT_A[1] * k, 0.5);
-            self.lights.add(0.0, LIGHT_Y, LIGHT_B[0], WHITE, LIGHT_B[1] * k, 0.07);
             // the floor heaves
             for sl in self.slabs.iter_mut() {
                 let d = sl.x.abs() / reach;
@@ -407,7 +412,6 @@ impl Sim for Quake {
             }
         }
         self.ps.update(dt);
-        self.lights.update(dt);
     }
 
     fn has_draw_back(&self) -> bool {
@@ -421,49 +425,45 @@ impl Sim for Quake {
         let jx = self.shake();
         let fade = 1.0 - smooth(CLOSE + 0.3, CLOSE + 0.7, t);
         if t > JOLTS[0] {
-            for i in 1..self.rift.len() {
-                let [x0, d0] = self.rift[i - 1];
-                let [x1, d1] = self.rift[i];
-                if x0.abs() > l {
-                    continue;
-                }
-                let mut x = x0.ceil();
-                while x < x1 {
-                    let u = (x - x0) / (x1 - x0);
-                    let d = js::round(d0 + (d1 - d0) * u);
-                    let w = self.gap(x);
-                    let xx = x + jx;
-                    if w < 0.4 {
-                        p.dot(xx, d, s[1], fade);
-                        x += 1.0;
+            // only the hot seam deep in it throws light
+            p.glowing(self.glow[0], |p| {
+                for i in 1..self.rift.len() {
+                    let [x0, d0] = self.rift[i - 1];
+                    let [x1, d1] = self.rift[i];
+                    if x0.abs() > l {
                         continue;
                     }
-                    p.dot(xx, d - 1.0, s[6], fade);
-                    let deep = rand!((x / 3.0).floor(), 41) + (w - 1.5) * 0.35;
-                    let hot = hk * clamp(deep - 0.35, 0.0, 1.0) * 1.6;
-                    let mut y = 0.0;
-                    while y < w {
-                        let col = if y > w / 2.0 - 1.0 && hot > 0.25 {
-                            if hot > 0.9 && rand!(x, (t * 12.0).floor()) < 0.6 {
-                                g[3]
+                    let mut x = x0.ceil();
+                    while x < x1 {
+                        let u = (x - x0) / (x1 - x0);
+                        let d = js::round(d0 + (d1 - d0) * u);
+                        let w = self.gap(x);
+                        let xx = x + jx;
+                        if w < 0.4 {
+                            p.glowing(0.0, |p| p.dot(xx, d, s[1], fade));
+                            x += 1.0;
+                            continue;
+                        }
+                        p.glowing(0.0, |p| p.dot(xx, d - 1.0, s[6], fade));
+                        let deep = rand!((x / 3.0).floor(), 41) + (w - 1.5) * 0.35;
+                        let hot = hk * clamp(deep - 0.35, 0.0, 1.0) * 1.6;
+                        let mut y = 0.0;
+                        while y < w {
+                            let (col, lit) = if y > w / 2.0 - 1.0 && hot > 0.25 {
+                                (if hot > 0.9 && rand!(x, (t * 12.0).floor()) < 0.6 { g[3] } else { g[2] }, true)
+                            } else if y > w / 2.0 - 1.0 && hot > 0.08 {
+                                (g[1], true)
                             } else {
-                                g[2]
-                            }
-                        } else if y > w / 2.0 - 1.0 && hot > 0.08 {
-                            g[1]
-                        } else {
-                            s[0]
-                        };
-                        p.dot(xx, d + y, col, fade);
-                        y += 1.0;
+                                (s[0], false)
+                            };
+                            p.glowing(if lit { 1.0 } else { 0.0 }, |p| p.dot(xx, d + y, col, fade));
+                            y += 1.0;
+                        }
+                        p.glowing(0.0, |p| p.dot(xx, d + w.ceil(), s[2], fade));
+                        x += 1.0;
                     }
-                    p.dot(xx, d + w.ceil(), s[2], fade);
-                    x += 1.0;
                 }
-                if i % 3 == 0 && hk > 0.0 {
-                    p.glow(x1 + jx, d1 + 1.0, RIFT_GLOW[0], g[2], RIFT_GLOW[1] * hk * (1.0 - x1.abs() / (self.reach * 1.2)));
-                }
-            }
+            });
         }
         self.ps.draw(p, Some(Pass::Back));
     }
@@ -482,6 +482,5 @@ impl Sim for Quake {
             draw_rock(p, b.x, b.y, b.s, b.a, &self.extra[i].0, s, js::min(1.0, b.life / 0.4), false);
         }
         self.ps.draw(p, Some(Pass::Front));
-        self.lights.draw(p);
     }
 }

@@ -1,4 +1,4 @@
-use super::lib_::{halo, lit, ring_fast, ring_light, unlight};
+use super::lib_::{ring_fast, unlight};
 use pixelfx::core::bounds::{box_reach, glow_reach, ray_reach, reach, rect};
 use pixelfx::core::js;
 use pixelfx::core::*;
@@ -15,17 +15,20 @@ pub static EFFECT: Effect = Effect {
         fps: 30.0,
         bg: "ground",
         // palette: VOID
-        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "arms": 3, "twist": 7, "spin": 2, "pulse": 1, "glow": 1, "stars": 7, "dust": 14, "motes": 30, "streaks": 9, "seed": 5 }"##,
+        options: r##"{ "palette": ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"], "arms": 3, "twist": 7, "spin": 2, "pulse": 1, "orb_glow": 1, "vortex_glow": 1, "lensing_glow": 1, "pulled_in_glow": 1, "stars": 7, "dust": 14, "motes": 30, "streaks": 9, "seed": 5 }"##,
         controls: &[
             Control { key: "arms", label: "Vortex arms", group: "Vortex", help: "Spiral arms winding into the orb.", kind: ControlKind::Count { min: 1, max: 6 } },
             Control { key: "twist", label: "Vortex twist", group: "Vortex", help: "How tightly the arms wind.", kind: ControlKind::Num { min: 3.0, max: 12.0, step: 0.5 } },
             Control { key: "spin", label: "Spin per loop", group: "Vortex", help: "Turns the vortex makes each loop.", kind: ControlKind::Count { min: 1, max: 4 } },
+            Control::glow("vortex_glow", "Vortex"),
             Control { key: "pulse", label: "Gulp strength", group: "Orb", help: "How hard the orb flares as it gulps.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
-            Control { key: "glow", label: "Glow", group: "Orb", help: "Strength of the violet glow round the orb.", kind: ControlKind::Num { min: 0.0, max: 2.0, step: 0.1 } },
+            Control::glow("orb_glow", "Orb"),
             Control { key: "stars", label: "Lensed stars", group: "Lensing", help: "Background lights bent round the orb's edge.", kind: ControlKind::Count { min: 0, max: 7 } },
+            Control::glow("lensing_glow", "Lensing"),
             Control { key: "dust", label: "Dust", group: "Pulled in", help: "Dust drawn up off the floor into the orb.", kind: ControlKind::Count { min: 0, max: 30 } },
             Control { key: "motes", label: "Motes", group: "Pulled in", help: "Motes swirling in along the arms.", kind: ControlKind::Count { min: 0, max: 60 } },
             Control { key: "streaks", label: "Streaks", group: "Pulled in", help: "Long dotted streaks shot in from afar.", kind: ControlKind::Count { min: 0, max: 24 } },
+            Control::glow("pulled_in_glow", "Pulled in"),
             Control { key: "palette", label: "Palette", group: "Colour", help: "Colours from dark to bright.", kind: ControlKind::Palette },
         ],
         ..Meta::DEFAULT
@@ -45,50 +48,46 @@ const D: f64 = 3.2;
 const GULPS: [f64; 2] = [0.2, 0.68];
 // the glow on the floor under it: (y, radius, strength, more per gulp)
 const BASE_GLOW: (f64, f64, f64, f64) = (-1.0, 52.0, 0.22, 0.1);
-// the halos round the orb: (width past it, strength); the gulp ring: how far past the orb it starts, its light's width
-const HALOS: [(f64, f64); 2] = [(7.0, 0.6), (46.0, 0.38)];
-const RING: (f64, f64) = (2.0, 4.0);
+// the gulp ring: how far past the orb it starts
+const RING: f64 = 2.0;
 // dust: how far from the middle it rises, where its path bends (a share of the start's x, a drop of 18 and up to 12 more),
-// the angle it meets the orb at (least, most), the disc it kicks up (radius, growth, age it lasts to, y), its glow
+// the angle it meets the orb at (least, most), the disc it kicks up (radius, growth, age it lasts to, y)
 const DUST_X: f64 = 44.0;
 const DUST_MID: (f64, f64, f64) = (0.2, 18.0, 12.0);
 const DUST_ENTRY: (f64, f64) = (0.3, 1.0);
 const DUST_DISC: (f64, f64, f64, f64) = (2.0, 6.0, 0.5, -1.5);
-const DUST_GLOW: (f64, f64) = (3.0, 0.25);
-// motes: where they start from the orb (least, most), their glow
+// motes: where they start from the orb (least, most)
 const MOTE_R0: (f64, f64) = (30.0, 64.0);
-const MOTE_GLOW: (f64, f64) = (3.0, 0.3);
 // streaks: where they start (least, most), their length (at the start, more as they close in), the sine of the angle past
-// which they are turned up (they never come from under the floor), the glow at the head
+// which they are turned up (they never come from under the floor)
 const STREAK_R0: (f64, f64) = (56.0, 74.0);
 const STREAK_LEN: (f64, f64) = (2.0, 10.0);
 const STREAK_SIN: f64 = 0.45;
-const STREAK_GLOW: (f64, f64) = (4.0, 0.4);
-// the lensed stars' glow: its greatest radius and strength
-const LENS_GLOW: (f64, f64) = (14.0, 0.5);
 
-// the glow on the floor, the vortex's grid, the lensed images, the dust, motes and streaks, the gulp's ring, the halos
+// the glow on the floor, the vortex's grid, the lensed images, the dust, motes and streaks, the gulp's ring, and the
+// light they throw
 fn extent(o: &Opts) -> Extent {
-    let glow = o.num("glow");
+    let og = o.num("orb_glow");
     let centre = Extent::point(0.0, Y);
-    let base = glow_reach(0.0, BASE_GLOW.0, BASE_GLOW.1, (BASE_GLOW.2 + BASE_GLOW.3 * GULPS.len() as f64 * o.num("pulse")) * glow);
+    let base = glow_reach(0.0, BASE_GLOW.0, BASE_GLOW.1, (BASE_GLOW.2 + BASE_GLOW.3 * GULPS.len() as f64 * o.num("pulse")) * og);
     // the vortex fills its table: cells from -VR to VR
     let vortex = rect([-VR, VR], [Y - VR, Y + VR]);
     // lensing: the ring, and each source's far image, which sits at most where the source is farthest from the orb
     let far = SOURCES.iter().take(o.num("stars") as usize).map(|s| js::hypot(s.cx.abs() + s.rho, s.cy.abs() + s.rho * s.sy)).fold(0.0, f64::max);
     let image = (far + (far * far + 4.0 * E * E).sqrt()) / 2.0;
-    let lensing = centre.grow(E.max(image) + 2.0).union(lit(centre.grow(image), LENS_GLOW.0, LENS_GLOW.1));
+    let lensing = centre.grow(E.max(image) + 2.0);
     // dust: a curve through points on the floor, over the orb's near side and up to the orb's rim
     let rim_y = [Y + R * js::cos(DUST_ENTRY.1), Y + R * js::cos(DUST_ENTRY.0)];
     let path = rect([-DUST_X, DUST_X], [(-DUST_MID.1 - DUST_MID.2).min(rim_y[0]), -1.0]);
-    let dust = path.grow(1.0).union(lit(path, DUST_GLOW.0, DUST_GLOW.1)).union(reach(0.0, DUST_DISC.3, DUST_DISC.0 + DUST_DISC.2 * DUST_DISC.1).plus(rect([-DUST_X, DUST_X], [0.0; 2])));
+    let dust = path.grow(1.0).union(reach(0.0, DUST_DISC.3, DUST_DISC.0 + DUST_DISC.2 * DUST_DISC.1).plus(rect([-DUST_X, DUST_X], [0.0; 2])));
     // motes spiral in from a ring; streaks come from the side and above, never from under the floor
-    let motes = lit(centre.grow(MOTE_R0.1), MOTE_GLOW.0, MOTE_GLOW.1).union(centre.grow(MOTE_R0.1 + 1.0));
+    let motes = centre.grow(MOTE_R0.1 + 1.0);
     let s = js::asin(STREAK_SIN);
-    let streaks = ray_reach(0.0, Y, [-(PI + s), s], STREAK_R0.1 + STREAK_LEN.0, 1.0).union(lit(ray_reach(0.0, Y, [-(PI + s), s], STREAK_R0.1, 0.0), STREAK_GLOW.0, STREAK_GLOW.1));
-    let ring = centre.grow(R + RING.0 + (VR - R) + RING.1 + 1.0);
-    let halos = HALOS.iter().map(|&(w, _)| reach(0.0, Y, R + w)).fold(Extent::ZERO, Extent::union);
-    base.union(vortex).union(lensing).union(dust).union(motes).union(streaks).union(ring).union(halos).union(box_reach(-R - 1.0, Y - R - 1.0, R + 1.0, Y + R + 1.0))
+    let streaks = ray_reach(0.0, Y, [-(PI + s), s], STREAK_R0.1 + STREAK_LEN.0, 1.0);
+    let ring = centre.grow(R + RING + (VR - R) + 1.0);
+    let orb = box_reach(-R - 1.0, Y - R - 1.0, R + 1.0, Y + R + 1.0);
+    let orb = ring.union(orb);
+    base.union(vortex).union(lensing).union(dust).union(motes).union(streaks).union(orb)
 }
 fn wrap1(x: f64) -> f64 {
     x - x.floor()
@@ -148,7 +147,7 @@ static TAB: LazyLock<Tab> = LazyLock::new(|| {
     Tab { n, r, th, ln, nz }
 });
 
-// the vortex
+// the vortex: dashes and edges of light and a dark veil that throws none (call it inside a `glowing`)
 fn vortex(p: &mut Painter, c: &[u32], t: f64, g: f64, arms: f64, twist: f64, wind: f64) {
     let tb = &*TAB;
     let n = tb.n;
@@ -183,7 +182,6 @@ fn vortex(p: &mut Painter, c: &[u32], t: f64, g: f64, arms: f64, twist: f64, win
                     c[5]
                 };
                 p.px(x, y, col);
-                p.light(x, y, col, 0.1 + 0.2 * hot);
                 continue;
             }
             // the arm's leading edge, where it turns into the light
@@ -192,7 +190,7 @@ fn vortex(p: &mut Painter, c: &[u32], t: f64, g: f64, arms: f64, twist: f64, win
                 continue;
             }
             // the veil: translucent dark dust, denser in the arm's heart
-            p.blend(x, y, if a > 0.6 { c[3] } else { c[2] }, js::min(0.75, (a - 0.16) * 1.4));
+            p.glowing(0.0, |p| p.blend(x, y, if a > 0.6 { c[3] } else { c[2] }, js::min(0.75, (a - 0.16) * 1.4)));
         }
     }
 }
@@ -233,14 +231,14 @@ fn lensing(p: &mut Painter, c: &[u32], t: f64, g: f64, stars: usize) {
                 }
                 a += step;
             }
-            p.glow(js::cos(a0) * r, Y + js::sin(a0) * r, 4.0 + js::min(10.0, hw * r), c[6], js::min(0.5, 0.18 * mag));
         }
     }
 }
 
-// the orb: void black, a dull glint and a crescent of reflected light inside, and a pale rim crawling round
-fn orb(p: &mut Painter, c: &[u32], t: f64, g: f64) {
-    p.shade(-R - 1.0, Y - R - 1.0, R + 1.0, Y + R + 1.0, |x, y, _| {
+// the orb: void black, a dull glint and a crescent of reflected light inside, and a pale rim crawling round; the rim
+// and glint throw light (`glow`, more as it gulps), the black none
+fn orb(p: &mut Painter, c: &[u32], t: f64, g: f64, glow: f64) {
+    let tone = |x: f64, y: f64| -> u32 {
         let dx = x;
         let dy = y - Y;
         let d = (dx * dx + dy * dy).sqrt();
@@ -267,6 +265,17 @@ fn orb(p: &mut Painter, c: &[u32], t: f64, g: f64) {
             return c[3];
         }
         c[0]
+    };
+    let bx = (-R - 1.0, Y - R - 1.0, R + 1.0, Y + R + 1.0);
+    p.glowing(glow * (1.0 + 0.3 * g), |p| {
+        p.shade(bx.0, bx.1, bx.2, bx.3, |x, y, _| {
+            let col = tone(x, y);
+            if col == c[0] { 0 } else { col }
+        })
+    });
+    p.shade(bx.0, bx.1, bx.2, bx.3, |x, y, _| {
+        let col = tone(x, y);
+        if col == c[0] { col } else { 0 }
     });
 }
 
@@ -274,96 +283,94 @@ pub fn draw_back(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let g = gulp(t) * o.num("pulse");
     p.on(Layer::Base);
-    p.glow(0.0, BASE_GLOW.0, BASE_GLOW.1, c[4], (BASE_GLOW.2 + BASE_GLOW.3 * g) * o.num("glow"));
-    vortex(p, &c, t, g, o.num("arms"), o.num("twist"), (TAU * o.num("spin")) / D);
-    lensing(p, &c, t, g, o.num("stars") as usize);
+    // the light the orb pools on the floor has no drawn source of its own
+    p.glow(0.0, BASE_GLOW.0, BASE_GLOW.1, c[4], (BASE_GLOW.2 + BASE_GLOW.3 * g) * o.num("orb_glow"));
+    p.glowing(o.num("vortex_glow"), |p| vortex(p, &c, t, g, o.num("arms"), o.num("twist"), (TAU * o.num("spin")) / D));
+    p.glowing(o.num("lensing_glow"), |p| lensing(p, &c, t, g, o.num("stars") as usize));
 }
 
 pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let c = fit(&o.ramp("palette"), 8);
     let g = gulp(t) * o.num("pulse");
     let s = o.num("seed");
+    let pg = o.num("pulled_in_glow");
     // dust drawn up off the floor, curving into the orb
-    cycle(t, D, o.num("dust") as usize, s + 2.0, |r: &Rng| r.range(1.6, 2.4), |age, l, r, _| {
-        let x0 = r.range(-DUST_X, DUST_X);
-        let u = js::pow(age / l, 1.7);
-        let sg = js::sign(x0);
-        let side = if sg != 0.0 && !sg.is_nan() { sg } else { 1.0 };
-        let ea = PI / 2.0 + side * r.range(DUST_ENTRY.0, DUST_ENTRY.1);
-        let ex = js::cos(ea) * R;
-        let ey = Y + js::sin(ea) * R;
-        let mx = x0 * DUST_MID.0;
-        let my = -DUST_MID.1 - r.range(0.0, DUST_MID.2);
-        let x = (1.0 - u) * (1.0 - u) * x0 + 2.0 * (1.0 - u) * u * mx + u * u * ex;
-        let y = -((1.0 - u) * (1.0 - u)) + 2.0 * (1.0 - u) * u * my + u * u * ey;
-        if age < DUST_DISC.2 {
-            p.disc(x0, DUST_DISC.3, DUST_DISC.0 + age * DUST_DISC.1, c[3], 0.4 * (1.0 - age / DUST_DISC.2));
-        }
-        p.dot(x, y, if u > 0.6 { c[7] } else if u > 0.25 { c[6] } else { c[5] }, js::min(1.0, age * 4.0));
-        if u > 0.3 {
-            p.glow(x, y, DUST_GLOW.0, c[5], DUST_GLOW.1);
-        }
-    });
-    // motes swirl in along the arms, faster as they fall, and spark on the rim where they're swallowed
-    cycle(t, D, o.num("motes") as usize, s, |r: &Rng| r.range(1.1, 1.8), |age, l, r, _| {
-        let mut th0 = r.range(0.0, TAU);
-        if js::sin(th0) > 0.75 {
-            th0 = -th0;
-        }
-        let r0 = r.range(MOTE_R0.0, MOTE_R0.1);
-        let sw = r.range(1.4, 2.6);
-        let col = r.pick(&[WHITE, c[7], c[6], c[6], c[5]]);
-        let pos = |aa: f64| -> [f64; 3] {
-            let u = clamp01(aa / l);
-            let k = js::pow(u, 1.8);
-            let rr = R + 1.0 + (r0 - R - 1.0) * (1.0 - k);
-            let th = th0 - sw * (k + 0.5 * u);
-            [js::cos(th) * rr, Y + js::sin(th) * rr, rr]
-        };
-        let [x, y, rr] = pos(age);
-        let [tx, ty, _] = pos(age - 0.05);
-        let a = js::min(1.0, age * 5.0);
-        if rr < R + 3.0 {
-            p.px(x, y, WHITE);
-            p.glow(x, y, 5.0, c[6], 0.5);
-            return;
-        }
-        p.line(tx, ty, (tx + x) / 2.0, (ty + y) / 2.0, c[4], a * 0.8);
-        p.line((tx + x) / 2.0, (ty + y) / 2.0, x, y, col, a);
-        p.glow(x, y, MOTE_GLOW.0, col, MOTE_GLOW.1 * a);
-    });
-    // streaks: long dotted lines shot in from further out, white at the head (never from under the floor)
-    cycle(t, D, o.num("streaks") as usize, s + 1.0, 0.42, |age, l, r, _| {
-        let mut th = r.range(0.0, TAU);
-        if js::sin(th) > STREAK_SIN {
-            th = -th;
-        }
-        let r0 = r.range(STREAK_R0.0, STREAK_R0.1);
-        let u = age / l;
-        let k = (js::exp(3.0 * u) - 1.0) / (js::exp(3.0) - 1.0);
-        let rr = r0 - (r0 - R - 1.0) * k;
-        let len = STREAK_LEN.0 + STREAK_LEN.1 * k;
-        let ca = js::cos(th);
-        let sa = js::sin(th);
-        let mut d = 0.0;
-        while d <= len {
-            p.dot(ca * (rr + d), Y + sa * (rr + d), if d < 1.0 { WHITE } else if d < len * 0.5 { c[6] } else { c[4] }, if d < len * 0.5 { 1.0 } else { 1.2 - d / len });
-            d += 0.5;
-        }
-        p.glow(ca * rr, Y + sa * rr, STREAK_GLOW.0, c[6], STREAK_GLOW.1);
+    p.glowing(pg, |p| {
+        cycle(t, D, o.num("dust") as usize, s + 2.0, |r: &Rng| r.range(1.6, 2.4), |age, l, r, _| {
+            let x0 = r.range(-DUST_X, DUST_X);
+            let u = js::pow(age / l, 1.7);
+            let sg = js::sign(x0);
+            let side = if sg != 0.0 && !sg.is_nan() { sg } else { 1.0 };
+            let ea = PI / 2.0 + side * r.range(DUST_ENTRY.0, DUST_ENTRY.1);
+            let ex = js::cos(ea) * R;
+            let ey = Y + js::sin(ea) * R;
+            let mx = x0 * DUST_MID.0;
+            let my = -DUST_MID.1 - r.range(0.0, DUST_MID.2);
+            let x = (1.0 - u) * (1.0 - u) * x0 + 2.0 * (1.0 - u) * u * mx + u * u * ex;
+            let y = -((1.0 - u) * (1.0 - u)) + 2.0 * (1.0 - u) * u * my + u * u * ey;
+            if age < DUST_DISC.2 {
+                p.glowing(0.0, |p| p.disc(x0, DUST_DISC.3, DUST_DISC.0 + age * DUST_DISC.1, c[3], 0.4 * (1.0 - age / DUST_DISC.2)));
+            }
+            p.dot(x, y, if u > 0.6 { c[7] } else if u > 0.25 { c[6] } else { c[5] }, js::min(1.0, age * 4.0));
+        });
+        // motes swirl in along the arms, faster as they fall, and spark on the rim where they're swallowed
+        cycle(t, D, o.num("motes") as usize, s, |r: &Rng| r.range(1.1, 1.8), |age, l, r, _| {
+            let mut th0 = r.range(0.0, TAU);
+            if js::sin(th0) > 0.75 {
+                th0 = -th0;
+            }
+            let r0 = r.range(MOTE_R0.0, MOTE_R0.1);
+            let sw = r.range(1.4, 2.6);
+            let col = r.pick(&[WHITE, c[7], c[6], c[6], c[5]]);
+            let pos = |aa: f64| -> [f64; 3] {
+                let u = clamp01(aa / l);
+                let k = js::pow(u, 1.8);
+                let rr = R + 1.0 + (r0 - R - 1.0) * (1.0 - k);
+                let th = th0 - sw * (k + 0.5 * u);
+                [js::cos(th) * rr, Y + js::sin(th) * rr, rr]
+            };
+            let [x, y, rr] = pos(age);
+            let [tx, ty, _] = pos(age - 0.05);
+            let a = js::min(1.0, age * 5.0);
+            if rr < R + 3.0 {
+                p.px(x, y, WHITE);
+                return;
+            }
+            p.line(tx, ty, (tx + x) / 2.0, (ty + y) / 2.0, c[4], a * 0.8);
+            p.line((tx + x) / 2.0, (ty + y) / 2.0, x, y, col, a);
+        });
+        // streaks: long dotted lines shot in from further out, white at the head (never from under the floor)
+        cycle(t, D, o.num("streaks") as usize, s + 1.0, 0.42, |age, l, r, _| {
+            let mut th = r.range(0.0, TAU);
+            if js::sin(th) > STREAK_SIN {
+                th = -th;
+            }
+            let r0 = r.range(STREAK_R0.0, STREAK_R0.1);
+            let u = age / l;
+            let k = (js::exp(3.0 * u) - 1.0) / (js::exp(3.0) - 1.0);
+            let rr = r0 - (r0 - R - 1.0) * k;
+            let len = STREAK_LEN.0 + STREAK_LEN.1 * k;
+            let ca = js::cos(th);
+            let sa = js::sin(th);
+            let mut d = 0.0;
+            while d <= len {
+                p.dot(ca * (rr + d), Y + sa * (rr + d), if d < 1.0 { WHITE } else if d < len * 0.5 { c[6] } else { c[4] }, if d < len * 0.5 { 1.0 } else { 1.2 - d / len });
+                d += 0.5;
+            }
+        });
     });
     // a gulp draws a faint ring in after it
-    for gp in GULPS {
-        let u = wrap1(t / D - gp) / (0.4 / D);
-        if u >= 1.0 {
-            continue;
+    let og = o.num("orb_glow");
+    p.glowing(og, |p| {
+        for gp in GULPS {
+            let u = wrap1(t / D - gp) / (0.4 / D);
+            if u >= 1.0 {
+                continue;
+            }
+            let rr = R + RING + (VR - R) * (1.0 - ease::in_quad(u));
+            ring_fast(p, 0.0, Y, rr, 1.0, c[4], 0.35 * (1.0 - u));
         }
-        let rr = R + RING.0 + (VR - R) * (1.0 - ease::in_quad(u));
-        ring_fast(p, 0.0, Y, rr, 1.0, c[4], 0.35 * (1.0 - u));
-        ring_light(p, 0.0, Y, rr, RING.1, c[5], 0.3 * (1.0 - u), None);
-    }
-    orb(p, &c, t, g);
-    halo(p, 0.0, Y, R - 0.5, R + HALOS[0].0, c[6], (HALOS[0].1 + 0.3 * g) * o.num("glow"));
-    halo(p, 0.0, Y, R - 0.5, R + HALOS[1].0, c[4], (HALOS[1].1 + 0.15 * g) * o.num("glow"));
+    });
+    orb(p, &c, t, g, og);
     unlight(p, -R, Y - R, R, Y + R, |x, y| x * x + js::pow(y - Y, 2.0) < js::pow(R - 0.6, 2.0), 0.0);
 }

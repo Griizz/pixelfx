@@ -26,6 +26,8 @@ pub static EFFECT: Effect = Effect {
             "tilt": 0,
             "stars": 130,
             "milky_way": 1,
+            "meteors_glow": 1,
+            "stars_glow": 1,
             "seed": 4
         }"##,
         steps: &[("speed", Step::Num(0.05)), ("size", Step::Num(0.05)), ("train", Step::Num(0.1)), ("tilt", Step::Num(0.02)), ("milky_way", Step::Num(0.05))],
@@ -35,8 +37,10 @@ pub static EFFECT: Effect = Effect {
             Control { key: "size", label: "Size", group: "Meteors", help: "How long and bright the meteors burn.", kind: ControlKind::Num { min: 0.4, max: 1.8, step: 0.05 } },
             Control { key: "tilt", label: "Angle", group: "Meteors", help: "Turns the direction the meteors fall in.", kind: ControlKind::Num { min: -0.4, max: 0.4, step: 0.02 } },
             Control { key: "train", label: "Glowing train", group: "Meteors", help: "Seconds each meteor's trail glows and fades.", kind: ControlKind::Num { min: 0.3, max: 3.0, step: 0.1 } },
+            Control::glow("meteors_glow", "Meteors"),
             Control { key: "stars", label: "Stars", group: "Sky", help: "Stars in the night sky.", kind: ControlKind::Count { min: 0, max: 400 } },
             Control { key: "milky_way", label: "Milky Way", group: "Sky", help: "How bright the faint band of stars is.", kind: ControlKind::Num { min: 0.0, max: 3.0, step: 0.05 } },
+            Control::glow("stars_glow", "Sky"),
             Control { key: "palette", label: "Meteor colours", group: "Colour", help: "Ramp of the meteor head and trail.", kind: ControlKind::Palette },
             Control { key: "sky", label: "Sky colours", group: "Colour", help: "Ramp of the starry sky.", kind: ControlKind::Palette },
         ],
@@ -73,17 +77,19 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
     let s = o.num("seed");
     let c = fit(&o.ramp("palette"), 6);
     let k = fit(&o.ramp("sky"), 5);
-    sky(p, t, s, &k, o.num("stars") as usize, o.num("milky_way"));
+    sky(p, t, s, &k, o.num("stars") as usize, o.num("milky_way"), o.num("stars_glow"));
     let mut q = clip(p, &EFFECT.meta);
-    let (spd, sz, tilt, train) = (o.num("speed"), o.num("size"), o.num("tilt"), o.num("train"));
-    for (i, m) in METEORS.iter().enumerate().take(o.num("meteors") as usize) {
-        let m = Meteor { v: m.v * spd, s: m.s * sz, a: m.a + tilt, ..*m };
-        meteor(&mut q, wrap(t - m.t0, D), &m, i, s, &c, train);
-    }
+    let (spd, sz, tilt, train, mg) = (o.num("speed"), o.num("size"), o.num("tilt"), o.num("train"), o.num("meteors_glow"));
+    q.glowing(mg, |q| {
+        for (i, m) in METEORS.iter().enumerate().take(o.num("meteors") as usize) {
+            let m = Meteor { v: m.v * spd, s: m.s * sz, a: m.a + tilt, ..*m };
+            meteor(q, wrap(t - m.t0, D), &m, i, s, &c, train);
+        }
+    });
 }
 
 // the starfield: a faint milky band across the sky, dim specks, steady stars, a few that twinkle with a glint
-fn sky(p: &mut Painter, t: f64, s: f64, k: &[u32], n: usize, mw: f64) {
+fn sky(p: &mut Painter, t: f64, s: f64, k: &[u32], n: usize, mw: f64, gl: f64) {
     rows(p, &EFFECT.meta, -180.0, -1.0, |y, r| {
         for i in 0..320 {
             let x = i as f64 - 160.0 + 0.5;
@@ -101,6 +107,7 @@ fn sky(p: &mut Painter, t: f64, s: f64, k: &[u32], n: usize, mw: f64) {
         }
     });
     let mut q = clip(p, &EFFECT.meta);
+    q.glowing(gl, |q| {
     for i in 0..n {
         let x = -160.0 + rand!(s, i, 1) * 320.0;
         let y = -180.0 + rand!(s, i, 2) * 178.0;
@@ -108,14 +115,14 @@ fn sky(p: &mut Painter, t: f64, s: f64, k: &[u32], n: usize, mw: f64) {
         let c = 1.0 + (rand!(s, i, 4) * 4.0).floor();
         let tw = 0.5 + 0.5 * js::sin((TAU * c * t) / D + rand!(s, i, 5) * TAU);
         if r < 0.6 {
-            q.dot(x, y, k[3], 0.35 + 0.5 * tw);
+            q.glowing(0.0, |q| q.dot(x, y, k[3], 0.35 + 0.5 * tw));
         } else if r < 0.94 {
-            q.px(x, y, if r < 0.8 { k[4] } else { WHITE });
-            q.glow(x + 0.5, y + 0.5, 3.0, k[3], 0.22 * tw);
+            q.glowing(tw, |q| q.px(x, y, if r < 0.8 { k[4] } else { WHITE }));
         } else {
-            sparkle_q(&mut q, x, y, 1.0 + js::round(tw * 2.0), k[4], k[3], 0.3 * tw);
+            q.glowing(tw, |q| sparkle_q(q, x, y, 1.0 + js::round(tw * 2.0), k[4], k[3]));
         }
     }
+    });
 }
 
 // one meteor, age seconds after it lights: a head that brightens and burns out, a trail cooling down the ramp
@@ -146,9 +153,6 @@ fn meteor(q: &mut Clip, age: f64, m: &Meteor, i: usize, s: f64, c: &[u32], train
                 let x = m.x + ca * d + nx * tw + passed * 4.0;
                 let y = m.y + sa * d + ny * tw;
                 q.dot(x, y, if passed < 0.6 { c[2] } else { c[1] }, g * 0.75);
-                if d % 6.0 == 0.0 {
-                    q.glow(x, y, 6.0 + passed * 4.0, c[1], 0.12 * g);
-                }
             }
             d += 1.0;
         }
@@ -178,8 +182,6 @@ fn meteor(q: &mut Clip, age: f64, m: &Meteor, i: usize, s: f64, c: &[u32], train
             q.px(hx + 1.0, hy, WHITE);
             q.px(hx, hy + 1.0, c[4]);
         }
-        q.glow(hx, hy, 8.0 + 10.0 * m.s, c[4], 0.45 * k);
-        q.glow(hx - ca * l * 0.3, hy - sa * l * 0.3, 10.0 + 8.0 * m.s, c[3], 0.2 * k);
     }
     if !m.flare || age < m.life * 0.82 {
         return;
@@ -188,8 +190,7 @@ fn meteor(q: &mut Clip, age: f64, m: &Meteor, i: usize, s: f64, c: &[u32], train
     let f = (age - m.life * 0.82) / (m.life * 0.18 + 0.5);
     let [fx, fy] = pos(m.life * 0.86);
     if f < 0.35 {
-        sparkle_q(q, fx, fy, 9.0 * js::sin((PI * f) / 0.35) + 2.0, c[4], c[3], 0.6);
-        q.glow(fx, fy, 40.0, c[3], 0.5 * (1.0 - f / 0.35));
+        sparkle_q(q, fx, fy, 9.0 * js::sin((PI * f) / 0.35) + 2.0, c[4], c[3]);
     }
     // little stars scattered round the burst, each twinkling once and gone
     for j in 0..7 {
@@ -204,7 +205,7 @@ fn meteor(q: &mut Clip, age: f64, m: &Meteor, i: usize, s: f64, c: &[u32], train
         let sy = fy + js::sin(ang) * r * (0.6 + g * 0.5) - g * 3.0;
         let arm = js::round(2.5 * js::sin(PI * g));
         if arm >= 1.0 {
-            sparkle_q(q, sx, sy, arm, if j % 3 != 0 { c[4] } else { WHITE }, c[3], 0.3 * (1.0 - g));
+            sparkle_q(q, sx, sy, arm, if j % 3 != 0 { c[4] } else { WHITE }, c[3]);
         } else {
             q.px(sx, sy, c[4]);
         }
@@ -221,6 +222,5 @@ fn meteor(q: &mut Clip, age: f64, m: &Meteor, i: usize, s: f64, c: &[u32], train
         }
         q.line(x - js::cos(m.a + da) * 5.0 * g, y - js::sin(m.a + da) * 5.0 * g, x, y, c[3], g);
         q.px(x, y, if g > 0.5 { WHITE } else { c[4] });
-        q.glow(x, y, 5.0, c[3], 0.35 * g);
     }
 }
