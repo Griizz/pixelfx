@@ -2,11 +2,12 @@
 //! entry point.
 
 use super::chat::ChatPanel;
-use super::create::CreateView;
+use super::create::{CreateView, FolderView};
 use super::effects::EffectsPanel;
 use super::history::HistoryPanel;
 use super::output::OutputPanel;
 use super::fx_controls::ControlsPanel;
+use super::launcher::Launcher;
 use super::preview::PreviewPanel;
 use super::source::SourcePanel;
 use crate::catalog::{matches as id_matches, rank};
@@ -14,19 +15,22 @@ use crate::chat::{png_attachment, Chat, Launch};
 use crate::effects_list::Folds;
 use crate::sessions::{Env, Sessions, Spec};
 use crate::store::{self, Store};
-use crate::create::{self, Creation, Dialog, NewEffect};
+use crate::create::{self, Creation, Dialog, FolderDialog, NewEffect, Reference, Step};
 use crate::describe::Describe;
 use crate::host_bridge::{self, Bridge, Call, CaptureQueue, Envelope, Reply};
-use crate::host_tools::{Limits, AGENT_PROMPT};
+use crate::host_tools::{agent_prompt, HelperItem, HelperUser, HelperView, Limits, Snapshot, Waiting};
 use crate::rpc::SpawnConfig;
 use crate::turn;
 use crate::editor::{Commit, Editor};
 use crate::knobs::MetaInput;
 use crate::layout_file;
 use crate::protocol::Plane;
-use crate::scan::{fx_dir, scan, EffectEntry};
+use crate::helpers::{HelperCache, HelperMap};
+use crate::project::{Kind, Project};
+use crate::projects::{self, Recent};
+use crate::scan::{tree, EffectEntry, Tree};
 use crate::session::{Request, Session, Update};
-use crate::state::{seed_from, PreviewState};
+use crate::state::{seed_from, PreviewState, Selection};
 use crate::view::{device_zoom, fit_zoom, logical_size, png_from_pnm, upscale_pnm, MAX_ZOOM};
 use crate::watch::{Watcher, DEBOUNCE};
 use serde_json::Value;
@@ -55,6 +59,7 @@ const IMAGE_CACHE: usize = 96;
 const PALETTE_ROWS: usize = 12;
 /// The palette's command row, and the Effects panel's button.
 pub(super) const NEW_EFFECT: &str = "New effect";
+const OPEN_PROJECT: &str = "Open project…";
 
 /// A picture ready to draw: GPUI's image and the logical size it must be shown at.
 pub struct Pic {
@@ -82,10 +87,18 @@ pub enum Leave {
     Open(String),
     /// Close the window.
     Close,
+    /// Open another project (a new Studio process).
+    Project(PathBuf),
 }
 
 /// Everything the panels share.
 pub struct Studio {
+    /// The effects directory as last scanned; `entries` are its effects.
+    pub tree: Tree,
+    /// Counts the changes of the tree and of any `.rs` file under it: what the helper map is read again for.
+    pub fx_rev: u64,
+    /// Who uses which helper, read on a thread of its own whenever `fx_rev` moves (the previous map shows meanwhile).
+    pub helpers: HelperCache,
     pub entries: Vec<EffectEntry>,
     pub state: PreviewState,
     session: Session,
@@ -99,7 +112,7 @@ pub struct Studio {
     /// The open effect's file, its options, source buffer and history.
     pub editor: Editor,
     watcher: Option<Watcher>,
-    repo: PathBuf,
+    pub project: Project,
     /// Counts the times the source view must take the editor's buffer (an effect opened, a reload, a revert).
     pub source_gen: u64,
     /// Counts the builds; the option panels drop their widgets when it moves.
@@ -130,29 +143,41 @@ pub struct Studio {
     pub chat_hint: Option<String>,
     /// The "New effect" dialog, while it is open.
     pub dialog: Option<Dialog>,
-    /// The creation under way: the CLI runs and the editors are locked.
+    /// The "New folder" dialog, while it is open.
+    pub folder_dialog: Option<FolderDialog>,
+    /// The creation under way: the agent of the new effect's chat has been asked to write its file. It ends when the
+    /// file is listed (the effect opens, when its pending selection is still the author's) or its turn ended without it.
     creation: Option<Creation>,
+    /// What the author looks at: an effect, a `_lib.rs` or the effect being created. The chat panel and the agent's
+    /// tools follow it; the preview shows `state.id`'s effect only for `Selection::Effect`.
+    pub selection: Option<Selection>,
     /// How the last creation ended (the script's `status` prints it).
     last_creation: Option<String>,
+    /// The projects opened before, newest first.
+    pub recents: Vec<Recent>,
 }
 
 impl Studio {
-    fn new(repo: PathBuf, cx: &mut Context<Self>) -> Studio {
-        let entries = scan(&fx_dir(&repo));
-        let editor = Editor::new(&repo).unwrap_or_else(|e| {
-            eprintln!("pixelfx-studio: cannot start the edit history under {}: {e}", repo.display());
+    fn new(project: Project, cx: &mut Context<Self>) -> Studio {
+        let tree = tree(&project.fx_dir);
+        let entries: Vec<EffectEntry> = tree.effects().into_iter().cloned().collect();
+        let editor = Editor::new(&project).unwrap_or_else(|e| {
+            eprintln!("pixelfx-studio: cannot start the edit history under {}: {e}", project.root.display());
             std::process::exit(1)
         });
-        let watcher = Watcher::start(&fx_dir(&repo), editor.own_writes(), DEBOUNCE)
-            .map_err(|e| eprintln!("pixelfx-studio: not watching {}: {e}", fx_dir(&repo).display()))
+        let watcher = Watcher::start(&project.fx_dir, editor.own_writes(), DEBOUNCE)
+            .map_err(|e| eprintln!("pixelfx-studio: not watching {}: {e}", project.fx_dir.display()))
             .ok();
         let (bridge, bridge_rx) = Bridge::new();
-        let sessions = Sessions::new(Store::open(&store::data_dir(&repo), store::now()), session_env(&repo, bridge));
-        let folds = Folds::load(&repo);
+        let sessions = Sessions::new(Store::open(&store::data_dir(&project.root), store::now()), session_env(&project, bridge));
+        let folds = Folds::load(&project.root);
         let studio = Studio {
+            tree,
+            fx_rev: 0,
+            helpers: HelperCache::default(),
             entries,
             state: PreviewState::default(),
-            session: Session::start(repo.clone()),
+            session: Session::start(project.clone()),
             last_tick: Instant::now(),
             images: HashMap::new(),
             avail: size(px(0.), px(0.)),
@@ -160,7 +185,7 @@ impl Studio {
             dumped_frame: false,
             editor,
             watcher,
-            repo,
+            project,
             source_gen: 0,
             build_gen: 0,
             notice: None,
@@ -178,8 +203,11 @@ impl Studio {
             attach_frame: false,
             chat_hint: None,
             dialog: None,
+            folder_dialog: None,
             creation: None,
+            selection: None,
             last_creation: None,
+            recents: projects::load(&projects::file()),
         };
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(TICK).await;
@@ -202,21 +230,74 @@ impl Studio {
     }
 
     fn open_now(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(lib) = self.lib_of_key(id) {
+            return self.show_helper(lib, cx);
+        }
         let Some(entry) = self.entries.iter().find(|e| e.id == id).cloned() else { return };
         self.leave = None;
-        self.state.open(id);
+        self.selection = Some(Selection::Effect(id.to_string()));
         // the effect's chat (stored or new) is the panel's now, its result is seen, and the list shows the effect
         self.sessions.open(id);
         if self.folds.reveal(id) {
             self.save_folds();
         }
         self.reveal_gen += 1;
+        if entry.draft {
+            // an empty file is not built or previewed: the agent has not written the effect yet
+            cx.notify();
+            return;
+        }
+        self.state.open(id);
         if let Err(e) = self.editor.open(&entry) {
             self.notice = Some(format!("Could not read {}: {e}", entry.path.display()));
         }
         self.source_gen += 1;
         self.session.send(Request::Open(entry));
         cx.notify();
+    }
+
+    /// The `_lib.rs` whose session key is `key` (`<folder>/_lib`, `_lib` at the top).
+    fn lib_of_key(&self, key: &str) -> Option<PathBuf> {
+        let folder = key.strip_suffix("_lib")?.trim_end_matches('/');
+        self.tree.libs().into_iter().find(|(f, _)| *f == folder).map(|(_, p)| p.to_path_buf())
+    }
+
+    /// Select a `_lib.rs`: its chat is the panel's, and the agent's tools talk about its helpers and their users.
+    pub fn show_helper(&mut self, lib: PathBuf, cx: &mut Context<Self>) {
+        self.leave = None;
+        let selection = Selection::Helper(lib);
+        let key = selection.key(&self.project.fx_dir);
+        self.selection = Some(selection);
+        self.sessions.open(&key);
+        if self.folds.reveal(&key) {
+            self.save_folds();
+        }
+        cx.notify();
+    }
+
+    /// The helpers of `lib` and who uses them, from the map as last read (the Preview panel's: it may be a moment
+    /// behind the files).
+    pub fn helper_view(&self, lib: &Path) -> HelperView {
+        self.helper_view_of(lib, self.helpers.map())
+    }
+
+    fn helper_view_of(&self, lib: &Path, map: &HelperMap) -> HelperView {
+        let rel = lib.strip_prefix(&self.project.root).unwrap_or(lib).display().to_string();
+        let helpers = map
+            .helpers_of(lib)
+            .into_iter()
+            .map(|h| HelperItem { name: h.name, kind: h.kind.to_string(), line: h.line, doc: h.doc, users: h.users.into_iter().map(|(id, direct)| HelperUser { id, direct }).collect() })
+            .collect();
+        HelperView { path: rel, helpers }
+    }
+
+    /// An effect of the project, else of the library, as a reference for a new effect.
+    fn reference(&self, id: &str) -> Option<Reference> {
+        if let Some(e) = self.entries.iter().find(|e| e.id == id) {
+            return Some(Reference { id: id.to_string(), path: e.path.clone(), library: false });
+        }
+        let lib = self.project.library.as_ref()?;
+        crate::scan::scan(lib).into_iter().find(|e| e.id == id).map(|e| Reference { id: e.id, path: e.path, library: true })
     }
 
     /// The window is asked to close: whether it may, or the prompt is up.
@@ -258,7 +339,45 @@ impl Studio {
                 self.end_session();
                 cx.quit();
             }
+            Some(Leave::Project(dir)) => self.relaunch_into(&dir, cx),
             None => {}
+        }
+    }
+
+    /// Ask for a project folder and open it.
+    pub fn pick_project(&mut self, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Open project".into()) });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(mut chosen))) = paths.await {
+                if let Some(dir) = chosen.pop() {
+                    this.update(cx, |s, cx| s.switch_project(dir, cx)).ok();
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Open `dir` in a new Studio and end this one; unsaved edits are asked about first.
+    pub fn switch_project(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+        if self.editor.dirty() {
+            self.leave = Some(Leave::Project(dir));
+            cx.notify();
+            return;
+        }
+        self.relaunch_into(&dir, cx);
+    }
+
+    fn relaunch_into(&mut self, dir: &Path, cx: &mut Context<Self>) {
+        self.leave = None;
+        match projects::relaunch(dir) {
+            Ok(()) => {
+                self.end_session();
+                cx.quit();
+            }
+            Err(e) => {
+                self.notice = Some(format!("Could not start Studio for {}: {e}", dir.display()));
+                cx.notify();
+            }
         }
     }
 
@@ -273,10 +392,19 @@ impl Studio {
     /// The effect files changed under the watcher: look at the open one and keep the list of effects current.
     fn on_disk(&mut self, changes: &[crate::watch::Change], cx: &mut Context<Self>) {
         let fx = self.editor.on_disk_changes(changes);
-        let known = |p: &std::path::Path| self.entries.iter().any(|e| e.path == p);
-        let is_effect = |p: &std::path::Path| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| !n.starts_with('_') && n.ends_with(".rs") && p.parent().and_then(|d| d.parent()) == Some(fx_dir(&self.repo).as_path()));
-        if changes.iter().any(|c| is_effect(&c.path) && (known(&c.path) != c.hash.is_some())) {
-            self.entries = scan(&fx_dir(&self.repo));
+        let known = |p: &std::path::Path| self.entries.iter().any(|e| e.path == p) || self.tree.libs().iter().any(|(_, l)| *l == p);
+        // an effect or a `_*.rs` helper that came or went changes the tree; a changed file may change who uses what
+        let is_tree_file = |p: &std::path::Path| {
+            let Ok(rest) = p.strip_prefix(&self.project.fx_dir) else { return false };
+            let parts: Vec<_> = rest.components().map(|c| c.as_os_str().to_string_lossy()).collect();
+            parts.split_last().is_some_and(|(file, dirs)| file.ends_with(".rs") && dirs.iter().all(|d| !d.starts_with('_')) && (!dirs.is_empty() || file.starts_with('_')))
+        };
+        // a draft that gets content stops being one
+        let was_draft = |p: &std::path::Path| self.entries.iter().any(|e| e.draft && e.path == p);
+        if changes.iter().any(|c| is_tree_file(&c.path) && (known(&c.path) != c.hash.is_some() || was_draft(&c.path))) {
+            self.rescan();
+        } else if changes.iter().any(|c| is_tree_file(&c.path)) {
+            self.fx_rev += 1;
         }
         if fx.buffer_replaced {
             self.source_gen += 1;
@@ -333,8 +461,11 @@ impl Studio {
         while let Some(batch) = self.watcher.as_ref().and_then(Watcher::try_recv) {
             self.on_disk(&batch, cx);
         }
+        if self.helpers.sync(self.fx_rev, &self.tree) {
+            changed = true;
+        }
         self.sync_sessions();
-        if self.creation_tick(cx) | self.dialog.as_mut().is_some_and(|d| d.tick(&self.repo)) {
+        if self.creation_tick() | self.open_filled_draft(cx) | self.dialog.as_mut().is_some_and(|d| d.tick(&self.project.cli_home)) {
             changed = true;
         }
         let rev = (self.chat().map_or(0, |c| c.read(|s| s.rev())), self.sessions.rev());
@@ -550,7 +681,7 @@ impl Studio {
                     crate::history::Indexed::NotNeeded => "",
                 }));
                 if !r.removed.is_empty() || r.restored.iter().any(|p| !self.entries.iter().any(|e| e.path.ends_with(p))) {
-                    self.entries = scan(&fx_dir(&self.repo));
+                    self.rescan();
                 }
                 self.source_gen += 1;
                 self.rebuild(cx);
@@ -579,12 +710,12 @@ impl Studio {
             }
             (self.script_chat_until, self.script_describe_until) = (None, None);
         }
-        // `new` holds the script until the CLI has ended
+        // `new` holds the script until the agent has written the file, or its turn ended without it
         if self.creation.is_some() {
             return false;
         }
         let idle = self.state.ready.is_some() && self.state.banner.is_none() && !self.editor.building();
-        let may_open = matches!(self.script.front().map(|l| parse(l)), Some(Err(_) | Ok(Some(Cmd::Open(_) | Cmd::New(..) | Cmd::Sleep(_) | Cmd::Status | Cmd::Quit | Cmd::ChatWait(_) | Cmd::ChatAbort | Cmd::Fold(_) | Cmd::Unfold(_)))));
+        let may_open = matches!(self.script.front().map(|l| parse(l)), Some(Err(_) | Ok(Some(Cmd::Open(_) | Cmd::New { .. } | Cmd::Folder(_) | Cmd::Sleep(_) | Cmd::Status | Cmd::Quit | Cmd::ChatWait(_) | Cmd::ChatAbort | Cmd::Fold(_) | Cmd::Unfold(_)))));
         if self.script.is_empty() || now < self.script_until || !(idle || may_open) {
             return false;
         }
@@ -600,12 +731,21 @@ impl Studio {
         eprintln!("studio-script: {line}");
         match cmd {
             Cmd::Open(id) => self.open(&id, cx),
-            Cmd::New(id, looping) => match NewEffect::from_id(&id, looping).map_err(create::StartError::Invalid).and_then(|req| self.create_effect(req)) {
-                Ok(()) => {}
-                Err(e) => {
+            Cmd::New { id, looping, refs, description } => {
+                let refs: Result<Vec<Reference>, String> = refs.iter().map(|r| self.reference(r).ok_or_else(|| format!("There is no effect `{r}` to take as a reference."))).collect();
+                let started = refs.and_then(|refs| NewEffect::from_id(&id, looping, &description, refs).map_err(|e| e.to_string())).and_then(|req| self.create_effect(req).map_err(|e| e.to_string()));
+                if let Err(e) = started {
                     self.last_creation = Some(format!("refused: {e}"));
-                    self.notice = Some(e.to_string());
+                    self.notice = Some(e);
                 }
+            }
+            Cmd::Folder(path) => match create::make_folder(&self.project, &self.tree, &path) {
+                Ok(()) => {
+                    self.rescan();
+                    self.last_creation = Some(format!("made folder {path}"));
+                    cx.notify();
+                }
+                Err(e) => self.notice = Some(e),
             },
             Cmd::Option(k, v) => self.set_option(&k, None, v, cx),
             Cmd::Control(k, v) => self.set_control(&k, &v, cx),
@@ -644,12 +784,12 @@ impl Studio {
             Cmd::Unfold(c) => self.set_fold(&c, false, cx),
             Cmd::Status => {
                 let chat = self.chat();
-                let open_id = self.state.id.clone();
+                let open_id = self.chat_key();
                 eprintln!("studio-script: status: chat of {:?}: {}; editors locked {:?}; last turn entry {:?}", open_id, chat.as_ref().map_or_else(|| "none".to_string(), |c| c.read(|s| s.status_line())), self.editor.locked(), self.last_turn());
                 eprintln!("studio-script: status: transcript {:?}", chat.as_ref().map(|c| c.read(|s| s.transcript_lines())));
                 eprintln!("studio-script: status: stored session {:?}; {}; folded {:?}", open_id.as_deref().and_then(|id| self.sessions.session_id(id)), self.sessions.status_line(), self.folds.collapsed().collect::<Vec<_>>());
                 eprintln!("studio-script: status: describer model {:?}; tool rows of the last turn {:?}", chat.as_ref().and_then(|c| c.read(|s| s.describer_model.clone())), chat.as_ref().map(|c| c.read(|s| s.last_turn_tools().iter().map(|t| (t.name.clone(), t.intent.clone(), t.description.clone())).collect::<Vec<_>>())));
-                eprintln!("studio-script: status: creating {}, last creation {:?}", self.creation.as_ref().map_or_else(|| "nothing".to_string(), |c| c.request().id()), self.last_creation);
+                eprintln!("studio-script: status: creating {}, last creation {:?}", self.creation.as_ref().map_or_else(|| "nothing".to_string(), |c| c.id().to_string()), self.last_creation);
                 let h = self.editor.history();
                 eprintln!("studio-script: status: effect {:?}, builds {}, source loads {}, file {:?} bytes, history {:?}, notice {:?}, blocked {:?}, changed options {:?}, pending meta {:?}, dirty {}, fit {:?} (file {:?}, pending {}), box {}, margin {}, overflow {:?}", self.editor.id(), self.build_gen, self.source_gen, self.editor.text().map(str::len), h.entries().iter().map(|e| format!("#{} {} {:?}", e.n, e.label, h.status(e.n))).collect::<Vec<_>>(), self.notice, self.editor.blocked(), self.editor.changed_options(), self.editor.meta_pending(), self.editor.dirty(), self.editor.fit(), self.editor.file_fit(), self.editor.fit_pending(), self.state.fit_box, self.state.margin, self.state.fit_view().map(|v| v.overflow));
             }
@@ -669,20 +809,68 @@ impl Studio {
     // -------------------------------------------------------------------------------------------------
     // New effect
 
-    /// Open the "New effect" dialog (the list is read again first: an agent may have added effects).
+    /// Open the "New effect" dialog (the list is read again first: an agent may have added effects). `folder` presets
+    /// the folder (the one clicked), else the open effect's.
     pub fn open_create_dialog(&mut self, cx: &mut Context<Self>) {
+        self.open_create_dialog_in(None, cx);
+    }
+
+    pub fn open_create_dialog_in(&mut self, folder: Option<&str>, cx: &mut Context<Self>) {
         if self.dialog.is_none() {
-            self.entries = scan(&fx_dir(&self.repo));
-            self.dialog = Some(Dialog::new(&self.repo, &self.entries, self.state.id.as_deref()));
+            self.rescan();
+            let open_folder = self.selection.as_ref().and_then(Selection::id).and_then(|id| id.rsplit_once('/')).map(|(f, _)| f.to_string());
+            self.dialog = Some(Dialog::new(&self.project, &self.tree, folder.or(open_folder.as_deref())));
             cx.notify();
         }
     }
 
-    /// Close the dialog: a running build is stopped. Nothing happens while the CLI runs (it ends in a moment).
-    pub fn close_create_dialog(&mut self, cx: &mut Context<Self>) {
-        if self.creation.is_some() {
-            return;
+    /// Open the "New folder" dialog on `parent` (a game only: the pixelfx repository's categories are fixed).
+    pub fn open_folder_dialog(&mut self, parent: Option<&str>, cx: &mut Context<Self>) {
+        if self.project.kind == Kind::Game && self.folder_dialog.is_none() {
+            self.rescan();
+            self.folder_dialog = Some(FolderDialog::new(parent.unwrap_or_default()));
+            cx.notify();
         }
+    }
+
+    pub fn close_folder_dialog(&mut self, cx: &mut Context<Self>) {
+        self.folder_dialog = None;
+        cx.notify();
+    }
+
+    pub fn folder_edit(&mut self, name: String, cx: &mut Context<Self>) {
+        if let Some(d) = &mut self.folder_dialog {
+            d.name = name;
+            d.error = None;
+            cx.notify();
+        }
+    }
+
+    /// The dialog's "Make folder": the directory is made (no history entry) and shown unfolded; a refusal stays in
+    /// the dialog.
+    pub fn folder_submit(&mut self, cx: &mut Context<Self>) {
+        let Some(d) = &self.folder_dialog else { return };
+        let path = d.path();
+        self.rescan();
+        match create::make_folder(&self.project, &self.tree, &path) {
+            Ok(()) => {
+                self.folder_dialog = None;
+                self.rescan();
+                if self.folds.reveal(&format!("{path}/_")) {
+                    self.save_folds();
+                }
+            }
+            Err(e) => {
+                if let Some(d) = &mut self.folder_dialog {
+                    d.error = Some(e);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Close the dialog: a running build is stopped.
+    pub fn close_create_dialog(&mut self, cx: &mut Context<Self>) {
         if let Some(d) = self.dialog.take() {
             d.cancel_build();
         }
@@ -698,13 +886,21 @@ impl Studio {
         }
     }
 
-    /// The dialog's "Create": the request goes to the CLI; the dialog stays until it succeeded.
+    /// The dialog's "Create": the request goes to the new effect's chat as a turn, and the dialog closes (the agent
+    /// works on, the Chat shows it); a refusal stays in the dialog.
     pub fn create_submit(&mut self, cx: &mut Context<Self>) {
-        let Some(req) = self.dialog.as_ref().map(Dialog::request) else { return };
-        let result = self.create_effect(req);
-        if let Some(d) = &mut self.dialog {
-            d.error = result.err().map(|e| e.to_string());
-            d.cli = create::cli_status(&self.repo);
+        let Some(d) = self.dialog.as_ref() else { return };
+        let result = self.create_effect(d.request());
+        match result {
+            Ok(()) => {
+                self.close_create_dialog(cx);
+            }
+            Err(e) => {
+                if let Some(d) = &mut self.dialog {
+                    d.error = Some(e.to_string());
+                    d.cli = create::cli_status(&self.project.cli_home);
+                }
+            }
         }
         cx.notify();
     }
@@ -712,7 +908,7 @@ impl Studio {
     /// The dialog's "Build the CLI".
     pub fn create_build_cli(&mut self, cx: &mut Context<Self>) {
         if let Some(d) = &mut self.dialog {
-            d.error = d.start_build(&self.repo).err().map(|e| format!("Could not start cargo: {e}"));
+            d.error = d.start_build(&self.project.cli_home).err().map(|e| format!("Could not start cargo: {e}"));
         }
         cx.notify();
     }
@@ -724,41 +920,85 @@ impl Studio {
         cx.notify();
     }
 
-    /// The CLI runs for a creation.
+    /// The id of the effect the agent is asked to write, until its file is listed or its turn ended without it.
     pub fn creating(&self) -> Option<String> {
-        self.creation.as_ref().map(|c| c.request().id())
+        self.creation.as_ref().map(|c| c.id().to_string())
+    }
+
+    /// The selection is an effect whose file is an empty placeholder.
+    pub fn selection_is_draft(&self) -> bool {
+        matches!(&self.selection, Some(Selection::Effect(id)) if self.is_draft(id))
+    }
+
+    /// Whether the effect's file is an empty placeholder (listed, not yet written by the agent).
+    pub fn is_draft(&self, id: &str) -> bool {
+        self.entries.iter().any(|e| e.id == id && e.draft)
     }
 
     /// Whether "Create" may be pressed: a valid request, a usable CLI, nothing running, nothing in the way.
     pub fn can_create(&self) -> bool {
-        self.dialog.as_ref().is_some_and(|d| d.problem(&self.entries).is_none() && d.cli.is_ready() && !d.building()) && self.creation.is_none() && self.editor.tree_blocked().is_none()
+        self.dialog.as_ref().is_some_and(|d| d.problem(&self.tree, self.project.kind).is_none() && d.cli.is_ready() && !d.building()) && self.creation.is_none() && !self.sessions.busy() && self.editor.tree_blocked().is_none()
     }
 
-    /// Start a creation: the checks, the snapshot and the CLI (see `Creation::start`).
+    /// Start a creation: the checks, the empty placeholder file, then the turn to the new effect's chat; the draft is
+    /// selected.
     fn create_effect(&mut self, req: NewEffect) -> Result<(), create::StartError> {
-        self.creation = Some(Creation::start(&mut self.editor, &self.repo, req)?);
+        let c = Creation::start(&mut self.editor, &self.project, &mut self.sessions, req)?;
+        self.chat_hint = c.warning().map(str::to_string);
+        self.rescan();
+        self.selection = Some(Selection::Effect(c.id().to_string()));
+        self.sessions.open(c.id());
+        if self.folds.reveal(c.id()) {
+            self.save_folds();
+        }
+        self.reveal_gen += 1;
+        // the editors are read-only from the moment the turn starts, not from the next tick
+        turn::sync_lock(&mut self.editor, true);
+        self.creation = Some(c);
         Ok(())
     }
 
-    /// The CLI ended: the list is read again and the new effect opens, or the dialog keeps the CLI's message.
-    fn creation_tick(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(done) = self.creation.as_mut().and_then(|c| c.poll(&mut self.editor)) else { return false };
-        self.creation = None;
-        self.entries = scan(&fx_dir(&self.repo));
-        let summary = done.summary();
-        self.last_creation = Some(summary.clone());
-        self.notice = Some(summary.clone());
-        match done {
-            create::Finished::Created { id, .. } => {
-                self.dialog = None;
-                self.open(&id, cx);
+    /// The file of the draft `id`, relative to the project root: what the agent is to write.
+    pub fn draft_rel(&self, id: &str) -> String {
+        self.entries.iter().find(|e| e.id == id).map_or_else(|| self.project.fx_rel().join(format!("{id}.rs")), |e| e.path.strip_prefix(&self.project.root).unwrap_or(&e.path).to_path_buf()).display().to_string()
+    }
+
+    /// The agent's turn has written the file: the list is read again, and the creation is over. A turn that ended with
+    /// the file still empty leaves the draft listed, with its chat, and says so.
+    fn creation_tick(&mut self) -> bool {
+        let Some(c) = &self.creation else { return false };
+        let id = c.id().to_string();
+        // one stat per tick while the agent works; the tree is read again only once the file has content or the turn ended
+        let written = std::fs::metadata(self.project.root.join(c.rel())).is_ok_and(|m| m.len() > 0);
+        if written || !self.sessions.turn_active(&id) {
+            self.rescan();
+        }
+        let creation = self.creation.as_ref().expect("checked above");
+        match creation.step(&self.entries, self.sessions.turn_active(&id)) {
+            Step::Waiting => false,
+            Step::Written => {
+                self.creation = None;
+                self.last_creation = Some(format!("created {id}"));
+                true
             }
-            create::Finished::Failed { .. } => {
-                if let Some(d) = &mut self.dialog {
-                    d.error = Some(summary);
-                }
+            Step::Missing => {
+                let notice = creation.missing_notice();
+                self.creation = None;
+                self.last_creation = Some(notice.clone());
+                self.notice = Some(notice);
+                true
             }
         }
+    }
+
+    /// The selected effect was a draft and now has content (the agent wrote it, or the author did): it opens.
+    fn open_filled_draft(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(Selection::Effect(id)) = &self.selection else { return false };
+        if self.state.id.as_deref() == Some(id) || !self.entries.iter().any(|e| e.id == *id && !e.draft) {
+            return false;
+        }
+        let id = id.clone();
+        self.open_now(&id, cx);
         true
     }
 
@@ -775,13 +1015,26 @@ impl Studio {
     fn serve(&mut self, env: Envelope, cx: &mut Context<Self>) {
         let Envelope { effect, call, reply } = env;
         // a chat whose effect is not the one shown never changes what the author sees
-        let path_of = |id: &str| self.entries.iter().find(|e| e.id == id).map(|e| e.path.strip_prefix(&self.repo).unwrap_or(&e.path).display().to_string());
-        if let Some(r) = host_bridge::refuse(effect.as_deref(), self.state.id.as_deref(), &call, path_of) {
+        let shown = self.chat_key();
+        if let Some(r) = host_bridge::refuse(effect.as_deref(), shown.as_deref(), &call, |key| self.path_of_key(key)) {
             let _ = reply.send(r);
             return;
         }
         let answer = match call {
-            Call::Snapshot => Reply::Snapshot(Box::new(host_bridge::snapshot(&self.editor, &self.state, &self.repo))),
+            Call::Snapshot => Reply::Snapshot(Box::new(self.tool_snapshot())),
+            Call::CheckEffect { id, cancel } => {
+                let Some(entry) = self.entries.iter().find(|e| e.id == id).cloned() else {
+                    let _ = reply.send(Reply::Failed(format!("There is no effect `{id}`.")));
+                    return;
+                };
+                // a build takes seconds: not on the UI thread
+                let project = self.project.clone();
+                std::thread::spawn(move || {
+                    let r = if cancel.is_cancelled() { Reply::Failed("Cancelled.".into()) } else { Reply::Built(Box::new(host_bridge::check_build(&project, &entry))) };
+                    let _ = reply.send(r);
+                });
+                return;
+            }
             Call::Capture { req, deadline, cancel } => {
                 self.captures.push(req, deadline, cancel, reply);
                 return;
@@ -812,7 +1065,7 @@ impl Studio {
             },
             Call::EffectIds => {
                 // the agent may have just made an effect with `pixelfx new`: the list is read again
-                self.entries = scan(&fx_dir(&self.repo));
+                self.rescan();
                 Reply::Ids(self.entries.iter().map(|e| e.id.clone()).collect())
             }
             Call::Seek(frame) => {
@@ -842,7 +1095,7 @@ impl Studio {
     /// the way (it does not get to discard them).
     fn open_for_agent(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), String> {
         if !self.entries.iter().any(|e| e.id == id) {
-            self.entries = scan(&fx_dir(&self.repo));
+            self.rescan();
         }
         if !self.entries.iter().any(|e| e.id == id) {
             return Err(format!("There is no effect `{id}`."));
@@ -856,21 +1109,60 @@ impl Studio {
 
     /// The chat of the open effect (`None` with no effect open): the Chat panel always shows this one.
     pub fn chat(&self) -> Option<Chat> {
-        self.sessions.chat(self.state.id.as_deref()?)
+        self.sessions.chat(&self.chat_key()?)
+    }
+
+    /// The session key of what the author looks at: the effect's id, `<folder>/_lib` for a helper, the new id of a
+    /// pending effect. The chat panel, the agent's tools and the turn lock follow it.
+    pub fn chat_key(&self) -> Option<String> {
+        self.selection.as_ref().map(|s| s.key(&self.project.fx_dir))
+    }
+
+    /// The file of the session `key`, relative to the project root (what the agent is told it belongs to).
+    fn path_of_key(&self, key: &str) -> Option<String> {
+        if let Some(lib) = self.lib_of_key(key) {
+            return Some(lib.strip_prefix(&self.project.root).unwrap_or(&lib).display().to_string());
+        }
+        let e = self.entries.iter().find(|e| e.id == key)?;
+        Some(e.path.strip_prefix(&self.project.root).unwrap_or(&e.path).display().to_string())
+    }
+
+    /// What `studio_state` and the handlers read: the open effect, or the helper or draft selected instead.
+    fn tool_snapshot(&self) -> Snapshot {
+        match &self.selection {
+            // what the agent is told must match the files: a map that is behind is read again here, not in the window
+            Some(Selection::Helper(lib)) if self.helpers.is_current(self.fx_rev) => Snapshot { helper: Some(self.helper_view(lib)), ..Snapshot::default() },
+            Some(Selection::Helper(lib)) => Snapshot { helper: Some(self.helper_view_of(lib, &HelperMap::build(&self.tree))), ..Snapshot::default() },
+            Some(Selection::Effect(id)) if self.is_draft(id) => Snapshot { waiting: Some(Waiting { id: id.clone(), path: self.draft_rel(id) }), ..Snapshot::default() },
+            _ => host_bridge::snapshot(&self.editor, &self.state, &self.project.root),
+        }
     }
 
     /// The file of an effect, relative to the repository (what the agent is told).
-    fn rel_path(&self, id: &str) -> String {
-        self.entries.iter().find(|e| e.id == id).map(|e| e.path.strip_prefix(&self.repo).unwrap_or(&e.path).display().to_string()).unwrap_or_default()
+    fn rel_path(&self, key: &str) -> String {
+        self.path_of_key(key).unwrap_or_default()
     }
 
     /// What the chats did since the last tick: the turns that began or ended (snapshots, the index, unseen results),
     /// the processes of effects that are not open let go, and the editors locked while the open effect's turn runs.
+    /// Read the effects directory again: the tree and its effects.
+    pub fn rescan(&mut self) {
+        let now = tree(&self.project.fx_dir);
+        if now != self.tree {
+            self.fx_rev += 1;
+            self.entries = now.effects().into_iter().cloned().collect();
+            self.tree = now;
+        }
+    }
+
     fn sync_sessions(&mut self) {
-        let open = self.state.id.clone();
+        let open = self.chat_key();
         let report = self.sessions.sync(open.as_deref(), self.editor.history_mut());
         if let Some(w) = report.warnings.into_iter().next() {
             self.chat_hint = Some(w);
+        }
+        if let Some(why) = report.index_failures.into_iter().next() {
+            self.notice = Some(why);
         }
         turn::sync_lock(&mut self.editor, open.as_deref().is_some_and(|id| self.sessions.turn_active(id)));
         if let Some(p) = self.sessions.take_problem() {
@@ -880,7 +1172,7 @@ impl Studio {
 
     /// The panel's "Retry" / "Reconnect": the open effect's `omp` starts again, and its stored session is resumed.
     pub fn chat_connect(&mut self, cx: &mut Context<Self>) {
-        if let Some(id) = self.state.id.clone() {
+        if let Some(id) = self.chat_key() {
             let path = self.rel_path(&id);
             self.sessions.connect(&id, &path);
         }
@@ -891,7 +1183,7 @@ impl Studio {
     /// cannot go now.
     pub fn chat_send(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
         let text = text.trim();
-        let Some(id) = self.state.id.clone() else {
+        let Some(id) = self.chat_key() else {
             self.chat_hint = Some("Open an effect first: each effect has its own chat.".to_string());
             cx.notify();
             return false;
@@ -907,13 +1199,14 @@ impl Studio {
             cx.notify();
             return false;
         }
-        let context = host_bridge::snapshot(&self.editor, &self.state, &self.repo).context_header();
+        let context = self.tool_snapshot().context_header();
         let frame = self.state.playback.frame() + 1;
-        let image = if self.attach_frame { self.shown_png().map(|p| png_attachment(&p, frame)) } else { None };
+        let effect_shown = matches!(self.selection, Some(Selection::Effect(_)));
+        let image = if self.attach_frame && effect_shown { self.shown_png().map(|p| png_attachment(&p, frame)) } else { None };
         let label: String = format!("Agent: {}", text.lines().next().unwrap_or_default().chars().take(60).collect::<String>());
-        let no_frame = self.attach_frame && image.is_none();
+        let no_frame = self.attach_frame && effect_shown && image.is_none();
         let path = self.rel_path(&id);
-        match self.sessions.send(&id, &path, text, Some(context), image, self.editor.history_mut(), &label) {
+        match self.sessions.send(&id, &path, text, Some(context), image, self.editor.history_mut(), &label, None) {
             Ok(warning) => {
                 self.chat_hint = warning.or_else(|| no_frame.then(|| "There is no frame to attach yet: the message went without one.".to_string()));
                 // the editors are read-only from the moment the turn starts, not from the next tick
@@ -939,22 +1232,22 @@ impl Studio {
     }
 
     pub fn chat_abort(&mut self, cx: &mut Context<Self>) {
-        if let Some(id) = &self.state.id {
-            self.sessions.abort(id);
+        if let Some(key) = self.chat_key() {
+            self.sessions.abort(&key);
         }
         cx.notify();
     }
 
     /// The panel's "New session": the open effect's chat starts over (the other effects' chats are not touched).
     pub fn chat_new_session(&mut self, cx: &mut Context<Self>) {
-        if let Some(id) = self.state.id.clone() {
+        if let Some(id) = self.chat_key() {
             self.chat_hint = self.sessions.new_session(&id).err();
         }
         cx.notify();
     }
 
     pub fn chat_set_model(&mut self, provider: &str, id: &str, cx: &mut Context<Self>) {
-        if let Some(effect) = &self.state.id {
+        if let Some(effect) = &self.chat_key() {
             self.sessions.set_model(effect, provider, id);
         }
         cx.notify();
@@ -962,12 +1255,12 @@ impl Studio {
 
     /// The history entry of the open effect's last agent turn that changed files, while nothing has replaced it.
     pub fn last_turn(&self) -> Option<u32> {
-        self.sessions.last_turn(self.state.id.as_deref()?)
+        self.sessions.last_turn(&self.chat_key()?)
     }
 
     /// "Revert this turn": the files the open effect's last turn changed go back as they were before it.
     pub fn revert_turn(&mut self, force: bool, cx: &mut Context<Self>) {
-        let (Some(id), Some(n)) = (self.state.id.clone(), self.last_turn()) else { return };
+        let (Some(id), Some(n)) = (self.chat_key(), self.last_turn()) else { return };
         self.revert(n, force, cx);
         if self.editor.history().status(n) == Some(crate::history::Status::Reverted) {
             self.sessions.forget_turn(&id);
@@ -989,7 +1282,7 @@ impl Studio {
     }
 
     fn save_folds(&self) {
-        if let Err(e) = self.folds.save(&self.repo) {
+        if let Err(e) = self.folds.save(&self.project.root) {
             eprintln!("pixelfx-studio: could not save the folds of the effects list: {e}");
         }
     }
@@ -1105,6 +1398,14 @@ impl Studio {
     }
 }
 
+/// What a palette row does when confirmed.
+enum PaletteRow {
+    NewEffect,
+    OpenProject,
+    Recent(PathBuf),
+    Effect(String),
+}
+
 /// The command palette: a search over every effect, opened with Ctrl+P.
 struct Palette {
     list: Entity<CommandState>,
@@ -1123,19 +1424,21 @@ struct Workspace {
     title: String,
     /// The "New effect" dialog's view, while `Studio::dialog` is set.
     create: Option<Entity<CreateView>>,
+    /// The "New folder" dialog's view, while `Studio::folder_dialog` is set.
+    folder: Option<Entity<FolderView>>,
 }
 
 impl Workspace {
-    fn new(studio: &Entity<Studio>, repo: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Workspace {
+    fn new(studio: &Entity<Studio>, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Workspace {
         let (dock, _skin) = DockSkin::dock_area("pixelfx-studio", Some(LAYOUT_VERSION), window, cx);
         register_panels(studio, cx);
-        let layout_path = layout_file::path(&repo);
+        let layout_path = layout_file::path(&root);
         let restored = layout_file::load::<DockAreaState>(&layout_path).filter(|s| s.version == Some(LAYOUT_VERSION));
         let loaded = restored.clone().is_some_and(|state| dock.update(cx, |d, cx| d.load(state, window, cx)).is_ok());
         if !loaded {
             default_layout(&dock, studio, window, cx);
         }
-        let this = Workspace { dock, studio: studio.clone(), palette: None, focus: cx.focus_handle(), layout_path, saved: if loaded { restored } else { None }, title: String::new(), create: None };
+        let this = Workspace { dock, studio: studio.clone(), palette: None, focus: cx.focus_handle(), layout_path, saved: if loaded { restored } else { None }, title: String::new(), create: None, folder: None };
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_millis(500)).await;
             if this.update(cx, |w, cx| w.save_layout(cx)).is_err() {
@@ -1172,19 +1475,34 @@ impl Workspace {
 
     fn palette_element(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let p = self.palette.as_ref()?;
-        let entries = &self.studio.read(cx).entries;
-        let ranked = rank(entries, &p.query, PALETTE_ROWS);
-        // the first row is the command, shown for an empty query and for what matches its label
-        let command = id_matches(NEW_EFFECT, &p.query);
-        let ids: Vec<Option<String>> = command.then_some(None).into_iter().chain(ranked.iter().map(|e| Some(e.id.clone()))).collect();
-        let open = self.studio.read(cx).state.id.clone();
-        let items = command.then(|| CommandItem::new().label(NEW_EFFECT)).into_iter().chain(ranked.iter().map(|e| CommandItem::new().label(e.id.clone()).checked(open.as_deref() == Some(e.id.as_str()))));
+        let s = self.studio.read(cx);
+        let ranked = rank(&s.entries, &p.query, PALETTE_ROWS);
+        // the commands come first, each shown for an empty query and for what matches its label
+        let mut rows: Vec<(PaletteRow, String)> = Vec::new();
+        let mut command = |row: PaletteRow, label: String| {
+            if id_matches(&label, &p.query) {
+                rows.push((row, label));
+            }
+        };
+        command(PaletteRow::NewEffect, NEW_EFFECT.to_string());
+        command(PaletteRow::OpenProject, OPEN_PROJECT.to_string());
+        for r in s.recents.iter().filter(|r| r.path != s.project.root) {
+            command(PaletteRow::Recent(r.path.clone()), format!("Open project: {} ({})", r.name, r.path.display()));
+        }
+        let open = s.state.id.clone();
+        let commands = rows.len();
+        rows.extend(ranked.iter().map(|e| (PaletteRow::Effect(e.id.clone()), e.id.clone())));
+        let items: Vec<CommandItem> = rows.iter().enumerate().map(|(i, (_, label))| {
+            let item = CommandItem::new().label(label.clone());
+            if i >= commands { item.checked(open.as_deref() == Some(label.as_str())) } else { item }
+        }).collect();
+        let ids: Vec<PaletteRow> = rows.into_iter().map(|(r, _)| r).collect();
         let this = cx.entity();
         let (this_q, this_c, this_x) = (this.clone(), this.clone(), this);
         let studio = self.studio.clone();
         let list = Command::new(&p.list)
             .filterable(false)
-            .placeholder("Open an effect, or type `new`")
+            .placeholder("Open an effect, or type `new`, `project`")
             .items(items)
             .on_query(move |q, _, cx| {
                 let q = q.to_string();
@@ -1197,8 +1515,10 @@ impl Workspace {
             })
             .on_confirm(move |ix, window, cx| {
                 match ids.get(ix.row) {
-                    Some(Some(id)) => studio.update(cx, |s, cx| s.open(id, cx)),
-                    Some(None) => studio.update(cx, |s, cx| s.open_create_dialog(cx)),
+                    Some(PaletteRow::Effect(id)) => studio.update(cx, |s, cx| s.open(id, cx)),
+                    Some(PaletteRow::NewEffect) => studio.update(cx, |s, cx| s.open_create_dialog(cx)),
+                    Some(PaletteRow::OpenProject) => studio.update(cx, |s, cx| s.pick_project(cx)),
+                    Some(PaletteRow::Recent(path)) => studio.update(cx, |s, cx| s.switch_project(path.clone(), cx)),
                     None => {}
                 }
                 this_c.update(cx, |w, cx| w.toggle_palette(window, cx));
@@ -1210,13 +1530,13 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (id, dirty, leave) = {
+        let (id, shown, dirty, leave, project) = {
             let s = self.studio.read(cx);
-            (s.editor.id().map(str::to_string), s.editor.dirty(), s.leave.clone())
+            (s.editor.id().map(str::to_string), s.chat_key(), s.editor.dirty(), s.leave.clone(), s.project.name.clone())
         };
-        let title = match &id {
-            Some(id) => format!("pixelfx Studio: {id}{}", if dirty { " *" } else { "" }),
-            None => "pixelfx Studio".to_string(),
+        let title = match &shown {
+            Some(id) => format!("pixelfx Studio: {project}: {id}{}", if dirty { " *" } else { "" }),
+            None => format!("pixelfx Studio: {project}"),
         };
         if title != self.title {
             window.set_window_title(&title);
@@ -1227,6 +1547,12 @@ impl Render for Workspace {
             self.create = Some(CreateView::new(&self.studio, window, cx));
         } else if !dialog_open {
             self.create = None;
+        }
+        let folder_open = self.studio.read(cx).folder_dialog.is_some();
+        if folder_open && self.folder.is_none() {
+            self.folder = Some(FolderView::new(&self.studio, window, cx));
+        } else if !folder_open {
+            self.folder = None;
         }
         let palette = self.palette_element(cx);
         let prompt = leave.map(|l| self.leave_prompt(&l, id.as_deref().unwrap_or_default(), cx));
@@ -1248,6 +1574,7 @@ impl Render for Workspace {
             .children(palette)
             .children(prompt)
             .children(self.create.clone())
+            .children(self.folder.clone())
     }
 }
 
@@ -1257,6 +1584,7 @@ impl Workspace {
         let what = match leave {
             Leave::Open(to) => format!("Open {to}"),
             Leave::Close => "Close Studio".to_string(),
+            Leave::Project(dir) => format!("Open project {}", dir.display()),
         };
         let c = cx.theme().colors;
         let (a, b, d) = (self.studio.clone(), self.studio.clone(), self.studio.clone());
@@ -1328,8 +1656,16 @@ fn default_layout(dock: &Entity<DockArea>, studio: &Entity<Studio>, window: &mut
 /// prompt (naming the effect) and the session's directory and id, so that `omp` keeps the conversation there and
 /// continues it. `PIXELFX_STUDIO_OMP` names another binary and `PIXELFX_STUDIO_OMP_ARGS` adds arguments (split at
 /// whitespace), for trials and tests.
-fn omp_launch(repo: &Path, spec: &Spec) -> Launch {
-    let prompt = format!("{AGENT_PROMPT}\n\n## This chat\n\nThis chat belongs to the effect `{}` ({}). Work on that effect; Studio's tools act on it only while the author has it open.\n", spec.effect, spec.path);
+fn omp_launch(project: &Project, spec: &Spec) -> Launch {
+    let repo = project.root.as_path();
+    let this_chat = if Path::new(spec.path).file_name().is_some_and(|n| n == "_lib.rs") {
+        format!("This chat belongs to the helper file `{}`. Work on its helpers; Studio's tools act on it only while the author has it selected: `studio_state` lists its helpers and their users, and `studio_check` builds every effect that uses them.", spec.path)
+    } else if !project.root.join(spec.path).exists() {
+        format!("This chat belongs to the effect `{}`, whose file `{}` is not written yet: write it as the author's first message asks. Studio's tools act on it only while the author has it open.", spec.effect, spec.path)
+    } else {
+        format!("This chat belongs to the effect `{}` ({}). Work on that effect; Studio's tools act on it only while the author has it open.", spec.effect, spec.path)
+    };
+    let prompt = format!("{}\n\n## This chat\n\n{}\n", agent_prompt(project), this_chat);
     let mut config = SpawnConfig::omp(repo, Some(&prompt)).cwd(repo);
     if let Some(program) = std::env::var_os("PIXELFX_STUDIO_OMP") {
         config.program = program;
@@ -1346,10 +1682,10 @@ fn omp_launch(repo: &Path, spec: &Spec) -> Launch {
 }
 
 /// What the sessions start `omp` with, reach Studio through and describe their tool rows with.
-fn session_env(repo: &Path, bridge: Bridge) -> Env {
-    let repo = repo.to_path_buf();
+fn session_env(project: &Project, bridge: Bridge) -> Env {
+    let project = project.clone();
     Env {
-        launch: Box::new(move |spec| omp_launch(&repo, spec)),
+        launch: Box::new(move |spec| omp_launch(&project, spec)),
         host: Box::new(move |effect| Arc::new(bridge.scoped(effect))),
         limits: Limits::default(),
         describe: describe_launch(),
@@ -1374,32 +1710,65 @@ fn describe_launch() -> Option<Describe> {
     Some(d)
 }
 
-/// The repository root: `PIXELFX_ROOT`, else the nearest directory upward from the working directory that holds the
-/// effects.
-fn find_repo() -> Option<PathBuf> {
-    if let Some(r) = std::env::var_os("PIXELFX_ROOT") {
-        return Some(PathBuf::from(r));
-    }
-    let mut dir = std::env::current_dir().ok()?;
-    loop {
-        if fx_dir(&dir).is_dir() {
-            return Some(dir);
-        }
-        if !dir.pop() {
-            return None;
-        }
+/// The window every start opens: the workspace's, and the launcher's.
+fn window_options(cx: &mut App) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1500.), px(940.)), cx))),
+        titlebar: Some(TitlebarOptions { title: Some("pixelfx Studio".into()), ..TitlebarOptions::default() }),
+        ..WindowOptions::default()
     }
 }
 
+/// `pixelfx-studio [project folder] [effect id]`; the folder defaults to `PIXELFX_ROOT`, then the working directory.
 pub fn run() {
-    let Some(repo) = find_repo() else {
-        eprintln!("pixelfx-studio: run it inside the pixelfx repository (or set PIXELFX_ROOT)");
-        std::process::exit(1);
+    let (mut folder, mut effect) = (None, None);
+    for arg in std::env::args().skip(1) {
+        if folder.is_none() && Path::new(&arg).is_dir() {
+            folder = Some(PathBuf::from(arg));
+        } else if effect.is_none() {
+            effect = Some(arg);
+        }
+    }
+    let asked = folder.is_some() || std::env::var_os("PIXELFX_ROOT").is_some();
+    let start = folder.or_else(|| std::env::var_os("PIXELFX_ROOT").map(PathBuf::from)).or_else(|| std::env::current_dir().ok());
+    let opened = match &start {
+        Some(dir) => Project::open(dir),
+        None => Err(crate::project::Problem::NotAProject(PathBuf::new())),
     };
+    let project = match opened {
+        Ok(project) => project,
+        Err(problem) => {
+            if std::env::var_os("PIXELFX_STUDIO_SCRIPT").is_some() || std::env::var_os("PIXELFX_STUDIO_DUMP").is_some() {
+                eprintln!("pixelfx-studio: {problem}");
+                std::process::exit(1);
+            }
+            let message = asked.then(|| problem.to_string());
+            gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
+                gpui_kit::init(cx);
+                Theme::change(ThemeMode::Dark, None, cx);
+                let options = window_options(cx);
+                let message = message.clone();
+                gpui_kit::open_window(options, cx, move |_, cx| cx.new(|_| Launcher::new(message, projects::load(&projects::file())))).detach_and_log_err(cx);
+                cx.on_window_closed(|cx, _| {
+                    if cx.windows().is_empty() {
+                        cx.quit();
+                    }
+                })
+                .detach();
+                cx.activate(true);
+            });
+            return;
+        }
+    };
+    let mut recents = projects::load(&projects::file());
+    projects::touch(&mut recents, &project.root, &project.name, store::now());
+    if let Err(e) = projects::save(&projects::file(), &recents) {
+        eprintln!("pixelfx-studio: could not save the recent projects: {e}");
+    }
     gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
         Theme::change(ThemeMode::Dark, None, cx);
-        let studio = cx.new(|cx| Studio::new(repo.clone(), cx));
+        let studio = cx.new(|cx| Studio::new(project.clone(), cx));
         // the snapshots belong to this run: delete them when it ends
         let quitting = studio.clone();
         cx.on_app_quit(move |cx| {
@@ -1408,18 +1777,14 @@ pub fn run() {
         })
         .detach();
         // `pixelfx-studio explosions/big-explosion` opens that effect
-        if let Some(id) = std::env::args().nth(1) {
+        if let Some(id) = effect.clone() {
             studio.update(cx, |s, cx| s.open(&id, cx));
         }
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1500.), px(940.)), cx))),
-            titlebar: Some(TitlebarOptions { title: Some("pixelfx Studio".into()), ..TitlebarOptions::default() }),
-            ..WindowOptions::default()
-        };
+        let options = window_options(cx);
         gpui_kit::open_window(options, cx, move |window, cx| {
             let guard = studio.clone();
             window.on_window_should_close(cx, move |_, cx| guard.update(cx, |s, cx| s.request_close(cx)));
-            cx.new(|cx| Workspace::new(&studio, repo, window, cx))
+            cx.new(|cx| Workspace::new(&studio, project.root.clone(), window, cx))
         })
         .detach_and_log_err(cx);
         cx.on_window_closed(|cx, _| {

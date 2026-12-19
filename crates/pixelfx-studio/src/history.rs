@@ -4,7 +4,7 @@
 //! the next start; a session's owner lock (`.lock`, held for its lifetime) keeps another Studio from deleting it.
 
 use crate::edit::hash;
-use crate::scan::FX_DIR;
+use crate::project::Project;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -90,7 +90,7 @@ impl From<io::Error> for RevertError {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Indexed {
-    /// No effect file was created or removed.
+    /// No effect or helper file was created or removed.
     NotNeeded,
     Ran,
     Failed(String),
@@ -121,7 +121,7 @@ pub struct FileDiff {
 }
 
 pub struct History {
-    repo: PathBuf,
+    project: Project,
     dir: PathBuf,
     entries: Vec<Entry>,
     next: u32,
@@ -143,8 +143,8 @@ fn owner_alive(dir: &Path) -> bool {
 impl History {
     /// Start a session: remove the session directories whose owner is dead (a crash left them), make this one. `index_cmd` is the
     /// `pixelfx` binary a revert runs `index` with.
-    pub fn start(repo: &Path, index_cmd: Option<PathBuf>) -> io::Result<History> {
-        let root = crate::preview::studio_dir(repo).join("history");
+    pub fn start(project: &Project, index_cmd: Option<PathBuf>) -> io::Result<History> {
+        let root = crate::preview::studio_dir(&project.root).join("history");
         let millis = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis());
         // the counter keeps two sessions of one process apart when they start in the same millisecond
         static SESSIONS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -165,7 +165,7 @@ impl History {
                 std::fs::remove_dir_all(&p)?;
             }
         }
-        Ok(History { repo: repo.to_path_buf(), dir, entries: Vec::new(), next: 1, index_cmd, _lock: lock })
+        Ok(History { project: project.clone(), dir, entries: Vec::new(), next: 1, index_cmd, _lock: lock })
     }
     pub fn dir(&self) -> &Path {
         &self.dir
@@ -179,15 +179,15 @@ impl History {
     }
 
     fn rel(&self, p: &Path) -> PathBuf {
-        p.strip_prefix(&self.repo).unwrap_or(p).to_path_buf()
+        p.strip_prefix(&self.project.root).unwrap_or(p).to_path_buf()
     }
 
     /// The files `scope` covers that exist now, relative to the repository.
     fn covered(&self, scope: &Scope) -> io::Result<Vec<PathBuf>> {
         let mut out: Vec<PathBuf> = scope.files.iter().map(|f| self.rel(f)).collect();
         if scope.tree {
-            walk(&self.repo, Path::new(FX_DIR), &mut out)?;
-            for f in ["README.md", "docs/CATALOG.md"] {
+            walk(&self.project.root, self.project.fx_rel(), &mut out)?;
+            for f in self.project.tracked() {
                 out.push(PathBuf::from(f));
             }
         }
@@ -202,7 +202,7 @@ impl History {
         self.next += 1;
         let mut before = BTreeMap::new();
         for rel in self.covered(scope)? {
-            let src = self.repo.join(&rel);
+            let src = self.project.root.join(&rel);
             match std::fs::read(&src) {
                 Ok(bytes) => {
                     let dst = self.dir.join(n.to_string()).join(&rel);
@@ -229,7 +229,7 @@ impl History {
         let mut changes = Vec::new();
         for rel in paths {
             let was = p.before.get(&rel).copied().flatten();
-            let now = match std::fs::read(self.repo.join(&rel)) {
+            let now = match std::fs::read(self.project.root.join(&rel)) {
                 Ok(b) => Some(hash(&b)),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => None,
                 Err(e) => return Err(e),
@@ -256,7 +256,7 @@ impl History {
     }
 
     fn current_hash(&self, rel: &Path) -> Option<u64> {
-        std::fs::read(self.repo.join(rel)).ok().map(|b| hash(&b))
+        std::fs::read(self.project.root.join(rel)).ok().map(|b| hash(&b))
     }
 
     /// The files whose content is not what the entry left.
@@ -280,7 +280,7 @@ impl History {
             .iter()
             .map(|c| {
                 let old = (c.kind != ChangeKind::Created).then(|| text(self.dir.join(n.to_string()).join(&c.path))).flatten();
-                let now = text(self.repo.join(&c.path));
+                let now = text(self.project.root.join(&c.path));
                 FileDiff { path: c.path.clone(), patch: crate::textdiff::unified(&c.path.to_string_lossy(), old.as_deref(), now.as_deref()) }
             })
             .collect())
@@ -299,22 +299,24 @@ impl History {
         let pending = self.begin(&format!("Revert: {}", entry.label), &scope)?;
         let (mut restored, mut removed, mut effect_changed) = (Vec::new(), Vec::new(), false);
         for c in &entry.changes {
-            let dst = self.repo.join(&c.path);
+            let dst = self.project.root.join(&c.path);
             match c.kind {
                 ChangeKind::Created => {
+                    effect_changed |= self.mounted(&c.path, std::fs::read(&dst).ok().as_deref());
                     match std::fs::remove_file(&dst) {
                         Ok(()) => {}
                         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                         Err(e) => return Err(e.into()),
                     }
                     removed.push(c.path.clone());
-                    effect_changed |= is_effect_file(&c.path);
                 }
                 ChangeKind::Modified | ChangeKind::Deleted => {
+                    let now = std::fs::read(&dst).ok();
                     std::fs::create_dir_all(dst.parent().expect("a file path"))?;
-                    std::fs::copy(self.dir.join(n.to_string()).join(&c.path), &dst)?;
+                    let snap = self.dir.join(n.to_string()).join(&c.path);
+                    std::fs::copy(&snap, &dst)?;
                     restored.push(c.path.clone());
-                    effect_changed |= c.kind == ChangeKind::Deleted && is_effect_file(&c.path);
+                    effect_changed |= self.mounted(&c.path, now.as_deref()) != self.mounted(&c.path, std::fs::read(&dst).ok().as_deref());
                 }
             }
         }
@@ -326,10 +328,38 @@ impl History {
         Ok(Reverted { restored, removed, entry: rev, index })
     }
 
+    /// Whether `pixelfx index` mounts the file `rel` with this content (`None`: it does not exist): a registry file,
+    /// and an effect that is not a draft (an empty or whitespace-only file is left out).
+    fn mounted(&self, rel: &Path, content: Option<&[u8]>) -> bool {
+        let Some(bytes) = content else { return false };
+        let helper = rel.file_name().is_some_and(|f| f.to_string_lossy().starts_with('_'));
+        is_registry_file(rel, self.project.fx_rel()) && (helper || !crate::scan::is_draft_bytes(bytes))
+    }
+
+    /// The turn that became entry `n` ended: run `pixelfx index` when it changed whether the registry mounts a file
+    /// (an effect that is not a draft, or a `_*.rs` helper), as a revert does. A safety net: the preview mirrors helpers directly, so it
+    /// builds either way while the game's `index.rs` would never mount a new `_lib.rs`.
+    pub fn reindex_if_needed(&self, n: u32) -> Indexed {
+        let Some(entry) = self.entry(n) else { return Indexed::NotNeeded };
+        let flips = |c: &Change| {
+            let before = (c.kind != ChangeKind::Created).then(|| std::fs::read(self.dir.join(n.to_string()).join(&c.path)).ok()).flatten();
+            let after = std::fs::read(self.project.root.join(&c.path)).ok();
+            self.mounted(&c.path, before.as_deref()) != self.mounted(&c.path, after.as_deref())
+        };
+        if entry.changes.iter().any(flips) {
+            self.run_index()
+        } else {
+            Indexed::NotNeeded
+        }
+    }
+
     /// `pixelfx index` in the repository: the registry, catalog and README follow the effect files.
     fn run_index(&self) -> Indexed {
         let Some(cmd) = &self.index_cmd else { return Indexed::Failed("the pixelfx binary was not found; run `pixelfx index`".into()) };
-        match std::process::Command::new(cmd).arg("index").current_dir(&self.repo).env("PIXELFX_ROOT", &self.repo).output() {
+        let mut c = std::process::Command::new(cmd);
+        c.arg("index");
+        self.project.cli_env(&mut c);
+        match c.output() {
             Ok(o) if o.status.success() => Indexed::Ran,
             Ok(o) => Indexed::Failed(format!("`pixelfx index` failed: {}", String::from_utf8_lossy(&o.stderr).trim())),
             Err(e) => Indexed::Failed(format!("could not run {}: {e}", cmd.display())),
@@ -353,11 +383,14 @@ impl Drop for History {
     }
 }
 
-/// `<fx dir>/<category>/<name>.rs` with neither part starting with `_`: a file the registry lists.
-fn is_effect_file(rel: &Path) -> bool {
-    let Ok(rest) = rel.strip_prefix(FX_DIR) else { return false };
+/// A file `index.rs` mounts: a `.rs` file under the effects directory at any depth, in folders none of which starts
+/// with `_` (an effect, or a `_*.rs` helper such as `_lib.rs`). A file directly in the effects directory counts only
+/// when it is a helper: `index.rs` and the repository's `categories.rs` are not mounted by the registry.
+fn is_registry_file(rel: &Path, fx_rel: &Path) -> bool {
+    let Ok(rest) = rel.strip_prefix(fx_rel) else { return false };
     let parts: Vec<_> = rest.components().map(|c| c.as_os_str().to_string_lossy()).collect();
-    matches!(parts.as_slice(), [cat, file] if !cat.starts_with('_') && !file.starts_with('_') && file.ends_with(".rs"))
+    let Some((file, folders)) = parts.split_last() else { return false };
+    file.ends_with(".rs") && folders.iter().all(|f| !f.starts_with('_')) && (!folders.is_empty() || file.starts_with('_'))
 }
 
 /// Every file under `repo/dir`, relative to `repo`.
@@ -393,7 +426,8 @@ fn prune_empty_dirs(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::Tmp;
+    use crate::scan::FX_DIR;
+    use crate::testutil::{game_project, Tmp};
 
     const TORCH: &str = "fire/torch.rs";
     const FIREBALL: &str = "fire/fireball.rs";
@@ -435,7 +469,7 @@ mod tests {
         repo(&tmp);
         tmp.put("target/studio/history/1234-1/1/crates/x.rs", "left by a crash");
         tmp.put("target/studio/history/other/note", "x");
-        let h = History::start(tmp.path(), None).unwrap();
+        let h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
         assert_eq!(session_dirs(tmp.path()).len(), 1, "only this session's directory remains");
         assert!(h.dir().is_dir() && h.dir().starts_with(tmp.join("target/studio/history")));
         let dir = h.dir().to_path_buf();
@@ -448,11 +482,11 @@ mod tests {
     fn a_live_sessions_directory_survives_another_session_starting() {
         let tmp = Tmp::new("hist-live");
         repo(&tmp);
-        let mut first = History::start(tmp.path(), None).unwrap();
+        let mut first = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
         let p = first.begin("tune", &Scope::file(fx(TORCH))).unwrap();
         std::fs::write(tmp.join(fx(TORCH)), "let a = 9.5;\n").unwrap();
         let n = first.finish(p).unwrap().expect("a change");
-        let second = History::start(tmp.path(), None).unwrap();
+        let second = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
         assert_eq!(session_dirs(tmp.path()).len(), 2, "both sessions keep their directory");
         assert!(first.dir().is_dir() && second.dir().is_dir());
         // the first still reverts from its snapshots
@@ -470,7 +504,7 @@ mod tests {
         // what a crashed Studio leaves: snapshots and a lock file nobody holds
         tmp.put("target/studio/history/4242-1/.lock", "");
         tmp.put("target/studio/history/4242-1/1/crates/x.rs", "left by a crash");
-        let h = History::start(tmp.path(), None).unwrap();
+        let h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
         assert_eq!(session_dirs(tmp.path()), [h.dir().file_name().unwrap().to_string_lossy().into_owned()]);
     }
 
@@ -479,7 +513,7 @@ mod tests {
         let tmp = Tmp::new("hist-drop");
         repo(&tmp);
         let dir = {
-            let h = History::start(tmp.path(), None).unwrap();
+            let h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
             h.dir().to_path_buf()
         };
         assert!(!dir.exists());
@@ -489,7 +523,7 @@ mod tests {
     fn snapshot_change_revert_restores_the_bytes() {
         let tmp = Tmp::new("hist-revert");
         repo(&tmp);
-        let mut h = History::start(tmp.path(), None).unwrap();
+        let mut h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
         let p = h.begin("tune", &Scope::file(fx(TORCH))).unwrap();
         std::fs::write(tmp.join(fx(TORCH)), "let a = 9.5;\n").unwrap();
         let n = h.finish(p).unwrap().expect("a change");
@@ -507,7 +541,7 @@ mod tests {
     fn a_revert_is_snapshotted_so_it_can_be_reverted() {
         let tmp = Tmp::new("hist-revert-revert");
         repo(&tmp);
-        let mut h = History::start(tmp.path(), None).unwrap();
+        let mut h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
         let p = h.begin("tune", &Scope::file(fx(TORCH))).unwrap();
         std::fs::write(tmp.join(fx(TORCH)), "let a = 9.5;\n").unwrap();
         let n = h.finish(p).unwrap().unwrap();
@@ -521,7 +555,7 @@ mod tests {
     fn only_the_files_that_changed_are_kept() {
         let tmp = Tmp::new("hist-prune");
         repo(&tmp);
-        let mut h = History::start(tmp.path(), None).unwrap();
+        let mut h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
         let p = h.begin("agent turn", &Scope::tree()).unwrap();
         let snap = h.dir().join("1");
         assert!(snap.join(fx(TORCH)).is_file() && snap.join(fx("ice/shard.rs")).is_file() && snap.join("README.md").is_file() && snap.join("docs/CATALOG.md").is_file());
@@ -537,7 +571,7 @@ mod tests {
     fn a_snapshot_with_no_change_leaves_no_entry_and_no_directory() {
         let tmp = Tmp::new("hist-noop");
         repo(&tmp);
-        let mut h = History::start(tmp.path(), None).unwrap();
+        let mut h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
         let p = h.begin("noop", &Scope::tree()).unwrap();
         assert_eq!(h.finish(p).unwrap(), None);
         assert!(h.entries().is_empty());
@@ -548,7 +582,7 @@ mod tests {
     fn revert_refuses_a_file_edited_later_unless_forced() {
         let tmp = Tmp::new("hist-refuse");
         repo(&tmp);
-        let mut h = History::start(tmp.path(), None).unwrap();
+        let mut h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
         let p = h.begin("turn", &Scope::tree()).unwrap();
         std::fs::write(tmp.join(fx(TORCH)), "let a = 9.5;\n").unwrap();
         std::fs::write(tmp.join(fx(FIREBALL)), "let b = 9.5;\n").unwrap();
@@ -570,13 +604,15 @@ mod tests {
         let tmp = Tmp::new("hist-created");
         repo(&tmp);
         let cli = fake_cli(&tmp);
-        let mut h = History::start(tmp.path(), Some(cli)).unwrap();
+        let mut h = History::start(&Project::pixelfx(tmp.path()), Some(cli)).unwrap();
         let p = h.begin("turn", &Scope::tree()).unwrap();
         tmp.put(&fx("fire/new-one.rs"), "let n = 1.0;\n");
         tmp.put(&fx("fire/_scratch.rs"), "helper\n");
         let n = h.finish(p).unwrap().unwrap();
         let kinds: Vec<_> = h.entry(n).unwrap().changes.iter().map(|c| (c.path.to_string_lossy().into_owned(), c.kind)).collect();
         assert_eq!(kinds, [(fx("fire/_scratch.rs"), ChangeKind::Created), (fx("fire/new-one.rs"), ChangeKind::Created)]);
+        assert_eq!(h.reindex_if_needed(n), Indexed::Ran, "the turn made an effect");
+        std::fs::remove_file(tmp.join("index-ran")).unwrap();
 
         let r = h.revert(n, false).unwrap();
         assert!(!tmp.join(fx("fire/new-one.rs")).exists() && !tmp.join(fx("fire/_scratch.rs")).exists());
@@ -587,17 +623,27 @@ mod tests {
     }
 
     #[test]
-    fn index_is_not_run_for_a_helper_alone_and_runs_when_an_effect_comes_back() {
+    fn index_runs_for_a_helper_that_came_or_went_but_not_for_one_that_changed() {
         let tmp = Tmp::new("hist-index");
         repo(&tmp);
         let cli = fake_cli(&tmp);
-        let mut h = History::start(tmp.path(), Some(cli)).unwrap();
-        // a helper file created and reverted: no effect involved
-        let p = h.begin("helper", &Scope::tree()).unwrap();
-        tmp.put(&fx("fire/_scratch.rs"), "helper\n");
+        let mut h = History::start(&Project::pixelfx(tmp.path()), Some(cli)).unwrap();
+        // a helper that is only edited: the registry does not change
+        tmp.put(&fx("fire/_lib.rs"), "helper\n");
+        let p = h.begin("tune helper", &Scope::tree()).unwrap();
+        tmp.put(&fx("fire/_lib.rs"), "helper 2\n");
         let n = h.finish(p).unwrap().unwrap();
+        assert_eq!(h.reindex_if_needed(n), Indexed::NotNeeded);
         assert_eq!(h.revert(n, false).unwrap().index, Indexed::NotNeeded);
         assert!(!tmp.join("index-ran").exists());
+        // a helper created: the registry has to mount it, and a revert mounts it no more
+        let p = h.begin("extract", &Scope::tree()).unwrap();
+        tmp.put(&fx("fire/deeper/_lib.rs"), "helper\n");
+        let n = h.finish(p).unwrap().unwrap();
+        assert_eq!(h.reindex_if_needed(n), Indexed::Ran);
+        assert_eq!(h.revert(n, false).unwrap().index, Indexed::Ran);
+        assert!(!tmp.join(fx("fire/deeper/_lib.rs")).exists());
+        std::fs::remove_file(tmp.join("index-ran")).unwrap();
         // an effect file deleted: reverting brings it back
         let p = h.begin("delete", &Scope::tree()).unwrap();
         std::fs::remove_file(tmp.join(fx(FIREBALL))).unwrap();
@@ -612,10 +658,51 @@ mod tests {
     }
 
     #[test]
+    fn index_runs_when_a_change_turns_a_draft_into_an_effect_or_back_and_not_for_a_draft_that_came_or_went() {
+        let tmp = Tmp::new("hist-draft");
+        repo(&tmp);
+        let cli = fake_cli(&tmp);
+        let mut h = History::start(&Project::pixelfx(tmp.path()), Some(cli)).unwrap();
+        let ran = || tmp.join("index-ran").exists();
+        // a creation turn that leaves the placeholder empty: the registry does not mount it, so there is nothing to do
+        let p = h.begin("New effect", &Scope::tree()).unwrap();
+        tmp.put(&fx("fire/draft.rs"), "");
+        let created = h.finish(p).unwrap().unwrap();
+        assert_eq!(h.reindex_if_needed(created), Indexed::NotNeeded);
+        // a second turn fills it: now the registry has to mount it
+        let p = h.begin("Write it", &Scope::tree()).unwrap();
+        tmp.put(&fx("fire/draft.rs"), "let d = 1.0;\n");
+        let filled = h.finish(p).unwrap().unwrap();
+        assert_eq!(h.entry(filled).unwrap().changes[0].kind, ChangeKind::Modified);
+        assert!(!ran());
+        assert_eq!(h.reindex_if_needed(filled), Indexed::Ran);
+        std::fs::remove_file(tmp.join("index-ran")).unwrap();
+        // reverting it empties the file again: the registry must drop it
+        assert_eq!(h.revert(filled, false).unwrap().index, Indexed::Ran);
+        assert_eq!(tmp.read(&fx("fire/draft.rs")), "");
+        std::fs::remove_file(tmp.join("index-ran")).unwrap();
+        // an edit between two real effects, and reverting the draft's creation, change nothing for the registry
+        let p = h.begin("tune", &Scope::tree()).unwrap();
+        tmp.put(&fx(TORCH), "let a = 2.0;\n");
+        let tuned = h.finish(p).unwrap().unwrap();
+        assert_eq!(h.reindex_if_needed(tuned), Indexed::NotNeeded);
+        assert_eq!(h.revert(created, true).unwrap().index, Indexed::NotNeeded);
+        assert!(!ran());
+    }
+
+    #[test]
+    fn registry_files_are_effects_and_helpers_at_any_depth_but_not_the_index() {
+        let fx_rel = Path::new("fx/src/fx");
+        let is = |p: &str| is_registry_file(Path::new(p), fx_rel);
+        assert!(is("fx/src/fx/fire/torch.rs") && is("fx/src/fx/weapons/guns/smg.rs") && is("fx/src/fx/weapons/guns/_lib.rs") && is("fx/src/fx/_lib.rs"));
+        assert!(!is("fx/src/fx/index.rs") && !is("fx/src/fx/categories.rs") && !is("fx/src/fx/_private/x.rs") && !is("fx/src/fx/fire/notes.txt") && !is("other/fire/torch.rs"));
+    }
+
+    #[test]
     fn a_missing_cli_is_reported_not_fatal() {
         let tmp = Tmp::new("hist-nocli");
         repo(&tmp);
-        let mut h = History::start(tmp.path(), None).unwrap();
+        let mut h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
         let p = h.begin("turn", &Scope::tree()).unwrap();
         tmp.put(&fx("fire/new-one.rs"), "x\n");
         let n = h.finish(p).unwrap().unwrap();
@@ -628,7 +715,7 @@ mod tests {
     fn an_entrys_diff_is_the_snapshot_against_the_file_now() {
         let tmp = Tmp::new("hist-diff");
         repo(&tmp);
-        let mut h = History::start(tmp.path(), None).unwrap();
+        let mut h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
         let p = h.begin("turn", &Scope::tree()).unwrap();
         std::fs::write(tmp.join(fx(TORCH)), "let a = 9.5;\n").unwrap();
         tmp.put(&fx("fire/new-one.rs"), "n\n");
@@ -645,7 +732,7 @@ mod tests {
     fn entries_are_numbered_in_order_and_a_file_scope_sees_a_created_file() {
         let tmp = Tmp::new("hist-order");
         repo(&tmp);
-        let mut h = History::start(tmp.path(), None).unwrap();
+        let mut h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
         let p1 = h.begin("one", &Scope::file(tmp.join(fx(TORCH)))).unwrap();
         std::fs::write(tmp.join(fx(TORCH)), "let a = 2.5;\n").unwrap();
         let n1 = h.finish(p1).unwrap().unwrap();
@@ -656,5 +743,30 @@ mod tests {
         assert_eq!(h.entries().iter().map(|e| e.label.as_str()).collect::<Vec<_>>(), ["one", "two"]);
         assert_eq!(h.entry(n2).unwrap().changes[0].kind, ChangeKind::Created);
         assert!(h.entry(n1).unwrap().time <= h.entry(n2).unwrap().time);
+    }
+
+    #[test]
+    fn a_game_tree_is_its_effects_directory_and_the_cli_is_told_where_it_is() {
+        let tmp = Tmp::new("hist-game");
+        let g = game_project(tmp.path(), false);
+        tmp.put("fx/src/fx/fire/torch.rs", "let a = 1.5;\n");
+        tmp.put("fx/src/fx/index.rs", "// index\n");
+        tmp.put("README.md", "readme\n");
+        let cli = tmp.put("bin/pixelfx", "#!/bin/sh\necho \"$PIXELFX_FX_DIR\" > \"$PWD/seen\"\n");
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mut h = History::start(&g, Some(cli)).unwrap();
+        let p = h.begin("turn", &Scope::tree()).unwrap();
+        tmp.put("fx/src/fx/fire/new-one.rs", "x\n");
+        tmp.put("fx/src/fx/weapons/guns/_lib.rs", "pub fn a() {}\n");
+        tmp.put("README.md", "changed\n");
+        let n = h.finish(p).unwrap().unwrap();
+        let paths: Vec<_> = h.entry(n).unwrap().changes.iter().map(|c| c.path.to_string_lossy().into_owned()).collect();
+        assert_eq!(paths, ["fx/src/fx/fire/new-one.rs", "fx/src/fx/weapons/guns/_lib.rs"], "README.md is not part of a game's tree; folders of any depth are");
+        assert_eq!(h.revert(n, false).unwrap().index, Indexed::Ran);
+        assert_eq!(tmp.read("seen").trim(), tmp.join("fx/src/fx").display().to_string());
+        assert!(!tmp.join("fx/src/fx/fire/new-one.rs").exists() && !tmp.join("fx/src/fx/weapons/guns/_lib.rs").exists());
     }
 }

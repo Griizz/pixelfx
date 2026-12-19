@@ -32,7 +32,7 @@ fn sample() -> Vec<(String, String)> {
 
 fn check(id: &str) {
     let entry = scan(&fx_dir(&repo())).into_iter().find(|e| e.id == id).unwrap();
-    let b = build_preview(&repo(), &entry).unwrap();
+    let b = build_preview(&pixelfx(), &entry).unwrap();
     assert!(b.result.success, "{id} did not build:\n{}", b.result.diagnostics.iter().map(|d| d.rendered.as_str()).collect::<String>());
     let mut sup = Supervisor::spawn(b.result.executable.as_ref().unwrap(), Duration::from_secs(120)).unwrap();
     sup.wait_ready(Duration::from_secs(60)).unwrap();

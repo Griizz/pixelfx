@@ -33,7 +33,7 @@ fn opening_an_effect_builds_it_and_fills_the_preview() {
     if !have_cargo() {
         return;
     }
-    let session = Session::start(repo());
+    let session = Session::start(pixelfx());
     let mut state = PreviewState::default();
     open(&session, &mut state, &fixture("fx_draw"));
     pump(&session, &mut state, |s| s.ready.is_some() && !s.is_rendering());
@@ -63,7 +63,7 @@ fn a_panic_is_a_banner_with_the_original_location_and_the_preview_recovers() {
     if !have_cargo() {
         return;
     }
-    let session = Session::start(repo());
+    let session = Session::start(pixelfx());
     let mut state = PreviewState::default();
     open(&session, &mut state, &fixture("fx_draw"));
     pump(&session, &mut state, |s| s.ready.is_some() && !s.is_rendering());
@@ -94,9 +94,9 @@ fn a_file_that_does_not_compile_is_a_build_banner_and_opening_another_effect_rep
     let broken = dir.join("broken.rs");
     let good = std::fs::read_to_string(fixture("fx_draw").path).unwrap();
     std::fs::write(&broken, good.replace("p.disc(", "let _x: u8 = true;\n    p.disc(")).unwrap();
-    let entry = EffectEntry { id: "fixtures/session-broken".into(), path: broken, lib_path: None };
+    let entry = EffectEntry { id: "fixtures/session-broken".into(), path: broken, lib_paths: Vec::new(), draft: false };
 
-    let session = Session::start(repo());
+    let session = Session::start(pixelfx());
     let mut state = PreviewState::default();
     open(&session, &mut state, &entry);
     pump(&session, &mut state, |s| matches!(s.banner, Some(Banner::BuildFailed { .. })));
@@ -116,7 +116,7 @@ fn the_fit_box_shows_the_canvas_inside_a_margin_and_a_wider_fit_renders_with_mor
     if !have_cargo() {
         return;
     }
-    let session = Session::start(repo());
+    let session = Session::start(pixelfx());
     let mut state = PreviewState::default();
     open(&session, &mut state, &fixture("fx_reach"));
     pump(&session, &mut state, |s| s.ready.is_some() && !s.is_rendering());

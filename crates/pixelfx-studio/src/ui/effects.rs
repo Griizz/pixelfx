@@ -1,17 +1,21 @@
 //! The effect list: every effect by category in a scrolling list with a search box. Categories fold; an effect row
 //! shows what its chat is doing (see `effects_list` for the rows and `sessions::Symbol` for the marks).
 
-use super::app::{Studio, NEW_EFFECT};
+use super::app::Studio;
 use super::dock_panel;
-use crate::catalog::group;
-use crate::effects_list::{self, Row};
+use super::tree;
+use crate::catalog::matches;
+use crate::effects_list::{self, Row, View};
+use crate::project::Kind;
 use crate::sessions::Symbol;
+use crate::state::Selection;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _};
 use gpui_kit::{div, px, AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _, Subscription, Window};
 
 pub struct EffectsPanel {
@@ -19,9 +23,10 @@ pub struct EffectsPanel {
     search: Entity<InputState>,
     query: String,
     scroll: ScrollHandle,
-    /// What the list last showed, to redraw only when it changes: the open effect, whether it has unsaved edits, the
-    /// chats' state, and how often an effect was opened.
-    seen: (Option<String>, bool, bool, u64, u64),
+    /// What the list last showed, to redraw only when it changes: the selection, whether the open effect has unsaved
+    /// edits, whether an effect is being created, the chats' state, how often an effect was opened, and how many
+    /// helper maps were read, and how often the effect files changed.
+    seen: (Option<String>, bool, bool, u64, u64, u64, u64),
     /// The opening the list has scrolled to.
     scrolled: u64,
     focus: FocusHandle,
@@ -37,7 +42,7 @@ impl EffectsPanel {
             subs.push(cx.observe(studio, |this: &mut EffectsPanel, studio, cx| {
                 let seen = {
                     let s = studio.read(cx);
-                    (s.state.id.clone(), s.editor.dirty(), s.creating().is_some(), s.sessions.rev(), s.reveal_gen)
+                    (s.chat_key(), s.editor.dirty(), s.creating().is_some(), s.sessions.rev(), s.reveal_gen, s.helpers.gen(), s.fx_rev)
                 };
                 if seen != this.seen {
                     this.seen = seen;
@@ -54,7 +59,7 @@ impl EffectsPanel {
                 InputEvent::PressEnter { .. } => {
                     let first = {
                         let s = this.studio.read(cx);
-                        group(&s.entries, &this.query).first().and_then(|g| g.entries.first()).map(|e| e.id.clone())
+                        s.entries.iter().find(|e| matches(&e.id, &this.query)).map(|e| e.id.clone())
                     };
                     if let Some(id) = first {
                         this.studio.update(cx, |s, cx| s.open(&id, cx));
@@ -62,7 +67,7 @@ impl EffectsPanel {
                 }
                 _ => {}
             }));
-            EffectsPanel { studio: studio.clone(), search, query: String::new(), scroll: ScrollHandle::new(), seen: (None, false, false, 0, 0), scrolled: 0, focus: cx.focus_handle(), _subs: subs }
+            EffectsPanel { studio: studio.clone(), search, query: String::new(), scroll: ScrollHandle::new(), seen: (None, false, false, 0, 0, 0, 0), scrolled: 0, focus: cx.focus_handle(), _subs: subs }
         })
     }
 }
@@ -86,11 +91,20 @@ fn mark(id: String, sym: Symbol, cx: &App) -> Option<AnyElement> {
 impl Render for EffectsPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = cx.theme().colors;
-        let (rows, dirty, busy, gen) = {
+        let (rows, dirty, busy, gen, project_name, project_root, game, selected_lib) = {
             let studio = self.studio.read(cx);
-            let groups = group(&studio.entries, &self.query);
-            let rows = effects_list::rows(&groups, &studio.folds, !self.query.trim().is_empty(), studio.state.id.as_deref(), &studio.sessions.symbols());
-            (rows, studio.editor.dirty(), studio.creating().is_some(), studio.reveal_gen)
+            // the open effect marks the helper files it uses; a helper or a pending effect has no marks
+            let open = match &studio.selection {
+                Some(Selection::Effect(id)) => Some(id.as_str()),
+                _ => None,
+            };
+            let used = open.map(|id| studio.helpers.map().used_by(id)).unwrap_or_default();
+            let rows = effects_list::rows(&studio.tree, &View { folds: &studio.folds, query: &self.query, open, used_by_open: &used, symbols: &studio.sessions.symbols() });
+            let selected_lib = match &studio.selection {
+                Some(Selection::Helper(p)) => Some(p.clone()),
+                _ => None,
+            };
+            (rows, studio.editor.dirty(), studio.creating().is_some(), studio.reveal_gen, studio.project.name.clone(), studio.project.root.display().to_string(), studio.project.kind == Kind::Game, selected_lib)
         };
         // the effect that was just opened comes into view
         if gen != self.scrolled {
@@ -99,65 +113,114 @@ impl Render for EffectsPanel {
             }
             self.scrolled = gen;
         }
-        let mut list = div().id("effects-list").size_full().overflow_y_scroll().track_scroll(&self.scroll).flex().flex_col();
+        let mut list = div().id("effects-list").size_full().overflow_y_scroll().track_scroll(&self.scroll).flex().flex_col().py_1();
         for (i, row) in rows.into_iter().enumerate() {
             let studio = self.studio.clone();
             list = list.child(match row {
-                Row::Header { category, count, collapsed, symbol } => {
-                    let cat = category.clone();
-                    div()
-                        .id(("effects-category", i))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_1()
-                        .px_2()
-                        .py_1p5()
-                        .mt_1()
-                        .bg(c.muted)
-                        .border_b_1()
-                        .border_color(c.border)
+                Row::Folder { path, name, depth, count, collapsed, symbol } => {
+                    let folder = path.clone();
+                    let (menu_studio, menu_folder) = (studio.clone(), path.clone());
+                    tree::row(("effects-category", i), depth, cx)
                         .text_color(c.foreground)
-                        .cursor_pointer()
-                        .hover(|s| s.bg(c.list_hover))
-                        .child(Icon::new(if collapsed { IconName::ChevronRight } else { IconName::ChevronDown }).small())
-                        .child(div().flex_1().min_w(px(0.)).overflow_hidden().whitespace_nowrap().text_sm().font_semibold().child(category.to_uppercase()))
+                        .child(tree::chevron(collapsed, cx))
+                        .child(tree::folder_icon(collapsed, cx))
+                        .child(div().flex_1().min_w(px(0.)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(name))
                         .children(mark(format!("effects-category-mark-{i}"), symbol, cx))
                         .child(div().flex_none().text_xs().text_color(c.muted_foreground).child(count.to_string()))
-                        .on_click(move |_, _, cx: &mut App| studio.update(cx, |s, cx| s.toggle_fold(&cat, cx)))
+                        .on_click(move |_, _, cx: &mut App| studio.update(cx, |s, cx| s.toggle_fold(&folder, cx)))
+                        .context_menu(move |menu, _, _| tree_menu(menu, &menu_studio, &menu_folder, game, busy, true))
                         .into_any_element()
                 }
-                Row::Effect { id, name, symbol, open } => {
+                Row::Helper { path, depth, used_by_open } => {
+                    let used = !used_by_open.is_empty();
+                    let selected = selected_lib.as_ref() == Some(&path);
+                    let mut row = tree::row(("effects-helper", i), depth, cx)
+                        .text_color(if selected { c.foreground } else { c.muted_foreground })
+                        .child(tree::slot())
+                        .child(Icon::new(IconName::BookOpen).small().text_color(if used { c.primary } else { c.muted_foreground }))
+                        .child(div().flex_1().min_w(px(0.)).overflow_hidden().whitespace_nowrap().text_ellipsis().child("_lib.rs"))
+                        .children(used.then(|| div().flex_none().size(px(7.)).rounded_full().bg(c.primary)))
+                        .on_click(move |_, _, cx: &mut App| studio.update(cx, |s, cx| s.show_helper(path.clone(), cx)));
+                    if used {
+                        row = row.tooltip(move |window, cx| {
+                            let names = used_by_open.clone();
+                            Tooltip::element(move |_, cx| {
+                                let c = cx.theme().colors;
+                                div().flex().flex_col().gap_0p5().child(div().text_xs().text_color(c.muted_foreground).child("Used by the open effect:")).children(names.iter().map(|n| div().text_sm().font_family("monospace").child(n.clone())))
+                            })
+                            .build(window, cx)
+                        });
+                    }
+                    if selected { row.bg(c.list_active).child(tree::accent_bar(cx)).into_any_element() } else { row.into_any_element() }
+                }
+                Row::Effect { id, name, depth, symbol, open, draft } => {
                     let target = id.clone();
-                    let row = div()
-                        .id(("effects-row", i))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_1()
-                        .pl_6()
-                        .pr_2()
-                        .py_1()
-                        .text_sm()
+                    let (menu_studio, menu_folder) = (studio.clone(), id.rsplit_once('/').map_or_else(String::new, |(f, _)| f.to_string()));
+                    let label = if dirty && open { format!("{name} *") } else { name };
+                    let icon = Icon::new(IconName::FileText).small().text_color(if open { c.primary } else { c.muted_foreground });
+                    let mut text = div().flex_1().min_w(px(0.)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(label);
+                    if draft {
+                        text = text.italic().text_color(c.muted_foreground);
+                    } else if open {
+                        text = text.font_semibold();
+                    }
+                    let row = tree::row(("effects-row", i), depth, cx)
                         .text_color(c.foreground)
-                        .cursor_pointer()
-                        .hover(|s| s.bg(c.list_hover))
-                        .child(div().flex_1().min_w(px(0.)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(if dirty && open { format!("{name} *") } else { name }))
+                        .child(tree::slot())
+                        .child(icon)
+                        .child(text)
+                        .children(draft.then(|| tree::draft_tag(cx)))
                         .children(mark(format!("effects-mark-{i}"), symbol, cx))
                         .on_click(move |_, _, cx: &mut App| studio.update(cx, |s, cx| s.open(&target, cx)));
-                    if open { row.bg(c.list_active).into_any_element() } else { row.into_any_element() }
+                    let row = if open { row.bg(c.list_active).child(tree::accent_bar(cx)) } else { row };
+                    row.context_menu(move |menu, _, _| tree_menu(menu, &menu_studio, &menu_folder, game, busy, true)).into_any_element()
                 }
             });
         }
-        let opener = self.studio.clone();
+        let list_studio = self.studio.clone();
+        let list = list.context_menu(move |menu, _, _| tree_menu(menu, &list_studio, "", game, busy, false));
+        let picker = self.studio.clone();
         let header = div()
             .px_2()
             .py_1()
             .flex()
             .flex_col()
             .gap_1()
-            .child(div().flex().flex_row().child(Button::new("new-effect").small().label(NEW_EFFECT).tooltip("Write a scaffold for a new effect with `pixelfx new`").disabled(busy).on_click(move |_, _, cx: &mut App| opener.update(cx, |s, cx| s.open_create_dialog(cx)))))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id("project-name")
+                            .flex_1()
+                            .min_w(px(0.))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_xs()
+                            .text_color(c.muted_foreground)
+                            .child(project_name)
+                            .tooltip(move |window, cx| Tooltip::new(project_root.clone()).build(window, cx)),
+                    )
+                    .child(Button::new("open-project").small().label("Open project…").on_click(move |_, _, cx: &mut App| picker.update(cx, |s, cx| s.pick_project(cx)))),
+            )
             .child(Input::new(&self.search).small().cleanable(true));
         div().size_full().flex().flex_col().child(header).child(div().flex_1().min_h(px(0.)).relative().child(list).vertical_scrollbar(&self.scroll))
     }
+}
+
+/// The context menu of a row or of the list's empty space: a new effect in the folder, a new folder in it (a game
+/// only). `here` words them for a row; the list's own is not about a folder.
+fn tree_menu(menu: PopupMenu, studio: &Entity<Studio>, folder: &str, game: bool, busy: bool, here: bool) -> PopupMenu {
+    let (s, f) = (studio.clone(), folder.to_string());
+    let target = |f: &str| (!f.is_empty()).then(|| f.to_string());
+    let mut menu = menu.item(PopupMenuItem::new(if here { "New effect here…" } else { "New effect…" }).disabled(busy).on_click(move |_, _, cx: &mut App| s.update(cx, |s, cx| s.open_create_dialog_in(target(&f).as_deref(), cx))));
+    if game {
+        let (s, f) = (studio.clone(), folder.to_string());
+        menu = menu.item(PopupMenuItem::new(if here { "New folder here…" } else { "New folder…" }).on_click(move |_, _, cx: &mut App| s.update(cx, |s, cx| s.open_folder_dialog(target(&f).as_deref(), cx))));
+    }
+    menu
 }
