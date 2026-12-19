@@ -25,7 +25,7 @@ use crate::editor::{Commit, Editor};
 use crate::knobs::MetaInput;
 use crate::layout_file;
 use crate::protocol::Plane;
-use crate::helpers::{HelperCache, HelperMap};
+use crate::helpers::HelperCache;
 use crate::project::{Kind, Project};
 use crate::projects::{self, Recent};
 use crate::scan::{tree, EffectEntry, Tree};
@@ -45,7 +45,7 @@ use gpui_kit::{
 use gpui_kit::base::dock::{register_panel, DockArea, DockAreaState, DockLayout, DockPlacement};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -132,6 +132,10 @@ pub struct Studio {
     /// What the agents' tool calls have sent that the tick has not served yet.
     bridge_rx: Receiver<Envelope>,
     captures: CaptureQueue,
+    /// Agent `studio_state` calls waiting for the helpers' map to catch up with the tree.
+    snapshot_waiters: Vec<Sender<Reply>>,
+    /// The open effect's helper chain changed in a rescan: it builds again on the next tick.
+    libs_changed: bool,
     /// The open effect's chat and the sessions as of the last tick: the panels redraw when either moves.
     chat_rev: (u64, u64),
     /// The effects list: the categories that are folded, and how often an effect was opened (the list scrolls to it).
@@ -197,6 +201,8 @@ impl Studio {
             sessions,
             bridge_rx,
             captures: CaptureQueue::default(),
+            snapshot_waiters: Vec::new(),
+            libs_changed: false,
             chat_rev: (0, 0),
             folds,
             reveal_gen: 0,
@@ -278,12 +284,8 @@ impl Studio {
     /// The helpers of `lib` and who uses them, from the map as last read (the Preview panel's: it may be a moment
     /// behind the files).
     pub fn helper_view(&self, lib: &Path) -> HelperView {
-        self.helper_view_of(lib, self.helpers.map())
-    }
-
-    fn helper_view_of(&self, lib: &Path, map: &HelperMap) -> HelperView {
         let rel = lib.strip_prefix(&self.project.root).unwrap_or(lib).display().to_string();
-        let helpers = map
+        let helpers = self.helpers.map()
             .helpers_of(lib)
             .into_iter()
             .map(|h| HelperItem { name: h.name, kind: h.kind.to_string(), line: h.line, doc: h.doc, users: h.users.into_iter().map(|(id, direct)| HelperUser { id, direct }).collect() })
@@ -392,16 +394,20 @@ impl Studio {
     /// The effect files changed under the watcher: look at the open one and keep the list of effects current.
     fn on_disk(&mut self, changes: &[crate::watch::Change], cx: &mut Context<Self>) {
         let fx = self.editor.on_disk_changes(changes);
-        let known = |p: &std::path::Path| self.entries.iter().any(|e| e.path == p) || self.tree.libs().iter().any(|(_, l)| *l == p);
+        let known = |p: &std::path::Path| self.tree.libs().iter().any(|(_, l)| *l == p);
         // an effect or a `_*.rs` helper that came or went changes the tree; a changed file may change who uses what
         let is_tree_file = |p: &std::path::Path| {
             let Ok(rest) = p.strip_prefix(&self.project.fx_dir) else { return false };
             let parts: Vec<_> = rest.components().map(|c| c.as_os_str().to_string_lossy()).collect();
             parts.split_last().is_some_and(|(file, dirs)| file.ends_with(".rs") && dirs.iter().all(|d| !d.starts_with('_')) && (!dirs.is_empty() || file.starts_with('_')))
         };
-        // a draft that gets content stops being one
-        let was_draft = |p: &std::path::Path| self.entries.iter().any(|e| e.draft && e.path == p);
-        if changes.iter().any(|c| is_tree_file(&c.path) && (known(&c.path) != c.hash.is_some() || was_draft(&c.path))) {
+        // a file that came, went, or turned into or out of a draft changes the list
+        let tree_changed = |c: &crate::watch::Change| {
+            let before = self.entries.iter().find(|e| e.path == c.path).map(|e| e.draft);
+            let now = c.hash.map(|_| std::fs::read(&c.path).is_ok_and(|b| crate::scan::is_draft_bytes(&b)));
+            crate::state::tree_changed(before, before.is_none() && known(&c.path), now)
+        };
+        if changes.iter().any(|c| is_tree_file(&c.path) && tree_changed(c)) {
             self.rescan();
         } else if changes.iter().any(|c| is_tree_file(&c.path)) {
             self.fx_rev += 1;
@@ -463,6 +469,15 @@ impl Studio {
         }
         if self.helpers.sync(self.fx_rev, &self.tree) {
             changed = true;
+        }
+        if !self.snapshot_waiters.is_empty() && self.helpers.is_current(self.fx_rev) {
+            for reply in std::mem::take(&mut self.snapshot_waiters) {
+                let _ = reply.send(Reply::Snapshot(Box::new(self.tool_snapshot())));
+            }
+        }
+        // a helper came or went above the open effect: it builds again with the new chain
+        if std::mem::take(&mut self.libs_changed) {
+            self.rebuild(cx);
         }
         self.sync_sessions();
         if self.creation_tick() | self.open_filled_draft(cx) | self.dialog.as_mut().is_some_and(|d| d.tick(&self.project.cli_home)) {
@@ -968,9 +983,8 @@ impl Studio {
     fn creation_tick(&mut self) -> bool {
         let Some(c) = &self.creation else { return false };
         let id = c.id().to_string();
-        // one stat per tick while the agent works; the tree is read again only once the file has content or the turn ended
-        let written = std::fs::metadata(self.project.root.join(c.rel())).is_ok_and(|m| m.len() > 0);
-        if written || !self.sessions.turn_active(&id) {
+        // while the agent works the watcher reports its writes (`on_disk`); the tree is read here once the turn ended
+        if !self.sessions.turn_active(&id) {
             self.rescan();
         }
         let creation = self.creation.as_ref().expect("checked above");
@@ -1021,6 +1035,11 @@ impl Studio {
             return;
         }
         let answer = match call {
+            // a helper's users come from the background map: the answer waits for the map of this revision
+            Call::Snapshot if matches!(self.selection, Some(Selection::Helper(_))) && !self.helpers.is_current(self.fx_rev) => {
+                self.snapshot_waiters.push(reply);
+                return;
+            }
             Call::Snapshot => Reply::Snapshot(Box::new(self.tool_snapshot())),
             Call::CheckEffect { id, cancel } => {
                 let Some(entry) = self.entries.iter().find(|e| e.id == id).cloned() else {
@@ -1130,9 +1149,7 @@ impl Studio {
     /// What `studio_state` and the handlers read: the open effect, or the helper or draft selected instead.
     fn tool_snapshot(&self) -> Snapshot {
         match &self.selection {
-            // what the agent is told must match the files: a map that is behind is read again here, not in the window
-            Some(Selection::Helper(lib)) if self.helpers.is_current(self.fx_rev) => Snapshot { helper: Some(self.helper_view(lib)), ..Snapshot::default() },
-            Some(Selection::Helper(lib)) => Snapshot { helper: Some(self.helper_view_of(lib, &HelperMap::build(&self.tree))), ..Snapshot::default() },
+            Some(Selection::Helper(lib)) => Snapshot { helper: Some(self.helper_view(lib)), ..Snapshot::default() },
             Some(Selection::Effect(id)) if self.is_draft(id) => Snapshot { waiting: Some(Waiting { id: id.clone(), path: self.draft_rel(id) }), ..Snapshot::default() },
             _ => host_bridge::snapshot(&self.editor, &self.state, &self.project.root),
         }
@@ -1152,6 +1169,10 @@ impl Studio {
             self.fx_rev += 1;
             self.entries = now.effects().into_iter().cloned().collect();
             self.tree = now;
+            let chain = self.editor.id().and_then(|id| self.entries.iter().find(|e| e.id == id)).map(|e| e.lib_paths.clone());
+            if let Some(chain) = chain {
+                self.libs_changed |= self.editor.sync_libs(&chain);
+            }
         }
     }
 
@@ -1199,9 +1220,15 @@ impl Studio {
             cx.notify();
             return false;
         }
+        // what the agent is told must match the files: the helpers' map is read in the background
+        if matches!(self.selection, Some(Selection::Helper(_))) && !self.helpers.is_current(self.fx_rev) {
+            self.chat_hint = Some("The helpers are being read again: try again in a moment.".to_string());
+            cx.notify();
+            return false;
+        }
         let context = self.tool_snapshot().context_header();
         let frame = self.state.playback.frame() + 1;
-        let effect_shown = matches!(self.selection, Some(Selection::Effect(_)));
+        let effect_shown = self.selection.as_ref().is_some_and(|s| s.is_previewed(s.id().is_some_and(|id| self.is_draft(id)), self.state.id.as_deref()));
         let image = if self.attach_frame && effect_shown { self.shown_png().map(|p| png_attachment(&p, frame)) } else { None };
         let label: String = format!("Agent: {}", text.lines().next().unwrap_or_default().chars().take(60).collect::<String>());
         let no_frame = self.attach_frame && effect_shown && image.is_none();
@@ -1489,7 +1516,7 @@ impl Workspace {
         for r in s.recents.iter().filter(|r| r.path != s.project.root) {
             command(PaletteRow::Recent(r.path.clone()), format!("Open project: {} ({})", r.name, r.path.display()));
         }
-        let open = s.state.id.clone();
+        let open = s.selection.as_ref().and_then(|sel| sel.id()).map(str::to_string);
         let commands = rows.len();
         rows.extend(ranked.iter().map(|e| (PaletteRow::Effect(e.id.clone()), e.id.clone())));
         let items: Vec<CommandItem> = rows.iter().enumerate().map(|(i, (_, label))| {

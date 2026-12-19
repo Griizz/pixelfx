@@ -23,7 +23,16 @@ use std::time::{Duration, Instant};
 pub fn index_command(project: &Project) -> String {
     match project.kind {
         Kind::Pixelfx => "pixelfx index".to_string(),
-        Kind::Game => format!("PIXELFX_FX_DIR={} {} index", project.fx_dir.display(), crate::create::cli_path(&project.cli_home).display()),
+        Kind::Game => format!("PIXELFX_FX_DIR={} {} index", sh_quote(&project.fx_dir.display().to_string()), sh_quote(&crate::create::cli_path(&project.cli_home).display().to_string())),
+    }
+}
+
+/// `s` as one shell word: unchanged when it holds only safe characters, else in single quotes.
+fn sh_quote(s: &str) -> String {
+    if !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-+=:,@%".contains(&b)) {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
     }
 }
 
@@ -44,12 +53,12 @@ pub fn agent_prompt(project: &Project) -> String {
     let (skill, new, lint) = match project.kind {
         Kind::Pixelfx => (
             "`skills/pixelfx/SKILL.md`".to_string(),
-            "A new effect is made with `pixelfx new <category>/<name>` (see the skill); the author opens it from the list and talks to it in its own chat.".to_string(),
+            "The author asks Studio for a new effect: Studio writes an empty placeholder file and starts your turn, and you write the effect into that file. Never run `pixelfx new` for it; run the index command below afterwards.".to_string(),
             "`studio_check` only says the file compiles and renders: the preview is a plain `cargo build` of a separate crate, which runs no clippy, and the repository's lint rules (`[workspace.lints]` in `Cargo.toml`) do not apply to it. The repository keeps `cargo clippy -p pixelfx-effects --all-targets -- -D warnings` clean (it takes a few seconds and builds only that crate). When the effect looks right, and again after any later edit of its file, run exactly that from the repository root and fix every lint it reports in the files you wrote, in the code, not with `#[allow]`; a lint fix must not change a pixel. If `cargo clippy` is not installed, say so in your answer instead of skipping it silently.".to_string(),
         ),
         Kind::Game => (
             format!("`{}/skills/pixelfx/SKILL.md`", project.cli_home.display()),
-            format!("This is a game project, not the pixelfx repository: its effects are the files `{}/<folder>/<name>.rs` (folders of any depth), and the `pixelfx` command-line tool of the skill does not know them, so `pixelfx render`, `check`, `act` and `sheets` do not apply here: look through `studio_check` and `studio_frames`. The author asks Studio for a new effect and you write the file.", project.fx_rel().display()),
+            format!("This is a game project, not the pixelfx repository: its effects are the files `{}/<folder>/<name>.rs` (folders of any depth), and the `pixelfx` command-line tool of the skill does not know them, so `pixelfx render`, `check`, `act` and `sheets` do not apply here: look through `studio_check` and `studio_frames`. The author asks Studio for a new effect: Studio writes an empty placeholder file and starts your turn, and you write the effect into that file.", project.fx_rel().display()),
             "`studio_check` only says the file compiles and renders: the preview is a plain `cargo build` of a separate crate against the engine this game is pinned to.".to_string(),
         ),
     };
@@ -1034,13 +1043,13 @@ mod tests {
     fn the_prompt_in_the_pixelfx_repository_keeps_its_passages_and_adds_the_index_and_helper_rules() {
         let want = include_str!("agent_prompt.md")
             .replace("@SKILL@", "`skills/pixelfx/SKILL.md`")
-            .replace("@NEW@", "A new effect is made with `pixelfx new <category>/<name>` (see the skill); the author opens it from the list and talks to it in its own chat.")
+            .replace("@NEW@", "The author asks Studio for a new effect: Studio writes an empty placeholder file and starts your turn, and you write the effect into that file. Never run `pixelfx new` for it; run the index command below afterwards.")
             .replace("@LINT@", "`studio_check` only says the file compiles and renders: the preview is a plain `cargo build` of a separate crate, which runs no clippy, and the repository's lint rules (`[workspace.lints]` in `Cargo.toml`) do not apply to it. The repository keeps `cargo clippy -p pixelfx-effects --all-targets -- -D warnings` clean (it takes a few seconds and builds only that crate). When the effect looks right, and again after any later edit of its file, run exactly that from the repository root and fix every lint it reports in the files you wrote, in the code, not with `#[allow]`; a lint fix must not change a pixel. If `cargo clippy` is not installed, say so in your answer instead of skipping it silently.")
             .replace("@INDEX@", "After you create, delete or move any effect or `_lib.rs`, run `pixelfx index` and then `cargo check -p pixelfx-effects` from the project root: `studio_check` only builds the preview, which does not read `index.rs`, so a missing registry entry or an unmounted `_lib.rs` would go unnoticed until the game builds.");
         let got = agent_prompt(&Project::pixelfx(Path::new("/repo")));
         assert_eq!(got, want);
         assert!(!got.contains('@'));
-        for rule in ["at least two effects use it", "Never merge similar helpers of different `_lib.rs` files", "always proposed to the author first", "pub use super::super::lib_::*;", "nearest folder that contains both"] {
+        for rule in ["at least two effects use it", "Never merge similar helpers of different `_lib.rs` files on your own initiative", "always proposed to the author first", "pub use super::super::lib_::*;", "nearest folder that contains both"] {
             assert!(got.contains(rule), "{rule}");
         }
     }
@@ -1055,6 +1064,14 @@ mod tests {
         assert!(got.contains(&format!("PIXELFX_FX_DIR={} /home/pixelfx/target/release/pixelfx index", project.fx_dir.display())));
         assert!(got.contains("`cargo check -p game-fx`"), "{got}");
         assert!(!got.contains('@') && !got.contains("[workspace.lints]") && !got.contains("do not create or delete"));
+    }
+
+    #[test]
+    fn the_index_command_quotes_a_root_with_a_space_and_a_quote() {
+        let mut project = crate::testutil::game_project(Path::new("/home/me/My Game's/rust"), true);
+        project.cli_home = "/home/pixelfx".into();
+        let cmd = index_command(&project);
+        assert!(cmd.starts_with("PIXELFX_FX_DIR='/home/me/My Game'\\''s/rust/fx/src/fx' /home/pixelfx/target/release/pixelfx index"), "{cmd}");
     }
 
     /// A Studio with a scripted state: the snapshot it reports, what it records of the calls.

@@ -120,7 +120,8 @@ struct PathUse {
 }
 
 /// Parse the path (or use tree) starting at `ts[i]`, with `prefix` in front of it; returns where it ended.
-fn parse_path(ts: &[T], i: usize, prefix: &[String], out: &mut Vec<PathUse>) -> usize {
+/// `as` renames only inside a `use` tree (`in_use`); elsewhere it is a cast.
+fn parse_path(ts: &[T], i: usize, prefix: &[String], out: &mut Vec<PathUse>, in_use: bool) -> usize {
     let mut j = i;
     if matches!(ts.get(j), Some(T::Dollar)) {
         j += 1;
@@ -144,7 +145,7 @@ fn parse_path(ts: &[T], i: usize, prefix: &[String], out: &mut Vec<PathUse>) -> 
             match ts.get(j + 1) {
                 Some(T::Group(Delimiter::Brace, kids)) => {
                     for e in kids.split(|t| matches!(t, T::Comma)) {
-                        parse_path(e, 0, &segs, out);
+                        parse_path(e, 0, &segs, out, in_use);
                     }
                     return j + 2;
                 }
@@ -165,7 +166,7 @@ fn parse_path(ts: &[T], i: usize, prefix: &[String], out: &mut Vec<PathUse>) -> 
         return j.max(i + 1).min(ts.len().max(i + 1));
     }
     let mut alias = None;
-    if let (Some(T::Id(a)), Some(T::Id(n))) = (ts.get(j), ts.get(j + 1)) {
+    if let (true, Some(T::Id(a)), Some(T::Id(n))) = (in_use, ts.get(j), ts.get(j + 1)) {
         if a == "as" {
             alias = Some(n.clone());
             j += 2;
@@ -195,8 +196,12 @@ fn walk(ts: &[T], w: &mut Walked) {
                 i += 1;
             }
             T::Id(_) | T::Dollar if !matches!(i.checked_sub(1).and_then(|p| ts.get(p)), Some(T::Colon2)) => {
+                if matches!(&ts[i], T::Id(k) if k == "use") {
+                    i = parse_path(ts, i + 1, &[], &mut w.paths, true).max(i + 1);
+                    continue;
+                }
                 let at = w.paths.len();
-                let j = parse_path(ts, i, &[], &mut w.paths);
+                let j = parse_path(ts, i, &[], &mut w.paths, false);
                 // a macro call: `name!(…)` (and not the `name` of `macro_rules! name`)
                 if let T::Id(n) = &ts[i] {
                     let defining = i >= 2 && matches!(ts[i - 1], T::Bang) && matches!(&ts[i - 2], T::Id(m) if m == "macro_rules");
@@ -258,6 +263,8 @@ impl Home<'_> {
 struct Scope {
     aliases: HashMap<String, String>,
     globs: BTreeSet<String>,
+    /// Names imported from a `lib_` (`use …::lib_::leaf as draw`): exposed name -> (folder, name).
+    named: HashMap<String, Node>,
 }
 
 fn scope_of(h: &Home, paths: &[PathUse]) -> Scope {
@@ -270,6 +277,8 @@ fn scope_of(h: &Home, paths: &[PathUse]) -> Scope {
             s.globs.insert(folder);
         } else if rest.is_empty() {
             s.aliases.insert(p.alias.clone().unwrap_or_else(|| "lib_".into()), folder);
+        } else if let (false, [name]) = (p.glob, rest) {
+            s.named.insert(p.alias.clone().unwrap_or_else(|| name.clone()), (folder, name.clone()));
         }
     }
     s
@@ -287,6 +296,14 @@ struct Raw {
 
 fn raw_of(h: &Home, w: Walked, scope: &Scope) -> Raw {
     let mut raw = Raw { globs: scope.globs.clone(), bare: w.bare, macros: w.macros, ..Raw::default() };
+    // a named import answers a bare reference before any glob does
+    raw.bare.retain(|b| match scope.named.get(b) {
+        Some(n) => {
+            raw.explicit.insert(n.clone());
+            false
+        }
+        None => true,
+    });
     for p in &w.paths {
         match p.segs.iter().position(|x| x == "lib_") {
             Some(j) => {
@@ -335,19 +352,25 @@ struct Lib {
 
 type Libs = BTreeMap<String, Lib>;
 
-/// The `_lib.rs` that defines `name` as seen from the folder's `lib_`, through its re-exports.
-fn resolve(libs: &Libs, folder: &str, name: &str, macro_only: bool, depth: usize) -> Option<Node> {
-    if depth > 32 {
+/// The `_lib.rs` that defines `name` as seen from the folder's `lib_`, through its re-exports. Explicit re-exports
+/// win over globs; `seen` (per lookup) ends cycles.
+fn resolve(libs: &Libs, folder: &str, name: &str, macro_only: bool, seen: &mut BTreeSet<(String, String, bool)>) -> Option<Node> {
+    if !seen.insert((folder.to_string(), name.to_string(), macro_only)) {
         return None;
     }
     let lib = libs.get(folder)?;
     if lib.defs.iter().any(|d| d.name == name && (!macro_only || d.kind == HelperKind::Macro)) {
         return Some((folder.to_string(), name.to_string()));
     }
-    lib.exports.iter().find_map(|e| match e {
-        Export::Glob(f) => resolve(libs, f, name, macro_only, depth + 1),
-        Export::Named { exposed, folder, name: target } if exposed == name => resolve(libs, folder, target, macro_only, depth + 1),
-        Export::Named { .. } => None,
+    let named = lib.exports.iter().find_map(|e| match e {
+        Export::Named { exposed, folder, name: target } if exposed == name => resolve(libs, folder, target, macro_only, seen),
+        _ => None,
+    });
+    named.or_else(|| {
+        lib.exports.iter().find_map(|e| match e {
+            Export::Glob(f) => resolve(libs, f, name, macro_only, seen),
+            Export::Named { .. } => None,
+        })
     })
 }
 
@@ -356,14 +379,14 @@ fn resolve(libs: &Libs, folder: &str, name: &str, macro_only: bool, depth: usize
 fn resolve_raw(libs: &Libs, raw: &Raw, chain: &[String], implicit: Option<&str>, local: &BTreeSet<String>) -> BTreeSet<Node> {
     let mut out = BTreeSet::new();
     for (f, n) in &raw.explicit {
-        out.extend(resolve(libs, f, n, false, 0));
+        out.extend(resolve(libs, f, n, false, &mut BTreeSet::new()));
     }
     let scopes: Vec<&str> = implicit.into_iter().chain(raw.globs.iter().map(String::as_str)).collect();
     for n in raw.bare.iter().filter(|n| !local.contains(*n)) {
-        out.extend(scopes.iter().find_map(|f| resolve(libs, f, n, false, 0)));
+        out.extend(scopes.iter().find_map(|f| resolve(libs, f, n, false, &mut BTreeSet::new())));
     }
     for n in raw.macros.iter().filter(|n| !local.contains(*n)) {
-        out.extend(scopes.iter().copied().chain(chain.iter().map(String::as_str)).find_map(|f| resolve(libs, f, n, true, 0)));
+        out.extend(scopes.iter().copied().chain(chain.iter().map(String::as_str)).find_map(|f| resolve(libs, f, n, true, &mut BTreeSet::new())));
     }
     out
 }
@@ -447,7 +470,7 @@ fn read_lib(folder: &str, path: &Path, modkey: &HashMap<String, String>) -> Opti
         let ts = tokens(item);
         let Some(at) = ts.iter().position(|t| matches!(t, T::Id(k) if k == "use")) else { continue };
         let mut found = Vec::new();
-        parse_path(&ts, at + 1, &[], &mut found);
+        parse_path(&ts, at + 1, &[], &mut found, true);
         if !matches!(u.vis, Visibility::Inherited) {
             for p in &found {
                 let Some(j) = p.segs.iter().position(|x| x == "lib_") else { continue };
@@ -667,6 +690,60 @@ mod tests {
 
     fn u(id: &str, direct: bool) -> (String, bool) {
         (id.to_string(), direct)
+    }
+
+    #[test]
+    fn a_re_export_chain_of_any_depth_resolves_and_a_cycle_ends() {
+        let tmp = Tmp::new("hm-deep");
+        let mut files: Vec<(String, String)> = vec![("a/_lib.rs".into(), "pub fn leaf() {}\n".into())];
+        let mut path = String::from("a");
+        for k in 0..40 {
+            path.push_str(&format!("/d{k}"));
+            files.push((format!("{path}/_lib.rs"), "pub use super::super::lib_::*;\n".into()));
+        }
+        files.push((format!("{path}/e.rs"), "pub fn n() { super::lib_::leaf() }\n".into()));
+        files.push(("c/_lib.rs".into(), "pub use super::super::lib_::*;\npub use crate::fx::c::lib_::*;\n".into()));
+        files.push(("c/e.rs".into(), "pub fn n() { super::lib_::nothing() }\n".into()));
+        let refs: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        let m = map(&tmp, &refs);
+        assert_eq!(users(&m, &tmp, "a/_lib.rs", "leaf"), [u(&format!("{path}/e"), true)]);
+    }
+
+    #[test]
+    fn a_renamed_import_in_a_lib_attributes_the_users_of_its_caller() {
+        let tmp = Tmp::new("hm-alias");
+        let m = map(
+            &tmp,
+            &[
+                ("w/_lib.rs", "pub fn leaf() {}\n"),
+                ("w/g/_lib.rs", "use super::super::lib_::leaf as draw;\npub fn top() { draw(); }\n"),
+                ("w/g/e.rs", "pub fn n() { super::lib_::top() }\n"),
+            ],
+        );
+        assert_eq!(users(&m, &tmp, "w/_lib.rs", "leaf"), [u("w/g/e", false)]);
+    }
+
+    #[test]
+    fn an_explicit_re_export_beats_a_glob_whatever_the_order() {
+        let tmp = Tmp::new("hm-explicit");
+        let m = map(
+            &tmp,
+            &[
+                ("w/_lib.rs", "pub fn f() {}\n"),
+                ("x/_lib.rs", "pub fn f() {}\n"),
+                ("w/g/_lib.rs", "pub use super::super::lib_::*;\npub use crate::fx::x::lib_::f;\n"),
+                ("w/g/e.rs", "pub fn n() { super::lib_::f() }\n"),
+            ],
+        );
+        assert_eq!(users(&m, &tmp, "x/_lib.rs", "f"), [u("w/g/e", true)]);
+        assert_eq!(users(&m, &tmp, "w/_lib.rs", "f"), []);
+    }
+
+    #[test]
+    fn a_cast_to_a_helper_type_is_a_use_not_an_alias() {
+        let tmp = Tmp::new("hm-cast");
+        let m = map(&tmp, &[("w/_lib.rs", "pub type Count = u32;\n"), ("w/e.rs", "pub fn n(v: u8) -> u32 { v as super::lib_::Count }\n")]);
+        assert_eq!(users(&m, &tmp, "w/_lib.rs", "Count"), [u("w/e", true)]);
     }
 
     #[test]

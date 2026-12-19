@@ -36,7 +36,7 @@ impl Scratch {
     }
 
     fn cli(&self, args: &[&str]) -> std::process::Output {
-        Command::new(cli_path(&self.0)).args(args).current_dir(&self.0).env("PIXELFX_ROOT", &self.0).output().unwrap()
+        Command::new(cli_path(&self.0)).args(args).current_dir(&self.0).env_remove("PIXELFX_FX_DIR").env("PIXELFX_ROOT", &self.0).output().unwrap()
     }
 }
 

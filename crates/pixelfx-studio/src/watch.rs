@@ -44,6 +44,21 @@ impl Watcher {
     }
 }
 
+/// Every `.rs` file under `dir`, symlinked folders not followed.
+fn rust_files_in(dir: &Path, out: &mut BTreeSet<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        match e.file_type() {
+            Ok(t) if t.is_dir() => rust_files_in(&p, out),
+            Ok(t) if t.is_file() && p.extension().is_some_and(|x| x == "rs") => {
+                out.insert(p);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Collect changed paths until the tree has been quiet for `debounce`, then send what they hold now. Ends when the
 /// watcher is dropped (the raw channel closes) or nobody listens.
 fn debounce_loop(raw: &Receiver<notify::Result<notify::Event>>, out: &Sender<Vec<Change>>, own: &OwnWrites, debounce: Duration) {
@@ -53,7 +68,14 @@ fn debounce_loop(raw: &Receiver<notify::Result<notify::Event>>, out: &Sender<Vec
         match next {
             Ok(Ok(ev)) => {
                 if !matches!(ev.kind, EventKind::Access(_)) {
-                    pending.extend(ev.paths.into_iter().filter(|p| p.extension().is_some_and(|e| e == "rs")));
+                    for p in ev.paths {
+                        // files written into a new folder before its watch was installed raise no event
+                        if matches!(ev.kind, EventKind::Create(_)) && std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_dir()) {
+                            rust_files_in(&p, &mut pending);
+                        } else if p.extension().is_some_and(|e| e == "rs") {
+                            pending.insert(p);
+                        }
+                    }
                 }
             }
             Ok(Err(_)) => {}
@@ -114,7 +136,6 @@ mod tests {
         // a folder that did not exist when the watch started, and a helper in it
         let made = tmp.join("melee/swords");
         std::fs::create_dir_all(&made).unwrap();
-        std::thread::sleep(Duration::from_millis(100));
         let lib = made.join("_lib.rs");
         std::fs::write(&lib, "pub fn a() {}\n").unwrap();
         let batch = w.recv_timeout(LONG).expect("a batch");

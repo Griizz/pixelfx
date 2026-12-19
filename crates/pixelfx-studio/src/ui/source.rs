@@ -144,7 +144,7 @@ impl Render for SourcePanel {
             return div().size_full().flex().flex_col().min_h(px(0.)).child(toolbar).child(div().flex_1().min_h(px(0.)).child(Editor::new(&self.editor).bordered(false).readonly(true).h_full())).into_any_element();
         }
         if !has {
-            return div().size_full().p_3().text_sm().text_color(c.muted_foreground).child(if pending { "The effect has no file yet." } else { "No effect open." }).into_any_element();
+            return div().size_full().p_3().text_sm().text_color(c.muted_foreground).child(if pending { "This effect is an empty draft: describe it in the chat, and the agent writes its source." } else { "No effect open." }).into_any_element();
         }
         let (save, discard) = {
             let (a, b) = (studio.clone(), studio.clone());

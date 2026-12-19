@@ -65,9 +65,6 @@ impl Render for PreviewPanel {
             Some(Selection::Effect(id)) if self.studio.read(cx).is_draft(&id) => return waiting(&self.studio, &id, cx),
             _ => {}
         }
-        if let Some(text) = draft_text(&self.studio, cx) {
-            return div().size_full().flex().items_center().justify_center().text_sm().text_color(cx.theme().colors.muted_foreground).child(text).into_any_element();
-        }
         let pic = studio_entity.update(cx, |s, cx| s.picture(window, cx));
         let studio = self.studio.read(cx);
         let st = &studio.state;
@@ -116,20 +113,11 @@ impl Render for PreviewPanel {
     }
 }
 
-/// What the preview says while the effect the agent was asked for has no file yet.
+/// What the preview says of a draft (an empty effect file): waiting only while a turn for it runs.
 fn waiting(studio: &Entity<Studio>, id: &str, cx: &App) -> AnyElement {
     let s = studio.read(cx);
-    div().size_full().flex().items_center().justify_center().text_sm().text_color(cx.theme().colors.muted_foreground).child(format!("Waiting for the agent to write {}", s.draft_rel(id))).into_any_element()
-}
-
-/// What the preview says of a selected draft (an empty effect file), else nothing.
-fn draft_text(studio: &Entity<Studio>, cx: &App) -> Option<&'static str> {
-    let s = studio.read(cx);
-    let Some(Selection::Effect(id)) = &s.selection else { return None };
-    if !s.is_draft(id) {
-        return None;
-    }
-    Some(if s.sessions.turn_active(id) { "Empty: the agent is writing this effect" } else { "Empty file: ask the agent in the chat to write it" })
+    let text = if s.sessions.turn_active(id) { format!("Waiting for the agent to write {}", s.draft_rel(id)) } else { format!("{} is an empty draft: describe the effect in the chat, or type its code.", s.draft_rel(id)) };
+    div().size_full().flex().items_center().justify_center().text_sm().text_color(cx.theme().colors.muted_foreground).child(text).into_any_element()
 }
 
 /// The helpers of a `_lib.rs`: name, kind and line, what the item does (its doc comment), and under it the effects

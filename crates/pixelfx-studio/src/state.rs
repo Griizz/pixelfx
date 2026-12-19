@@ -39,6 +39,23 @@ impl Selection {
             Selection::Helper(_) => None,
         }
     }
+
+    /// The preview shows this selection's own picture: a written effect that is the one the preview has open. A draft
+    /// or a helper has none (the picture on screen is the previous effect's).
+    pub fn is_previewed(&self, draft: bool, active: Option<&str>) -> bool {
+        matches!(self, Selection::Effect(id) if !draft && active == Some(id.as_str()))
+    }
+}
+
+/// Whether a changed file of the effects tree changes the tree: `before` is the draft state the list has of an effect
+/// file (`None`: not listed), `is_helper` that it is a known `_lib.rs`, `now` its draft state on disk (`None`: gone).
+/// A file that came, went or turned into (or out of) a draft does; a changed helper only changes who uses what.
+pub fn tree_changed(before: Option<bool>, is_helper: bool, now: Option<bool>) -> bool {
+    if is_helper {
+        now.is_none()
+    } else {
+        before != now
+    }
 }
 
 /// What stands in the way of the preview, shown above it.
@@ -485,6 +502,25 @@ pub fn seed_from(entropy: u64) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_file_turning_into_or_out_of_a_draft_changes_the_tree_but_an_edit_does_not() {
+        assert!(tree_changed(Some(true), false, Some(false)), "the draft got content");
+        assert!(tree_changed(Some(false), false, Some(true)), "the effect was emptied");
+        assert!(tree_changed(None, false, Some(false)) && tree_changed(Some(false), false, None));
+        assert!(!tree_changed(Some(false), false, Some(false)) && !tree_changed(Some(true), false, Some(true)));
+        assert!(tree_changed(None, true, None), "a known helper that went");
+        assert!(!tree_changed(None, true, Some(false)));
+    }
+
+    #[test]
+    fn only_a_written_effect_that_is_open_has_a_picture_of_its_own() {
+        let fx = Selection::Effect("a/b".into());
+        assert!(fx.is_previewed(false, Some("a/b")));
+        assert!(!fx.is_previewed(true, Some("a/b")), "a draft");
+        assert!(!fx.is_previewed(false, Some("c/d")), "another effect is open");
+        assert!(!Selection::Helper("x/_lib.rs".into()).is_previewed(false, Some("x/_lib.rs")));
+    }
+
     use super::*;
 
     #[test]

@@ -217,8 +217,7 @@ pub fn create_prompt(project: &Project, req: &NewEffect) -> String {
         format!("Read these effects first and take from them what fits. Do not copy their helpers: reuse the `_lib.rs` of the folder, or ask the author.\n\n{}", list.join("\n"))
     };
     let start = match project.kind {
-        Kind::Pixelfx => format!("You may start from the scaffold `pixelfx new {}{}` writes (it also lists the effect in `index.rs`) and rewrite it, following the skill.", req.id(), if req.looping { " --loop" } else { "" }),
-        Kind::Game => "Write the file yourself, following the skill: `pixelfx new` does not know this project.".to_string(),
+        Kind::Pixelfx | Kind::Game => "Write the effect into that existing file, following the skill. Never run `pixelfx new` for it: it would not touch the placeholder.".to_string(),
     };
     include_str!("create_prompt.md")
         .replace("@ID@", &req.id())
@@ -849,7 +848,7 @@ mod tests {
         assert!(!p.contains('@'), "{p}");
         assert!(p.contains("`fire/ember`") && p.contains(&format!("{FX_DIR}/fire/ember.rs")) && p.contains("a ring of sparks") && p.contains("`loop_: true`"), "{p}");
         assert!(p.contains(&tmp.join(format!("{FX_DIR}/fire/torch.rs")).display().to_string()) && p.contains("/lib/explosions/small.rs") && p.contains("from the pixelfx library"), "{p}");
-        assert!(p.contains("`pixelfx index`") && p.contains("`cargo check -p pixelfx-effects`") && p.contains("`pixelfx new fire/ember --loop`") && p.contains("studio_check"), "{p}");
+        assert!(p.contains("`pixelfx index`") && p.contains("`cargo check -p pixelfx-effects`") && !p.contains("pixelfx new fire") && p.contains("Never run `pixelfx new`") && p.contains("studio_check"), "{p}");
 
         let mut game = crate::testutil::game_project(Path::new("/g/rust"), true);
         game.cli_home = "/home/pixelfx".into();

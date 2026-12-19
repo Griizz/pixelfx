@@ -11,7 +11,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, Textar
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, IconName, IndexPath, Sizable as _};
-use gpui_kit::{div, px, AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window};
+use gpui_kit::{StatefulInteractiveElement as _, div, px, AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window};
 
 /// How many lines of the build's output the dialog shows.
 const SHOWN_LINES: usize = 12;
@@ -223,8 +223,23 @@ impl Render for CreateView {
                 .children(has_choices.then(|| Select::new(&self.references).small().placeholder("Add a reference").disabled(busy)))
                 .into_any_element(),
         ];
+        let body = div()
+            .id("create-body")
+            .flex_1()
+            .min_h(px(0.))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(div().text_xs().text_color(c.muted_foreground).child(explain))
+            .children(fields)
+            .children(hint.map(|h| div().text_xs().text_color(c.danger).child(h.to_string())))
+            .children(dialog_ui)
+            .children(blocked.map(|m| div().text_xs().text_color(c.warning).child(m)))
+            .children(error.map(|m| div().text_xs().text_color(c.danger).child(m)));
         let card = div()
             .w(px(520.))
+            .max_h(gpui_kit::relative(0.9))
             .p_4()
             .rounded_md()
             .bg(c.background)
@@ -235,14 +250,10 @@ impl Render for CreateView {
             .flex_col()
             .gap_3()
             .child(div().text_base().child("New effect"))
-            .child(div().text_xs().text_color(c.muted_foreground).child(explain))
-            .children(fields)
-            .children(hint.map(|h| div().text_xs().text_color(c.danger).child(h.to_string())))
-            .children(dialog_ui)
-            .children(blocked.map(|m| div().text_xs().text_color(c.warning).child(m)))
-            .children(error.map(|m| div().text_xs().text_color(c.danger).child(m)))
+            .child(body)
             .child(
                 div()
+                    .flex_none()
                     .flex()
                     .flex_row()
                     .items_center()

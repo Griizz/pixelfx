@@ -507,6 +507,18 @@ impl Editor {
         fx
     }
 
+    /// The effect's helper chain changed (a `_lib.rs` came or went above it): the helper documents follow it; the
+    /// effect's own pending edits stay. True when the chain differs, so the build is stale.
+    pub fn sync_libs(&mut self, lib_paths: &[PathBuf]) -> bool {
+        let Some(o) = &mut self.open else { return false };
+        if o.entry.lib_paths == lib_paths {
+            return false;
+        }
+        o.entry.lib_paths = lib_paths.to_vec();
+        o.libs = lib_paths.iter().filter_map(|p| Document::load(p).ok()).collect();
+        true
+    }
+
     /// Whether the file changed on disk while edits were pending (the banner shows).
     pub fn conflict(&self) -> bool {
         self.open.as_ref().is_some_and(|o| o.conflict)
@@ -729,6 +741,27 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
         assert_eq!((e.changes.len(), e.changes[0].kind, e.label.as_str()), (1, ChangeKind::Modified, "Save f"));
         // the watcher is told it was Studio's own write
         assert!(fx.ed.own_writes().consume(&fx.path, Some(crate::edit::hash(disk(&fx).as_bytes()))));
+    }
+
+    #[test]
+    fn a_changed_helper_chain_follows_the_files_and_keeps_pending_edits() {
+        let mut fx = setup("ed-libs");
+        let lib = fx.tmp.join(format!("{FX_DIR}/fire/_lib.rs"));
+        fx.ed.set_option("f", None, json!(0.9));
+        assert!(!fx.ed.sync_libs(std::slice::from_ref(&lib)), "same chain: nothing to rebuild");
+        // the helper is removed: its file is gone and the chain is empty; reading its change must not fail
+        std::fs::remove_file(&lib).unwrap();
+        assert!(fx.ed.sync_libs(&[]));
+        let gone = Change { path: lib.clone(), hash: None };
+        assert!(!fx.ed.on_disk_changes(&[gone]).rebuild, "the removed helper is no longer followed");
+        assert_eq!(fx.ed.changed_options(), ["f"]);
+        // a helper added again is followed: its edits rebuild
+        std::fs::write(&lib, "pub fn helper() {}\n").unwrap();
+        assert!(fx.ed.sync_libs(std::slice::from_ref(&lib)));
+        std::fs::write(&lib, "pub fn helper() { }\n").unwrap();
+        let h = Some(crate::edit::hash(b"pub fn helper() { }\n"));
+        assert!(fx.ed.on_disk_changes(&[Change { path: lib, hash: h }]).rebuild);
+        assert_eq!(fx.ed.changed_options(), ["f"]);
     }
 
     #[test]

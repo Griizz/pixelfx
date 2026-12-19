@@ -30,8 +30,7 @@ Each folder of effects may have a `_lib.rs`: the helpers its effects share, defi
 - A helper exists only when at least two effects use it. Do not make one for a single user.
 - When a second effect needs code another effect has, extract it into the `_lib.rs` of the nearest folder that contains both, and only when that is their own shared folder. Anything else is a promotion (below): propose it first.
 - Every item in a `_lib.rs` has a `///` doc comment that says what it does and what it is used for (which kind of effects). Studio shows these in its helper view. Write one for each helper you add, update it whenever you change the helper, and add one to any helper without a doc comment that you touch.
-- Never merge similar helpers of different `_lib.rs` files.
-- Moving a helper to an ancestor's `_lib.rs` (a promotion) or merging helpers is always proposed to the author first, and done only after their go-ahead.
+- Never merge similar helpers of different `_lib.rs` files on your own initiative: moving a helper to an ancestor's `_lib.rs` (a promotion) or merging helpers is always proposed to the author first, and done only after their go-ahead.
 - With a `_lib.rs` selected the author is looking at that helper file: Studio context names it and lists the effects that use each helper. Changing a helper changes every user: list the users before you edit, and run `studio_check` afterwards, which builds each of them.
 
 If the author opens another effect while you work, your turn goes on, but Studio shows you nothing of it: `studio_state` only says where they are and which file is yours, and the other Studio tools are refused with that reason (look at the frames when they come back). Your file edits still work; the result waits for them in the effects list.

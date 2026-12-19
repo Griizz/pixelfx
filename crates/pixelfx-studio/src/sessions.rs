@@ -296,11 +296,13 @@ impl Sessions {
         let start = self.start_for(effect, path);
         let tracker = self.trackers.entry(effect.to_string()).or_default();
         let warning = tracker.begin(history, label).err();
-        let made = placeholder.filter(|p| !p.exists());
+        // `create_new`: a file that is already there is never taken for the placeholder, and only one made here is removed again
+        let made = placeholder;
         if let Some(p) = made {
-            if let Err(e) = p.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(p, "")) {
+            let created = p.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::OpenOptions::new().write(true).create_new(true).open(p).map(drop));
+            if let Err(e) = created {
                 tracker.end(history);
-                return Err(format!("{}: {e}", p.display()));
+                return Err(if e.kind() == std::io::ErrorKind::AlreadyExists { format!("{} already exists", p.display()) } else { format!("{}: {e}", p.display()) });
             }
         }
         if let Err(e) = chat.send(text, context, attachment, Some(start)) {

@@ -147,6 +147,7 @@ Studio finds the effects as the one workspace member whose `src/fx/` is a direct
 - `index.rs` is generated: Studio runs `pixelfx index` after any change that adds or removes an effect or a `_lib.rs`. By hand: `PIXELFX_FX_DIR=<my-game>/rust/fx/src/fx pixelfx index`.
 - New effects are written by Studio's agent: right-click a folder, New effect here…, describe it and pick reference effects (the game's or the pixelfx library's).
 - Create `rust/fx/src/fx/` empty and add the first effect in Studio before the first `cargo build`.
+- Run `cargo fetch --manifest-path rust/Cargo.toml` once before opening a fresh game in Studio: Studio runs cargo offline.
 - Open the game with `pixelfx-studio <my-game>` (from the pixelfx checkout: `cargo run --release -p pixelfx-studio --features gui -- <my-game>`), or with Open project… in Studio.
 - Effects are source the game owns. Save in Studio writes the tuned defaults into the effect file; the game picks them up at its next `cargo build`.
 - A shipped game contains the effects compiled into its one extension library: no Studio and no effect sources.

@@ -110,6 +110,7 @@ impl Project {
         let out = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
             .args(["metadata", "--format-version", "1", "--offline", "--manifest-path"])
             .arg(&manifest)
+            .current_dir(manifest.parent().unwrap_or(Path::new(".")))
             .env_remove("CARGO_MANIFEST_DIR")
             .output()
             .map_err(|e| Problem::Cargo(e.to_string()))?;
@@ -143,8 +144,8 @@ impl Project {
     pub fn cli_env(&self, cmd: &mut Command) {
         cmd.current_dir(&self.root);
         match self.kind {
-            Kind::Pixelfx => cmd.env("PIXELFX_ROOT", &self.root),
-            Kind::Game => cmd.env("PIXELFX_FX_DIR", &self.fx_dir),
+            Kind::Pixelfx => cmd.env_remove("PIXELFX_FX_DIR").env("PIXELFX_ROOT", &self.root),
+            Kind::Game => cmd.env_remove("PIXELFX_ROOT").env("PIXELFX_FX_DIR", &self.fx_dir),
         };
     }
 }
@@ -272,6 +273,19 @@ mod tests {
     use super::*;
     use crate::testutil::Tmp;
     use serde_json::json;
+
+    #[test]
+    fn the_cli_env_clears_the_variable_of_the_other_kind() {
+        let envs = |p: &Project| {
+            let mut cmd = Command::new("true");
+            p.cli_env(&mut cmd);
+            cmd.get_envs().map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_owned()))).collect::<Vec<_>>()
+        };
+        let repo = envs(&Project::pixelfx(Path::new("/repo")));
+        assert!(repo.contains(&("PIXELFX_FX_DIR".to_string(), None)) && repo.iter().any(|(k, v)| k == "PIXELFX_ROOT" && v.is_some()));
+        let game = envs(&crate::testutil::game_project(Path::new("/g/rust"), true));
+        assert!(game.contains(&("PIXELFX_ROOT".to_string(), None)) && game.iter().any(|(k, v)| k == "PIXELFX_FX_DIR" && v.is_some()));
+    }
 
     fn meta(root: &Path, crates: &[(&str, &str, &[&str])], pixelfx_dep: bool) -> Value {
         // `crates`: (package, directory under root, target kinds)

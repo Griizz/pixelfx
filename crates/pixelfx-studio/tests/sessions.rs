@@ -337,7 +337,25 @@ fn a_creation_asks_the_new_effects_chat_and_is_written_by_the_agent_while_its_tu
     assert_eq!(err.to_string(), "Describe the effect.");
     assert!(!s.has_session(new) && plan.starts_of(new) == 0);
 
-    plan.next(new, turn(&["--session-id"], 600, "Written."));
+    // the fake agent writes the file during its turn, once the test lets it, and ends the turn once let again
+    let write = w.root.join("gate-write");
+    let finish = w.root.join("gate-finish");
+    let _ = (std::fs::remove_file(&write), std::fs::remove_file(&finish));
+    let file = project.fx_dir.join("fire/ember.rs");
+    let gate = |p: &Path| json!({"op":"wait_file","path":p.to_str().unwrap()});
+    plan.next(
+        new,
+        script([
+            vec![has_args(&["--session-id"])],
+            standard_startup(),
+            turn_start(json!({})),
+            vec![gate(&write), json!({"op":"write_file","path":file.to_str().unwrap(),"text":"pub static EFFECT: Effect = Effect::EMPTY;\n"})],
+            assistant("a1", "Written.", ""),
+            vec![gate(&finish)],
+            turn_end("completed"),
+            vec![eof()],
+        ]),
+    );
     let c = Creation::start(&mut ed, &project, &mut s, new_effect(new, "a ring of sparks")).unwrap();
     assert!(s.turn_active(new), "the turn is the new effect's own chat's");
     let sent = rows(&s.chat(new).unwrap()).remove(0);
@@ -347,14 +365,29 @@ fn a_creation_asks_the_new_effects_chat_and_is_written_by_the_agent_while_its_tu
 
     // the placeholder is there at once, listed as a draft under the chat's own key; nothing to open until it has content
     let list = || scan(&project.fx_dir);
-    let file = project.fx_dir.join("fire/ember.rs");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "");
-    assert_eq!(list().iter().map(|e| (e.id.as_str(), e.draft)).collect::<Vec<_>>().iter().find(|(id, _)| *id == new), Some(&(new, true)));
     assert_eq!(c.step(&list(), s.turn_active(new)), Step::Waiting);
-    std::fs::write(&file, "pub static EFFECT: Effect = Effect::EMPTY;\n").unwrap();
+    assert_eq!(list().iter().map(|e| (e.id.as_str(), e.draft)).collect::<Vec<_>>().iter().find(|(id, _)| *id == new), Some(&(new, true)));
+    std::fs::write(&write, "").unwrap();
+    // the headless step of the application's `creation_tick`: rescan, then ask the creation, until it is ready to open
+    let end = Instant::now() + T;
+    let step = loop {
+        s.sync(Some(new), ed.history_mut());
+        let step = c.step(&list(), s.turn_active(new));
+        if step != Step::Waiting {
+            break step;
+        }
+        assert!(Instant::now() < end, "the creation never saw the agent's file");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(step, Step::Written, "written while the turn goes on");
+    assert!(s.turn_active(new), "the agent's turn is still going");
     assert!(!list().iter().find(|e| e.id == new).unwrap().draft);
-    assert_eq!(c.step(&list(), s.turn_active(new)), Step::Written, "written while the turn goes on");
+    assert!(s.has_session(new) && rows(&s.chat(new).unwrap())[0].contains("`fire/ember`"), "the chat stays the effect's own");
+    std::fs::write(&finish, "").unwrap();
     until(&mut s, &mut ed, Some(new), "the turn to end", |s| !s.turn_active(new));
+    assert!(s.has_session(new));
+    let _ = (std::fs::remove_file(&write), std::fs::remove_file(&finish));
     assert_eq!(c.step(&list(), false), Step::Written);
     assert_eq!(s.last_turn(new), Some(1), "the creation is one history entry of the turn");
     assert!(ed.history().entries().iter().any(|e| e.label == "New effect fire/ember"));
@@ -376,6 +409,27 @@ fn a_creation_asks_the_new_effects_chat_and_is_written_by_the_agent_while_its_tu
     let r = ed.revert(n, false).unwrap();
     assert_eq!(r.removed.len(), 1);
     assert!(!placeholder.exists(), "reverting the creation deletes the placeholder");
+    s.close(T);
+}
+
+fn a_creation_over_an_existing_file_is_refused_and_leaves_the_file_alone() {
+    let w = World::new("exists");
+    let plan = Arc::new(Plan::default());
+    let (mut s, mut ed) = (sessions(&w.data(), &plan), w.editor());
+    let project = Project::pixelfx(&w.root.join("repo"));
+    std::fs::create_dir_all(cli_path(&project.root).parent().unwrap()).unwrap();
+    std::fs::write(cli_path(&project.root), "").unwrap();
+    let file = project.fx_dir.join("fire/ember.rs");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "// the author's\n").unwrap();
+    // `Creation::start` refuses a taken id first; the placeholder itself is never taken over either
+    let err = Creation::start(&mut ed, &project, &mut s, new_effect("fire/ember", "a ring of sparks")).unwrap_err();
+    assert!(err.to_string().contains("already exists"), "{err}");
+    plan.next("fire/ember", turn(&[], 0, "Never asked."));
+    let err = s.send("fire/ember", "x", "write it", None, None, ed.history_mut(), "New effect", Some(&file)).unwrap_err();
+    assert!(err.contains("fire/ember.rs") && err.contains("already exists"), "{err}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "// the author's\n");
+    assert!(!s.turn_active("fire/ember"), "no turn was started");
     s.close(T);
 }
 
@@ -415,6 +469,7 @@ const TESTS: Tests = &[
     ("a_turn_the_quit_cut_off_is_marked_interrupted_after_the_restart_and_the_session_is_usable", a_turn_the_quit_cut_off_is_marked_interrupted_after_the_restart_and_the_session_is_usable, false),
     ("a_new_session_is_refused_while_its_turn_runs_and_never_touches_the_other_effects_turn", a_new_session_is_refused_while_its_turn_runs_and_never_touches_the_other_effects_turn, false),
     ("a_creation_asks_the_new_effects_chat_and_is_written_by_the_agent_while_its_turn_runs", a_creation_asks_the_new_effects_chat_and_is_written_by_the_agent_while_its_turn_runs, false),
+    ("a_creation_over_an_existing_file_is_refused_and_leaves_the_file_alone", a_creation_over_an_existing_file_is_refused_and_leaves_the_file_alone, false),
     ("a_turn_that_made_a_helper_file_has_the_index_run_when_it_ends_and_one_that_did_not_has_not", a_turn_that_made_a_helper_file_has_the_index_run_when_it_ends_and_one_that_did_not_has_not, false),
 ];
 

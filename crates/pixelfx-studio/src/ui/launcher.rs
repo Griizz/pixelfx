@@ -22,10 +22,20 @@ impl Launcher {
     fn pick(&mut self, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Open project".into()) });
         cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(mut chosen))) = paths.await {
-                if let Some(dir) = chosen.pop() {
-                    this.update(cx, |l, cx| l.open(dir, cx)).ok();
+            match paths.await {
+                Ok(Ok(Some(mut chosen))) => {
+                    if let Some(dir) = chosen.pop() {
+                        this.update(cx, |l, cx| l.open(dir, cx)).ok();
+                    }
                 }
+                Ok(Err(e)) => {
+                    this.update(cx, |l, cx| {
+                        l.hint = Some(format!("Could not open the folder picker: {e}"));
+                        cx.notify();
+                    })
+                    .ok();
+                }
+                _ => {}
             }
         })
         .detach();
@@ -45,7 +55,7 @@ impl Launcher {
 impl Render for Launcher {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = cx.theme().colors;
-        let mut card = div().w(px(520.)).p_4().rounded_md().bg(c.secondary).text_color(c.secondary_foreground).flex().flex_col().gap_3().child(div().text_lg().child("pixelfx Studio"));
+        let mut card = div().id("launcher-card").w(px(520.)).max_w_full().max_h_full().overflow_y_scroll().p_4().rounded_md().bg(c.secondary).text_color(c.secondary_foreground).flex().flex_col().gap_3().child(div().text_lg().child("pixelfx Studio"));
         if let Some(m) = &self.message {
             card = card.child(div().text_sm().text_color(c.danger).child(m.clone()));
         }

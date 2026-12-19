@@ -122,41 +122,36 @@ pub struct View<'a> {
 pub fn rows(tree: &Tree, v: &View) -> Vec<Row> {
     let searching = !v.query.trim().is_empty();
     let mut out = Vec::new();
-    walk(&tree.root, 0, searching, v, &mut out);
+    walk(&tree.root, 0, searching, true, v, &mut out);
     out
 }
 
-/// The effects `f` lists below it that the search matches, and the strongest chat symbol among them.
-fn below(f: &Folder, v: &View, count: &mut usize, symbols: &mut Vec<Symbol>) {
-    for i in &f.items {
-        match i {
-            Item::Effect(e) if matches(&e.id, v.query) => {
-                *count += 1;
-                symbols.push(v.symbols.get(&e.id).copied().unwrap_or(Symbol::None));
-            }
-            Item::Effect(_) => {}
-            Item::Folder(s) => below(s, v, count, symbols),
-        }
-    }
-}
-
-fn walk(f: &Folder, depth: usize, searching: bool, v: &View, out: &mut Vec<Row>) {
+/// Pushes the rows of `f`'s contents when `emit`, and returns how many effects the search matches below `f` and the
+/// strongest chat symbol among them: one traversal, each subtree counted once.
+fn walk(f: &Folder, depth: usize, searching: bool, emit: bool, v: &View, out: &mut Vec<Row>) -> (usize, Symbol) {
+    let (mut total, mut strongest) = (0, Symbol::None);
     // the tree's order: subfolders, then the folder's `_lib.rs`, then its effects
     for i in &f.items {
         let Item::Folder(s) = i else { continue };
-        let (mut count, mut symbols) = (0, Vec::new());
-        below(s, v, &mut count, &mut symbols);
-        if searching && count == 0 {
-            continue;
-        }
         let collapsed = !searching && v.folds.is_collapsed(&s.path);
-        let symbol = if collapsed { aggregate(symbols) } else { Symbol::None };
-        out.push(Row::Folder { path: s.path.clone(), name: s.name().to_string(), depth, count, collapsed, symbol });
-        if !collapsed {
-            walk(s, depth + 1, searching, v, out);
+        let at = out.len();
+        if emit {
+            // the counts are known after the subtree: a placeholder row is filled in below
+            out.push(Row::Folder { path: s.path.clone(), name: s.name().to_string(), depth, count: 0, collapsed, symbol: Symbol::None });
+        }
+        let (count, symbol) = walk(s, depth + 1, searching, emit && !collapsed, v, out);
+        total += count;
+        strongest = aggregate([strongest, symbol]);
+        if emit {
+            if searching && count == 0 {
+                out.truncate(at);
+            } else if let Row::Folder { count: c, symbol: sy, .. } = &mut out[at] {
+                *c = count;
+                *sy = if collapsed { symbol } else { Symbol::None };
+            }
         }
     }
-    if !searching {
+    if emit && !searching {
         if let Some(lib) = &f.lib {
             let used = v.used_by_open.iter().find(|(p, _)| p == lib).map(|(_, names)| names.clone()).unwrap_or_default();
             out.push(Row::Helper { path: lib.clone(), depth, used_by_open: used });
@@ -165,6 +160,10 @@ fn walk(f: &Folder, depth: usize, searching: bool, v: &View, out: &mut Vec<Row>)
     for i in &f.items {
         let Item::Effect(e) = i else { continue };
         if matches(&e.id, v.query) {
+            total += 1;
+            strongest = aggregate([strongest, v.symbols.get(&e.id).copied().unwrap_or(Symbol::None)]);
+        }
+        if emit && matches(&e.id, v.query) {
             out.push(Row::Effect {
                 id: e.id.clone(),
                 name: e.name().to_string(),
@@ -175,6 +174,7 @@ fn walk(f: &Folder, depth: usize, searching: bool, v: &View, out: &mut Vec<Row>)
             });
         }
     }
+    (total, strongest)
 }
 
 /// Where the open effect is in `rows`, to scroll it into view.

@@ -107,9 +107,23 @@ pub fn is_draft_bytes(bytes: &[u8]) -> bool {
     std::str::from_utf8(bytes).is_ok_and(|t| t.trim().is_empty())
 }
 
-/// An effect file with no content but whitespace. Files past a few KiB are never drafts, and are not read.
+/// An effect file with no content but whitespace, of any size. It is read in chunks and the first byte that is not
+/// ASCII whitespace ends the read (a non-ASCII one decides by the whole file, as Unicode whitespace is a draft too).
 fn is_draft(path: &Path) -> bool {
-    std::fs::metadata(path).is_ok_and(|m| m.len() <= 4096) && std::fs::read(path).is_ok_and(|b| is_draft_bytes(&b))
+    use std::io::Read;
+    let Ok(mut f) = std::fs::File::open(path) else { return false };
+    let mut buf = [0u8; 8192];
+    loop {
+        match f.read(&mut buf) {
+            Ok(0) => return true,
+            Ok(n) => match buf[..n].iter().find(|b| !b.is_ascii_whitespace()) {
+                None => {}
+                Some(b) if b.is_ascii() => return false,
+                Some(_) => return std::fs::read(path).is_ok_and(|b| is_draft_bytes(&b)),
+            },
+            Err(_) => return false,
+        }
+    }
 }
 
 /// Directory entry names in byte order of their UTF-16 code units (the CLI's `all_ids_in`).
@@ -158,7 +172,8 @@ pub fn tree(fx_dir: &Path) -> Tree {
             }
             let p = dir.join(&n);
             let child = if path.is_empty() { n.clone() } else { format!("{path}/{n}") };
-            if p.is_dir() {
+            // a symlink to a folder is not followed: it could lead back to a parent
+            if std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_dir()) {
                 folders.push(Item::Folder(read(&p, &child, &chain)));
             } else if let Some(stem) = n.strip_suffix(".rs").filter(|_| !path.is_empty()) {
                 // a file directly in the effects directory (the registry, `categories.rs`) is not an effect
@@ -196,6 +211,25 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, "").unwrap();
         }
+    }
+
+    #[test]
+    fn a_symlink_back_to_a_parent_is_not_followed() {
+        let root = tmp("scan-symlink");
+        touch(&root, &["fire/a.rs"]);
+        std::os::unix::fs::symlink(&root, root.join("fire/loop")).unwrap();
+        let ids: Vec<String> = scan(&root).into_iter().map(|e| e.id).collect();
+        assert_eq!(ids, ["fire/a"]);
+    }
+
+    #[test]
+    fn a_large_whitespace_file_is_a_draft() {
+        let root = tmp("scan-bigdraft");
+        touch(&root, &["fire/a.rs"]);
+        std::fs::write(root.join("fire/big.rs"), " \n".repeat(2560)).unwrap();
+        std::fs::write(root.join("fire/code.rs"), format!("{}x", " ".repeat(10_000))).unwrap();
+        let drafts: Vec<(String, bool)> = scan(&root).into_iter().map(|e| (e.id, e.draft)).collect();
+        assert_eq!(drafts, [("fire/a".into(), true), ("fire/big".into(), true), ("fire/code".into(), false)]);
     }
 
     #[test]

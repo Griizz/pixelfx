@@ -91,7 +91,7 @@ fn mark(id: String, sym: Symbol, cx: &App) -> Option<AnyElement> {
 impl Render for EffectsPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = cx.theme().colors;
-        let (rows, dirty, busy, gen, project_name, project_root, game, selected_lib) = {
+        let (rows, dirty, busy, gen, project_name, project_root, game, selected_lib, fx_dir) = {
             let studio = self.studio.read(cx);
             // the open effect marks the helper files it uses; a helper or a pending effect has no marks
             let open = match &studio.selection {
@@ -104,7 +104,7 @@ impl Render for EffectsPanel {
                 Some(Selection::Helper(p)) => Some(p.clone()),
                 _ => None,
             };
-            (rows, studio.editor.dirty(), studio.creating().is_some(), studio.reveal_gen, studio.project.name.clone(), studio.project.root.display().to_string(), studio.project.kind == Kind::Game, selected_lib)
+            (rows, studio.editor.dirty(), studio.creating().is_some(), studio.reveal_gen, studio.project.name.clone(), studio.project.root.display().to_string(), studio.project.kind == Kind::Game, selected_lib, std::rc::Rc::new(studio.project.fx_dir.clone()))
         };
         // the effect that was just opened comes into view
         if gen != self.scrolled {
@@ -118,8 +118,8 @@ impl Render for EffectsPanel {
             let studio = self.studio.clone();
             list = list.child(match row {
                 Row::Folder { path, name, depth, count, collapsed, symbol } => {
-                    let folder = path.clone();
-                    let (menu_studio, menu_folder) = (studio.clone(), path.clone());
+                    let folder = std::rc::Rc::new(path);
+                    let (menu_studio, menu_folder) = (studio.clone(), folder.clone());
                     tree::row(("effects-category", i), depth, cx)
                         .text_color(c.foreground)
                         .child(tree::chevron(collapsed, cx))
@@ -134,13 +134,17 @@ impl Render for EffectsPanel {
                 Row::Helper { path, depth, used_by_open } => {
                     let used = !used_by_open.is_empty();
                     let selected = selected_lib.as_ref() == Some(&path);
+                    let path = std::rc::Rc::new(path);
+                    let menu_path = path.clone();
+                    let menu_studio = studio.clone();
+                    let fx_dir = fx_dir.clone();
                     let mut row = tree::row(("effects-helper", i), depth, cx)
                         .text_color(if selected { c.foreground } else { c.muted_foreground })
                         .child(tree::slot())
                         .child(Icon::new(IconName::BookOpen).small().text_color(if used { c.primary } else { c.muted_foreground }))
                         .child(div().flex_1().min_w(px(0.)).overflow_hidden().whitespace_nowrap().text_ellipsis().child("_lib.rs"))
                         .children(used.then(|| div().flex_none().size(px(7.)).rounded_full().bg(c.primary)))
-                        .on_click(move |_, _, cx: &mut App| studio.update(cx, |s, cx| s.show_helper(path.clone(), cx)));
+                        .on_click(move |_, _, cx: &mut App| studio.update(cx, |s, cx| s.show_helper(path.as_ref().clone(), cx)));
                     if used {
                         row = row.tooltip(move |window, cx| {
                             let names = used_by_open.clone();
@@ -151,11 +155,17 @@ impl Render for EffectsPanel {
                             .build(window, cx)
                         });
                     }
-                    if selected { row.bg(c.list_active).child(tree::accent_bar(cx)).into_any_element() } else { row.into_any_element() }
+                    let row = if selected { row.bg(c.list_active).child(tree::accent_bar(cx)) } else { row };
+                    row.context_menu(move |menu, _, _| {
+                        let folder = menu_path.parent().and_then(|p| p.strip_prefix(fx_dir.as_ref()).ok()).map_or_else(String::new, |p| p.to_string_lossy().into_owned());
+                        tree_menu(menu, &menu_studio, &folder, game, busy, true)
+                    })
+                    .into_any_element()
                 }
                 Row::Effect { id, name, depth, symbol, open, draft } => {
+                    let id = std::rc::Rc::new(id);
                     let target = id.clone();
-                    let (menu_studio, menu_folder) = (studio.clone(), id.rsplit_once('/').map_or_else(String::new, |(f, _)| f.to_string()));
+                    let menu_studio = studio.clone();
                     let label = if dirty && open { format!("{name} *") } else { name };
                     let icon = Icon::new(IconName::FileText).small().text_color(if open { c.primary } else { c.muted_foreground });
                     let mut text = div().flex_1().min_w(px(0.)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(label);
@@ -173,7 +183,7 @@ impl Render for EffectsPanel {
                         .children(mark(format!("effects-mark-{i}"), symbol, cx))
                         .on_click(move |_, _, cx: &mut App| studio.update(cx, |s, cx| s.open(&target, cx)));
                     let row = if open { row.bg(c.list_active).child(tree::accent_bar(cx)) } else { row };
-                    row.context_menu(move |menu, _, _| tree_menu(menu, &menu_studio, &menu_folder, game, busy, true)).into_any_element()
+                    row.context_menu(move |menu, _, _| tree_menu(menu, &menu_studio, id.rsplit_once('/').map_or("", |(f, _)| f), game, busy, true)).into_any_element()
                 }
             });
         }

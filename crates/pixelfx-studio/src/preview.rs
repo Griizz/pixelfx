@@ -134,15 +134,45 @@ fn path_after(s: &str) -> (Vec<String>, bool) {
 /// effect's folder or of a folder above it. `eff` is the effect's id as module names. A `{…}` group counts when its
 /// prefix leads to the effect.
 fn in_preview(segs: &[String], braced: bool, eff: &[String]) -> bool {
+    on_lib_chain(segs, eff) || if braced { eff.starts_with(segs) } else { segs.starts_with(eff) }
+}
+
+/// Whether `segs` goes through the `lib_` of the effect's folder or of a folder above it.
+fn on_lib_chain(segs: &[String], eff: &[String]) -> bool {
     let chain = &eff[..eff.len() - 1];
-    let lib = (0..=chain.len()).any(|k| segs.len() > k && segs[..k] == chain[..k] && segs[k] == "lib_");
-    lib || if braced { eff.starts_with(segs) } else { segs.starts_with(eff) }
+    (0..=chain.len()).any(|k| segs.len() > k && segs[..k] == chain[..k] && segs[k] == "lib_")
+}
+
+/// The `{…}` group opening at `open` in `s`: the end of its closing brace and its top-level members.
+fn group_members(s: &str, open: usize) -> Option<(usize, Vec<&str>)> {
+    let mut depth = 0usize;
+    let mut start = open + 1;
+    let mut members = Vec::new();
+    for (k, c) in s[open..].char_indices().map(|(k, c)| (open + k, c)) {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    members.push(&s[start..k]);
+                    return Some((k + 1, members.into_iter().filter(|m| !m.trim().is_empty()).collect()));
+                }
+            }
+            ',' if depth == 1 => {
+                members.push(&s[start..k]);
+                start = k + 1;
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Same-line replacements for an effect's references. The preview crate mirrors the effect's folders under
 /// `crate::fx`, so the effect's own path and the `lib_` of its folder chain resolve as written (`super::lib_`,
 /// `super::super::lib_`, `crate::fx::<folder>::lib_`, and `$crate::fx::…` inside macros). Any other `crate::fx::<p>`
 /// is a chain to another effect: it goes to the effects crate (`<fx_ident>::fx::<p>`), when there is one to link.
+/// A `{…}` group is judged member by member: a mixed group is split into a local `use` and a redirected one.
 fn ref_rewrites(src: &str, id: &str, fx_ident: Option<&str>) -> Vec<TextEdit> {
     const CRATE_FX: &str = "crate::fx::";
     let Some(ident) = fx_ident else { return Vec::new() };
@@ -152,12 +182,74 @@ fn ref_rewrites(src: &str, id: &str, fx_ident: Option<&str>) -> Vec<TextEdit> {
         if src[..i].chars().next_back().is_some_and(|c| c == '$' || c == '_' || c.is_alphanumeric()) {
             continue;
         }
-        let (segs, braced) = path_after(&src[i + CRATE_FX.len()..]);
-        if !in_preview(&segs, braced, &eff) {
-            out.push(TextEdit { span: i..i + CRATE_FX.len(), text: format!("{ident}::fx::") });
+        let after = i + CRATE_FX.len();
+        let (segs, braced) = path_after(&src[after..]);
+        if !braced {
+            if !in_preview(&segs, false, &eff) {
+                out.push(TextEdit { span: i..after, text: format!("{ident}::fx::") });
+            }
+            continue;
+        }
+        if on_lib_chain(&segs, &eff) {
+            continue;
+        }
+        let Some(open) = src[after..].find('{').map(|k| after + k) else { continue };
+        let Some((end, members)) = group_members(src, open) else { continue };
+        let prefix = &src[after..open];
+        let (mut local, mut remote) = (Vec::new(), Vec::new());
+        for m in members {
+            let (rest, mbraced) = path_after(m.trim_start());
+            let full: Vec<String> = segs.iter().cloned().chain(rest).collect();
+            if in_preview(&full, mbraced, &eff) { local.push(m.trim()) } else { remote.push(m.trim()) }
+        }
+        if local.is_empty() {
+            if !remote.is_empty() {
+                out.push(TextEdit { span: i..after, text: format!("{ident}::fx::") });
+            }
+        } else if !remote.is_empty() {
+            let pad = "\n".repeat(src[i..end].matches('\n').count());
+            let text = format!("crate::fx::{prefix}{{{}}}; use {ident}::fx::{prefix}{{{}}}{pad}", local.join(", "), remote.join(", "));
+            out.push(TextEdit { span: i..end, text });
         }
     }
     out
+}
+
+/// Whether `src` has a path that starts at the crate `ident` (`ident::…`, not `a::ident::…`, not part of a longer
+/// identifier, not in a comment or string).
+fn names_crate(src: &str, ident: &str) -> bool {
+    use proc_macro2::{TokenStream, TokenTree};
+    fn scan(ts: TokenStream, ident: &str) -> bool {
+        let toks: Vec<TokenTree> = ts.into_iter().collect();
+        for (k, t) in toks.iter().enumerate() {
+            match t {
+                TokenTree::Group(g) if scan(g.stream(), ident) => return true,
+                TokenTree::Ident(id) if *id == ident => {
+                    let after = matches!((toks.get(k + 1), toks.get(k + 2)), (Some(TokenTree::Punct(a)), Some(TokenTree::Punct(b))) if a.as_char() == ':' && b.as_char() == ':');
+                    let before = k > 0 && matches!(&toks[k - 1], TokenTree::Punct(p) if p.as_char() == ':');
+                    if after && !before {
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+    src.parse::<TokenStream>().is_ok_and(|ts| scan(ts, ident))
+}
+
+/// Give the preview the project's `Cargo.lock` the first time and again whenever the project's changed since; a lock
+/// Cargo extended in the preview meanwhile is left alone otherwise.
+fn seed_lock(project_lock: &Path, dir: &Path) -> std::io::Result<()> {
+    let Ok(lock) = std::fs::read(project_lock) else { return Ok(()) };
+    let seen = dir.join(".project-lock");
+    if dir.join("Cargo.lock").exists() && std::fs::read(&seen).is_ok_and(|s| s == lock) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(dir.join("Cargo.lock"), &lock)?;
+    std::fs::write(seen, lock)
 }
 
 fn write_if_changed(path: &Path, contents: &str) -> std::io::Result<()> {
@@ -261,21 +353,14 @@ pub fn generate(project: &Project, entry: &EffectEntry) -> std::io::Result<Previ
     let linked: Vec<&Lib> = [&project.fx_lib, &project.effects_lib]
         .into_iter()
         .flatten()
-        .filter(|l| {
-            let needle = format!("{}::", l.ident);
-            files.iter().any(|f| f.rewritten.source.contains(&needle))
-        })
+        .filter(|l| files.iter().any(|f| names_crate(&f.rewritten.source, &l.ident)))
         .collect();
     let chains = !linked.is_empty();
 
     let dir = studio_dir(&project.root).join(&entry.id);
     let package = package_name(&entry.id);
     write_if_changed(&dir.join("Cargo.toml"), &manifest(project, &package, &linked))?;
-    if !dir.join("Cargo.lock").exists() {
-        if let Ok(lock) = std::fs::read(project.root.join("Cargo.lock")) {
-            std::fs::write(dir.join("Cargo.lock"), lock)?;
-        }
-    }
+    seed_lock(&project.root.join("Cargo.lock"), &dir)?;
     for f in &files {
         write_if_changed(&dir.join(&f.rel), &f.rewritten.source)?;
     }
@@ -504,10 +589,37 @@ mod tests {
         let out = rewritten("fire/torch", src);
         assert_eq!(
             out,
-            "use super::lib_::{a, b};\nuse super::super::lib_::c;\nuse pixelfx_effects::fx::fire::fireball;\nuse pixelfx_effects::fx::explosions::small_explosion as blast;\nfixed!(size: [$crate::fx::transitions::lib_::W, $crate::fx::transitions::lib_::H]),\nuse pixelfx_effects::fx::transitions::lib_::W as w;\nuse crate::fx::fire::lib_::{x, y};\nlet x = crate::fx::fire::torch::EFFECT.meta; // not_crate::fx::a::b\nuse crate::fx::fire::{lib_::q, fireball};\n",
+            "use super::lib_::{a, b};\nuse super::super::lib_::c;\nuse pixelfx_effects::fx::fire::fireball;\nuse pixelfx_effects::fx::explosions::small_explosion as blast;\nfixed!(size: [$crate::fx::transitions::lib_::W, $crate::fx::transitions::lib_::H]),\nuse pixelfx_effects::fx::transitions::lib_::W as w;\nuse crate::fx::fire::lib_::{x, y};\nlet x = crate::fx::fire::torch::EFFECT.meta; // not_crate::fx::a::b\nuse crate::fx::fire::{lib_::q}; use pixelfx_effects::fx::fire::{fireball};\n",
             "the effect's own path and its folder's lib_ stay; `transitions::lib_` is another folder's here"
         );
         assert_eq!(src.lines().count(), out.lines().count());
+    }
+
+    #[test]
+    fn a_grouped_import_is_judged_member_by_member() {
+        let src = "use crate::fx::fire::{\n    lib_::q,\n    fireball,\n};\n";
+        let out = rewritten("fire/torch", src);
+        assert_eq!(out, "use crate::fx::fire::{lib_::q}; use pixelfx_effects::fx::fire::{fireball}\n\n\n;\n");
+        assert_eq!(rewritten("fire/torch", "use crate::fx::fire::{fireball, ember};\n"), "use pixelfx_effects::fx::fire::{fireball, ember};\n");
+    }
+
+    #[test]
+    fn a_crate_is_linked_only_by_a_path_that_starts_at_it() {
+        assert!(names_crate("use fx::fx::a::b;", "fx") && names_crate("let _ = fx::fx::a::B;", "fx"));
+        assert!(!names_crate("use pixelfx::core::Rng;\nuse crate::fx::a;\n// fx::x\nlet s = \"fx::y\";\n", "fx"));
+    }
+
+    #[test]
+    fn a_changed_project_lock_reaches_an_existing_preview() {
+        let tmp = crate::testutil::Tmp::new("preview-lock");
+        let (lock, dir) = (tmp.put("Cargo.lock", "one"), tmp.join("pv"));
+        seed_lock(&lock, &dir).unwrap();
+        std::fs::write(dir.join("Cargo.lock"), "one+extended-by-cargo").unwrap();
+        seed_lock(&lock, &dir).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("Cargo.lock")).unwrap(), "one+extended-by-cargo");
+        std::fs::write(&lock, "two").unwrap();
+        seed_lock(&lock, &dir).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("Cargo.lock")).unwrap(), "two");
     }
 
     #[test]
@@ -515,7 +627,7 @@ mod tests {
         let src = "use crate::fx::weapons::lib_::a;\nuse crate::fx::weapons::guns::lib_::b;\nuse crate::fx::lib_::c;\nuse crate::fx::weapons::knives::lib_::d;\nuse crate::fx::weapons::guns::pistol;\nuse crate::fx::weapons::guns::smg::EFFECT;\nuse crate::fx::weapons::{guns::smg, sword};\n";
         assert_eq!(
             rewritten("weapons/guns/smg", src),
-            "use crate::fx::weapons::lib_::a;\nuse crate::fx::weapons::guns::lib_::b;\nuse crate::fx::lib_::c;\nuse pixelfx_effects::fx::weapons::knives::lib_::d;\nuse pixelfx_effects::fx::weapons::guns::pistol;\nuse crate::fx::weapons::guns::smg::EFFECT;\nuse crate::fx::weapons::{guns::smg, sword};\n"
+            "use crate::fx::weapons::lib_::a;\nuse crate::fx::weapons::guns::lib_::b;\nuse crate::fx::lib_::c;\nuse pixelfx_effects::fx::weapons::knives::lib_::d;\nuse pixelfx_effects::fx::weapons::guns::pistol;\nuse crate::fx::weapons::guns::smg::EFFECT;\nuse crate::fx::weapons::{guns::smg}; use pixelfx_effects::fx::weapons::{sword};\n",
         );
         // hyphenated names are modules named with underscores
         assert_eq!(rewritten("fire/fire-ring", "use crate::fx::fire::fire_ring::EFFECT;\nuse crate::fx::fire::r#type;\n"), "use crate::fx::fire::fire_ring::EFFECT;\nuse pixelfx_effects::fx::fire::r#type;\n");
