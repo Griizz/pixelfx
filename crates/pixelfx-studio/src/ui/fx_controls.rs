@@ -11,6 +11,7 @@ use crate::controls::{self, ControlDef, ControlKind};
 use crate::editor::Blocked;
 use crate::knobs::{self, MetaInput, MetaRow, OptKind, OptionRow, Range};
 use crate::model::MetaValue;
+use crate::state::Selection;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
@@ -452,6 +453,10 @@ dock_panel!(ControlsPanel, ControlsPanel::NAME, "Effect");
 impl Render for ControlsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let studio = self.studio.clone();
+        // a `_lib.rs` or an effect still being written has no options: the effect behind it is not the one shown
+        if matches!(studio.read(cx).selection, Some(Selection::Helper(_))) || studio.read(cx).selection_is_draft() {
+            return div().id("effect").size_full().p_3().text_sm().text_color(cx.theme().colors.muted_foreground).child("Select an effect");
+        }
         let (gens, rows, defs, blocked, notice, changed) = {
             let s = studio.read(cx);
             ((s.build_gen, s.source_gen), s.editor.rows().to_vec(), s.editor.controls().to_vec(), s.editor.blocked(), s.notice.clone(), s.editor.changed_options())

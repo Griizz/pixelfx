@@ -9,7 +9,37 @@ use crate::supervisor::SupEvent;
 use crate::view::{backdrops, planes_for};
 use pixelfx::core::math::Rect;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+/// What the author has selected in the effects list: an effect (a draft included) or a folder's `_lib.rs`. A chat session belongs to the selection's [`key`](Selection::key).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Selection {
+    Effect(String),
+    /// A `_lib.rs` file.
+    Helper(PathBuf),
+}
+
+impl Selection {
+    /// The session key: the effect's id, a helper's `<folder>/_lib` (`_lib` at the top).
+    pub fn key(&self, fx_dir: &Path) -> String {
+        match self {
+            Selection::Effect(id) => id.clone(),
+            Selection::Helper(p) => {
+                let rel = p.strip_prefix(fx_dir).unwrap_or(p).with_extension("");
+                rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/")
+            }
+        }
+    }
+
+    /// The effect's id.
+    pub fn id(&self) -> Option<&str> {
+        match self {
+            Selection::Effect(id) => Some(id),
+            Selection::Helper(_) => None,
+        }
+    }
+}
 
 /// What stands in the way of the preview, shown above it.
 #[derive(Clone, Debug, PartialEq)]
@@ -456,6 +486,16 @@ pub fn seed_from(entropy: u64) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_selections_session_key_is_its_id_or_its_libs_folder() {
+        let fx = Path::new("/g/fx/src/fx");
+        assert_eq!(Selection::Effect("fire/torch".into()).key(fx), "fire/torch");
+        assert_eq!(Selection::Effect("weapons/guns/smg".into()).key(fx), "weapons/guns/smg");
+        assert_eq!(Selection::Helper(fx.join("weapons/guns/_lib.rs")).key(fx), "weapons/guns/_lib");
+        assert_eq!(Selection::Helper(fx.join("_lib.rs")).key(fx), "_lib");
+        assert_eq!((Selection::Effect("a/b".into()).id(), Selection::Helper(fx.join("_lib.rs")).id()), (Some("a/b"), None));
+    }
 
     fn ready(frames: usize, sim: bool) -> Ready {
         Ready { name: "x".into(), size: [8.0, 8.0], origin: [4.0, 4.0], fps: 10.0, duration: frames as f64 / 10.0, loop_: false, frames, sim }

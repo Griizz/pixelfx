@@ -48,7 +48,7 @@ impl ChatPanel {
     pub fn new(studio: &Entity<Studio>, window: &mut Window, cx: &mut App) -> Entity<ChatPanel> {
         let (effect, chat) = {
             let s = studio.read(cx);
-            (s.state.id.clone(), s.chat().unwrap_or_default())
+            (s.chat_key(), s.chat().unwrap_or_default())
         };
         cx.new(|cx| {
             let (epoch, rows) = chat.read(|s| (s.epoch(), s.items().len()));
@@ -78,7 +78,7 @@ impl ChatPanel {
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (now, chat) = {
             let s = self.studio.read(cx);
-            (s.state.id.clone(), s.chat())
+            (s.chat_key(), s.chat())
         };
         let same = now == self.effect && chat.as_ref().is_none_or(|c| c.same_as(&self.chat));
         if same {
@@ -280,7 +280,7 @@ impl Render for ChatPanel {
             header = header.child(div().flex_1().min_w(px(0.)).child(Select::new(state).small()));
         } else {
             header = header.child(div().flex_1().text_xs().text_color(c.muted_foreground).child(match (&connection, &self.effect) {
-                (_, None) => "No effect open",
+                (_, None) => "Select an effect",
                 (Connection::Idle, _) => "omp starts with your first message",
                 (Connection::Connecting, _) => "Connecting to omp...",
                 (Connection::Ready { .. }, _) => "",

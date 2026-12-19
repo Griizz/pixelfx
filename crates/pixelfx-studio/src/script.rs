@@ -34,9 +34,12 @@ pub enum Cmd {
     RevertLast,
     /// Replace the source buffer with the text of a file (pending until `save`).
     Source(String),
-    /// Create an effect with `pixelfx new` as the "New effect" dialog does (`new impacts/test-ping`, `new arcane/ring loop`); the
-    /// script waits until it ends. `bool`: the effect loops.
-    New(String, bool),
+    /// Ask the agent to write a new effect, as the "New effect" dialog does (`new weapons/guns/smg loop ref fire/torch -- a
+    /// muzzle flash`): the folder is every segment of the id but the last, `ref` takes an effect of the project or of the
+    /// library, and the description after `--` is required. The script waits until the agent's turn ends.
+    New { id: String, looping: bool, refs: Vec<String>, description: String },
+    /// Make a folder in the effects tree (`folder weapons/guns`).
+    Folder(String),
     /// Wait this many milliseconds.
     Sleep(u64),
     /// Start `omp` if needed and send the rest of the line to the agent as the author's message.
@@ -95,18 +98,26 @@ pub fn parse(line: &str) -> Result<Option<Cmd>, String> {
             Cmd::Fit(num(w)?, num(h)?)
         }
         "new" => {
-            let mut parts = rest.split_whitespace();
-            let id = parts.next().ok_or_else(|| format!("`new` needs `category/name`: `{line}`"))?;
-            let looping = match parts.next() {
-                None => false,
-                Some("loop") => true,
-                Some(other) => return Err(format!("`new` takes `loop` after the id, not `{other}`: `{line}`")),
-            };
-            if parts.next().is_some() {
-                return Err(format!("`new` takes an id and `loop`: `{line}`"));
+            let spaced = format!(" {rest} ");
+            let (head, description) = spaced.split_once(" -- ").ok_or_else(|| format!("`new` needs `-- <description>`: `{line}`"))?;
+            let description = description.trim();
+            if description.is_empty() {
+                return Err(format!("`new` needs a description after `--`: `{line}`"));
             }
-            Cmd::New(id.to_string(), looping)
+            let mut parts = head.split_whitespace();
+            let id = parts.next().ok_or_else(|| format!("`new` needs `folder/name`: `{line}`"))?;
+            let (mut looping, mut refs) = (false, Vec::new());
+            while let Some(word) = parts.next() {
+                match word {
+                    "loop" => looping = true,
+                    "ref" => refs.push(parts.next().ok_or_else(|| format!("`ref` needs an effect id: `{line}`"))?.to_string()),
+                    other => return Err(format!("`new` takes `loop` and `ref <id>` after the id, not `{other}`: `{line}`")),
+                }
+            }
+            Cmd::New { id: id.to_string(), looping, refs, description: description.to_string() }
         }
+        "folder" if rest.is_empty() || rest.contains(char::is_whitespace) => return Err(format!("`folder` takes one path: `{line}`")),
+        "folder" => Cmd::Folder(rest.to_string()),
         "revert" if rest == "last" => Cmd::RevertLast,
         "revert" => Cmd::Revert(rest.parse().map_err(|_| format!("`{rest}` is not an entry number in `{line}`"))?),
         "source" => Cmd::Source(rest.to_string()),
@@ -143,7 +154,15 @@ mod tests {
         assert_eq!(p("meta duration 1.5"), Cmd::Meta("duration".into(), 1.5));
         assert_eq!((p("box on"), p("box off"), p("fit 1.2 1.0"), p("fit  2   0.85")), (Cmd::Box(true), Cmd::Box(false), Cmd::Fit(1.2, 1.0), Cmd::Fit(2.0, 0.85)));
         assert_eq!((p("revert 2"), p("revert last")), (Cmd::Revert(2), Cmd::RevertLast));
-        assert_eq!((p("new impacts/test-ping"), p("new  arcane/frost-ring  loop")), (Cmd::New("impacts/test-ping".into(), false), Cmd::New("arcane/frost-ring".into(), true)));
+        assert_eq!(
+            p("new impacts/test-ping -- a ping"),
+            Cmd::New { id: "impacts/test-ping".into(), looping: false, refs: vec![], description: "a ping".into() }
+        );
+        assert_eq!(
+            p("new  weapons/guns/smg  loop ref fire/torch ref weapons/sword -- a muzzle -- flash"),
+            Cmd::New { id: "weapons/guns/smg".into(), looping: true, refs: vec!["fire/torch".into(), "weapons/sword".into()], description: "a muzzle -- flash".into() }
+        );
+        assert_eq!(p("folder weapons/guns"), Cmd::Folder("weapons/guns".into()));
         assert_eq!(p("sleep 250"), Cmd::Sleep(250));
         assert_eq!((p("chat  Make it bluer, please. "), p("chat-wait 90"), p("chat-abort")), (Cmd::Chat("Make it bluer, please.".into()), Cmd::ChatWait(90), Cmd::ChatAbort));
         assert_eq!((p("fold fire"), p("unfold fire")), (Cmd::Fold("fire".into()), Cmd::Unfold("fire".into())));
@@ -165,9 +184,13 @@ mod tests {
         assert!(parse("chat").unwrap_err().contains("needs a message"));
         assert!(parse("fold").unwrap_err().contains("one category") && parse("unfold a b").unwrap_err().contains("one category"));
         assert!(parse("chat-wait soon").unwrap_err().contains("not seconds"));
-        assert!(parse("new").unwrap_err().contains("needs `category/name`"));
-        assert!(parse("new a/b looping").unwrap_err().contains("takes `loop`"));
-        assert!(parse("new a/b loop now").unwrap_err().contains("an id and `loop`"));
+        assert!(parse("new").unwrap_err().contains("needs `-- <description>`"));
+        assert!(parse("new a/b").unwrap_err().contains("needs `-- <description>`"));
+        assert!(parse("new a/b --").unwrap_err().contains("needs a description"));
+        assert!(parse("new -- d").unwrap_err().contains("needs `folder/name`"));
+        assert!(parse("new a/b looping -- d").unwrap_err().contains("takes `loop` and `ref <id>`"));
+        assert!(parse("new a/b ref -- d").unwrap_err().contains("`ref` needs an effect id"));
+        assert!(parse("folder a b").unwrap_err().contains("one path"));
         assert!(parse("jump").unwrap_err().contains("unknown command"));
     }
 }

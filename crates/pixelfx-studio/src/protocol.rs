@@ -186,7 +186,7 @@ pub struct Done {
 pub struct RunnerError {
     pub id: Option<u32>,
     pub message: String,
-    /// `src/effect.rs:12:5` of a panic; its lines are the original file's.
+    /// `src/fx/fire/torch.rs:12:5` of a panic; its lines are the original file's.
     pub location: Option<String>,
 }
 
@@ -381,7 +381,7 @@ mod tests {
         });
         // a fixed canvas has no reach, and an empty render drew nothing
         let fixed = Event::Done(Done { id: 3, origin: [16.0, 12.0], ..Done::default() });
-        let err = Event::Error(RunnerError { id: None, message: "boom".into(), location: Some("src/effect.rs:3:1".into()) });
+        let err = Event::Error(RunnerError { id: None, message: "boom".into(), location: Some("src/fx/fire/torch.rs:3:1".into()) });
         let mut buf = Vec::new();
         write_event(&mut buf, &ready).unwrap();
         write_plane(&mut buf, 2, 5, Plane::Base, 2, 1, &[1, 2, 3, 4, 5, 6, 7, 8]).unwrap();

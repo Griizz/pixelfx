@@ -39,9 +39,10 @@ const HEADER: &str = "//! Every effect, by id (port of `src/fx/index.js`). Gener
 
 use pixelfx::core::fx::Effect;
 use std::sync::LazyLock;
-
-pub mod categories;
 ";
+
+/// Declares the category list; only the pixelfx repository has one.
+const CATEGORIES_MOD: &str = "\npub mod categories;\n";
 
 const TAIL: &str = "
 /// `allIds()` order: category, then file name with its \".js\" (so \"fire-ring\" sorts before \"fire\").
@@ -76,18 +77,35 @@ fn sorted_names(dir: &str) -> Vec<String> {
 pub fn write_registry() {
     let dir = fx_dir();
     let file = pjoin(&[&dir, "index.rs"]);
-    let mut cats: Vec<String> = sorted_names(&dir).into_iter().filter(|c| !c.starts_with('_') && std::path::Path::new(&pjoin(&[&dir, c])).is_dir()).collect();
-    for c in CATEGORIES {
-        if !cats.iter().any(|x| x == c.id) {
-            cats.push(c.id.to_string());
+    let project = project_fx_dir().is_some();
+    let extra: Vec<&str> = if project { Vec::new() } else { CATEGORIES.iter().map(|c| c.id).collect() };
+    let old = std::fs::read_to_string(&file).unwrap_or_default();
+    let src = registry_source(&dir, &extra, !project, project, &old);
+    std::fs::write(&file, src).unwrap_or_else(|e| panic!("Error: {e}: {file}"));
+}
+
+/// The text of `index.rs` for the effect files under `dir`: a module per category directory plus `extra_categories`
+/// (empty ones included), `old` being the existing file whose text after REGISTRY is kept. With `nested` the folders
+/// nest to any depth (see `nested_registry`).
+fn registry_source(dir: &str, extra_categories: &[&str], categories_mod: bool, nested: bool, old: &str) -> String {
+    if nested {
+        return nested_registry(dir, categories_mod, old);
+    }
+    let mut cats: Vec<String> = sorted_names(dir).into_iter().filter(|c| !c.starts_with('_') && std::path::Path::new(&pjoin(&[dir, c])).is_dir()).collect();
+    for c in extra_categories {
+        if !cats.iter().any(|x| x == c) {
+            cats.push(c.to_string());
         }
     }
     cats.sort();
-    let ids = all_ids_in(&dir);
+    let ids = all_ids_in(dir);
     let mut src = String::from(HEADER);
+    if categories_mod {
+        src.push_str(CATEGORIES_MOD);
+    }
     let mut reg = String::from("\n/// Every effect, by category (any order inside a category).\nstatic REGISTRY: &[(&str, &Effect)] = &[\n");
     for cat in &cats {
-        let files: Vec<String> = sorted_names(&pjoin(&[&dir, cat])).into_iter().filter(|f| f.ends_with(".rs")).collect();
+        let files: Vec<String> = sorted_names(&pjoin(&[dir, cat])).into_iter().filter(|f| f.ends_with(".rs")).collect();
         let helpers: Vec<&String> = files.iter().filter(|f| f.starts_with('_')).collect();
         let effects: Vec<&String> = ids.iter().filter(|id| id.split_once('/').is_some_and(|(c, _)| c == cat)).collect();
         reg.push_str(&format!("    // {cat}\n"));
@@ -109,14 +127,91 @@ pub fn write_registry() {
     }
     reg.push_str("];\n");
     src.push_str(&reg);
-    let old = std::fs::read_to_string(&file).unwrap_or_default();
-    let tail = old
-        .find("\nstatic REGISTRY")
-        .and_then(|i| old[i..].find("\n];\n").map(|j| &old[i + j + 4..]))
-        .filter(|t| !t.trim().is_empty())
-        .unwrap_or(TAIL);
-    src.push_str(tail);
-    std::fs::write(&file, src).unwrap_or_else(|e| panic!("Error: {e}: {file}"));
+    src.push_str(kept_tail(old));
+    src
+}
+
+/// What follows REGISTRY in the existing `index.rs` (the hand-written `all()` / `get()`), else the standard one.
+fn kept_tail(old: &str) -> &str {
+    old.find("\nstatic REGISTRY").and_then(|i| old[i..].find("\n];\n").map(|j| &old[i + j + 4..])).filter(|t| !t.trim().is_empty()).unwrap_or(TAIL)
+}
+
+/// A folder of a nested tree: its helper files (`_*.rs`), effect files and subfolders, the folders with nothing
+/// below them left out.
+#[derive(Default)]
+struct Folder {
+    helpers: Vec<String>,
+    effects: Vec<String>,
+    dirs: Vec<(String, Folder)>,
+}
+
+fn read_folder(dir: &str, top: bool) -> Folder {
+    let mut f = Folder::default();
+    for n in sorted_names(dir) {
+        let p = pjoin(&[dir, &n]);
+        if std::path::Path::new(&p).is_dir() {
+            if !n.starts_with('_') {
+                let sub = read_folder(&p, false);
+                if !(sub.helpers.is_empty() && sub.effects.is_empty() && sub.dirs.is_empty()) {
+                    f.dirs.push((n, sub));
+                }
+            }
+        } else if n.ends_with(".rs") {
+            if n.starts_with('_') {
+                f.helpers.push(n);
+            } else if !top && !is_draft(&p) {
+                f.effects.push(n);
+            }
+        }
+    }
+    f
+}
+
+/// The modules of `f` (inside `{}` at `depth`): helpers (`_x.rs` as `x_`), effects, then subfolders. A `#[path]` in
+/// an inline module is relative to the folder chain of the modules around it, so it is the bare file name.
+fn write_folder(src: &mut String, f: &Folder, depth: usize) {
+    let pad = "    ".repeat(depth);
+    for h in &f.helpers {
+        let stem = &h[1..h.len() - 3];
+        src.push_str(&format!("{pad}#[path = \"{h}\"]\n{pad}pub mod {};\n", ident(&format!("{stem}_"))));
+    }
+    for e in &f.effects {
+        let name = &e[..e.len() - 3];
+        src.push_str(&format!("{pad}#[path = \"{e}\"]\n{pad}pub mod {};\n", ident(name)));
+    }
+    for (n, sub) in &f.dirs {
+        src.push_str(&format!("\n{pad}pub mod {} {{\n", ident(n)));
+        write_folder(src, sub, depth + 1);
+        src.push_str(&format!("{pad}}}\n"));
+    }
+}
+
+/// `index.rs` for a tree of folders of any depth: a `pub mod` per folder, REGISTRY by id with a marker comment per folder.
+fn nested_registry(dir: &str, categories_mod: bool, old: &str) -> String {
+    let mut src = String::from(HEADER);
+    if categories_mod {
+        src.push_str(CATEGORIES_MOD);
+    }
+    let top = read_folder(dir, true);
+    if !top.helpers.is_empty() || !top.dirs.is_empty() {
+        src.push('\n');
+        write_folder(&mut src, &top, 0);
+    }
+    src.push_str("\n/// Every effect, by folder (any order inside a folder).\nstatic REGISTRY: &[(&str, &Effect)] = &[\n");
+    let mut last = "";
+    let ids = all_ids_nested(dir);
+    for id in &ids {
+        let (folder, _) = id.rsplit_once('/').unwrap();
+        if folder != last {
+            src.push_str(&format!("    // {folder}\n"));
+            last = folder;
+        }
+        let path: Vec<String> = id.split('/').map(ident).collect();
+        src.push_str(&format!("    (\"{id}\", &{}::EFFECT),\n", path.join("::")));
+    }
+    src.push_str("];\n");
+    src.push_str(kept_tail(old));
+    src
 }
 
 /// `String.prototype.replace(regex, replacement)` for a match at start..end: the replacement's `$` patterns.
@@ -161,6 +256,12 @@ fn replace_marked(text: &str, tag: &str, rep: &str) -> String {
 }
 
 pub fn run(_args: &[String]) -> i32 {
+    // the catalog and README need effects compiled into this binary: a game has none
+    if project_fx_dir().is_some() {
+        write_registry();
+        println!("{} effects -> {}", all_ids().len(), pjoin(&[&fx_dir(), "index.rs"]));
+        return 0;
+    }
     let root = root();
     // each effect with its meta and the size of its default canvas
     let mut metas: Vec<(String, &'static Meta, [f64; 2])> = Vec::new();
@@ -224,4 +325,99 @@ pub fn run(_args: &[String]) -> i32 {
     let text = replace_marked(&text, "catalog", &format!("<!-- catalog -->\n{table}\n<!-- /catalog -->"));
     std::fs::write(&readme, text).unwrap_or_else(|e| panic!("Error: {e}: {readme}"));
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_game_registry_lists_its_effects_without_the_category_list() {
+        let dir = std::env::temp_dir().join(format!("pixelfx-index-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for f in ["fire/torch.rs", "fire/_lib.rs", "ice/frost-ring.rs"] {
+            let p = dir.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "// effect\n").unwrap();
+        }
+        let src = registry_source(dir.to_str().unwrap(), &[], false, false, "");
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(src.contains("pub mod fire {"));
+        assert!(src.contains("#[path = \"_lib.rs\"]\n    pub mod lib_;"));
+        assert!(src.contains("(\"ice/frost-ring\", &ice::frost_ring::EFFECT)"));
+        assert!(src.contains("pub fn get"));
+        assert!(!src.contains("pub mod categories;"));
+    }
+
+    #[test]
+    fn a_draft_is_neither_listed_nor_mounted() {
+        let tmp = std::env::temp_dir().join(format!("pixelfx-draft-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        for (f, text) in [("fire/torch.rs", "// effect\n"), ("fire/draft.rs", " \n\t\n"), ("weapons/guns/placeholder.rs", "")] {
+            write(&tmp, f, text);
+        }
+        let dir = tmp.to_str().unwrap();
+        assert_eq!(all_ids_in(dir), ["fire/torch"]);
+        assert_eq!(all_ids_nested(dir), ["fire/torch"]);
+        for nested in [false, true] {
+            let src = registry_source(dir, &[], false, nested, "");
+            assert!(src.contains("fire::torch::EFFECT"), "{src}");
+            assert!(!src.contains("draft") && !src.contains("placeholder"), "{src}");
+        }
+        write(&tmp, "fire/draft.rs", "// written\n");
+        assert_eq!(all_ids_in(dir), ["fire/draft", "fire/torch"]);
+        std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    const EFFECT: &str = "use pixelfx::core::*;
+pub static EFFECT: Effect = Effect { meta: Meta { name: \"x\", ..Meta::DEFAULT }, ..Effect::EMPTY };
+";
+
+    fn write(dir: &std::path::Path, file: &str, text: &str) {
+        let p = dir.join(file);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+
+    #[test]
+    fn a_nested_registry_mounts_every_level_and_builds() {
+        let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let tmp = std::env::temp_dir().join(format!("pixelfx-nested-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let fx = tmp.join("src/fx");
+        write(&fx, "weapons/_lib.rs", "pub fn base() -> u32 { 1 }\n");
+        write(&fx, "weapons/guns/_lib.rs", "pub use super::super::lib_::*;\npub fn own() -> u32 { 2 }\n");
+        write(&fx, "weapons/guns/smg.rs", &format!("{EFFECT}pub fn n() -> u32 {{ super::lib_::base() + super::lib_::own() }}\n"));
+        write(&fx, "fire/torch.rs", EFFECT);
+        write(&fx, "empty/deep/_x.txt", "");
+        write(&fx, "stray.rs", "");
+        write(&tmp, "src/lib.rs", "#[path = \"fx/index.rs\"]\npub mod fx;\n#[test]\nfn resolves() {\n    assert!(fx::get(\"weapons/guns/smg\").is_some());\n    assert!(fx::get(\"fire/torch\").is_some());\n    assert_eq!(fx::all().len(), 2);\n    assert_eq!(fx::weapons::guns::smg::n(), 3);\n}\n");
+        write(&tmp, "Cargo.toml", &format!("[package]\nname = \"nested-fx\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\npixelfx = {{ path = {:?} }}\n", repo.canonicalize().unwrap().display().to_string()));
+        let _ = std::fs::copy(repo.join("Cargo.lock"), tmp.join("Cargo.lock"));
+
+        let src = registry_source(fx.to_str().unwrap(), &[], false, true, "");
+        write(&fx, "index.rs", &src);
+        assert!(src.contains("pub mod weapons {\n    #[path = \"_lib.rs\"]\n    pub mod lib_;"));
+        assert!(src.contains("    pub mod guns {\n        #[path = \"_lib.rs\"]\n        pub mod lib_;\n        #[path = \"smg.rs\"]\n        pub mod smg;"));
+        assert!(src.contains("(\"weapons/guns/smg\", &weapons::guns::smg::EFFECT)"));
+        assert!(!src.contains("pub mod empty") && !src.contains("stray") && !src.contains("pub mod categories;"));
+
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        let out = std::process::Command::new(cargo)
+            .args(["test", "--offline", "--quiet"])
+            .current_dir(&tmp)
+            .env("CARGO_TARGET_DIR", repo.join("target/studio/cli-tests"))
+            .env_remove("CARGO_MANIFEST_DIR")
+            .output();
+        let out = match out {
+            Ok(o) => o,
+            Err(_) => {
+                eprintln!("SKIPPED: no cargo");
+                return;
+            }
+        };
+        let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert!(out.status.success(), "{text}");
+    }
 }

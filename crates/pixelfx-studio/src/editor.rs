@@ -77,7 +77,8 @@ pub struct DiskEffect {
 struct Open {
     entry: EffectEntry,
     doc: Document,
-    lib: Option<Document>,
+    /// The `_lib.rs` files the effect inherits, outermost first (those that load).
+    libs: Vec<Document>,
     model: Option<EffectModel>,
     parse_error: Option<String>,
     rows: Vec<OptionRow>,
@@ -104,9 +105,9 @@ pub struct Editor {
 }
 
 impl Editor {
-    pub fn new(repo: &Path) -> io::Result<Editor> {
-        let cli = repo.join("target/release/pixelfx");
-        Ok(Editor { repo: repo.to_path_buf(), history: History::start(repo, cli.is_file().then_some(cli))?, own: OwnWrites::default(), open: None, locked: None })
+    pub fn new(project: &crate::project::Project) -> io::Result<Editor> {
+        let cli = crate::create::cli_path(&project.cli_home);
+        Ok(Editor { repo: project.root.clone(), history: History::start(project, cli.is_file().then_some(cli))?, own: OwnWrites::default(), open: None, locked: None })
     }
 
     pub fn own_writes(&self) -> OwnWrites {
@@ -128,9 +129,9 @@ impl Editor {
 
     pub fn open(&mut self, entry: &EffectEntry) -> io::Result<()> {
         let doc = Document::load(&entry.path)?;
-        let lib = entry.lib_path.as_ref().and_then(|p| Document::load(p).ok());
+        let libs: Vec<Document> = entry.lib_paths.iter().filter_map(|p| Document::load(p).ok()).collect();
         let buffer = doc.text().to_string();
-        let mut o = Open { entry: entry.clone(), doc, lib, model: None, parse_error: None, rows: Vec::new(), current: Map::new(), meta_pending: Vec::new(), meta_view: None, buffer, conflict: false, building: true };
+        let mut o = Open { entry: entry.clone(), doc, libs, model: None, parse_error: None, rows: Vec::new(), current: Map::new(), meta_pending: Vec::new(), meta_view: None, buffer, conflict: false, building: true };
         reparse(&mut o);
         self.open = Some(o);
         Ok(())
@@ -496,12 +497,10 @@ impl Editor {
                         }
                     }
                 }
-            } else if Some(&c.path) == o.lib.as_ref().map(|l| &l.path) {
-                if let Some(l) = o.lib.as_mut() {
-                    if c.hash != Some(l.hash()) && l.reload().is_ok() {
-                        reparse(o);
-                        fx.rebuild = true;
-                    }
+            } else if let Some(l) = o.libs.iter_mut().find(|l| l.path == c.path) {
+                if c.hash != Some(l.hash()) && l.reload().is_ok() {
+                    reparse(o);
+                    fx.rebuild = true;
                 }
             }
         }
@@ -704,8 +703,8 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let path = tmp.put(&format!("{FX_DIR}/{REL}"), src);
         tmp.put(&format!("{FX_DIR}/fire/_lib.rs"), "pub fn helper() {}\n");
         tmp.put(&format!("{FX_DIR}/index.rs"), "// index\n");
-        let mut ed = Editor::new(tmp.path()).unwrap();
-        let entry = EffectEntry { id: "fire/torch".into(), path: path.clone(), lib_path: Some(tmp.join(format!("{FX_DIR}/fire/_lib.rs"))) };
+        let mut ed = Editor::new(&crate::project::Project::pixelfx(tmp.path())).unwrap();
+        let entry = EffectEntry { id: "fire/torch".into(), path: path.clone(), lib_paths: vec![tmp.join(format!("{FX_DIR}/fire/_lib.rs"))], draft: false };
         ed.open(&entry).unwrap();
         ed.built();
         Fx { tmp, ed, path }

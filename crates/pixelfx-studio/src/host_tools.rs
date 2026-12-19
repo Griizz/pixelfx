@@ -7,6 +7,7 @@
 
 use crate::controls::{ControlKind, NO_GROUP};
 use crate::knobs::{parse_color, OptKind};
+use crate::project::{Kind, Project};
 use crate::protocol::Plane;
 use crate::rpc::{CancelToken, Content, HostToolDef, HostToolResult, LoadMode};
 use crate::view::{backdrops, png_from_pnm, upscale_pnm, MAX_ZOOM};
@@ -16,8 +17,45 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::time::{Duration, Instant};
 
-/// What `--append-system-prompt` adds: what Studio is, the tools, how to work in it.
-pub const AGENT_PROMPT: &str = include_str!("agent_prompt.md");
+/// The command that rewrites `index.rs` after an effect or a `_lib.rs` was created, deleted or moved, as the agent runs
+/// it from the project root: in the pixelfx repository the skill's `pixelfx index`; in a game the CLI of the pixelfx
+/// checkout, pointed at the game's effects.
+pub fn index_command(project: &Project) -> String {
+    match project.kind {
+        Kind::Pixelfx => "pixelfx index".to_string(),
+        Kind::Game => format!("PIXELFX_FX_DIR={} {} index", project.fx_dir.display(), crate::create::cli_path(&project.cli_home).display()),
+    }
+}
+
+/// The command that builds the crate holding the effects, `index.rs` included.
+pub fn check_command(project: &Project) -> String {
+    match (project.kind, &project.fx_lib) {
+        (Kind::Pixelfx, _) => "cargo check -p pixelfx-effects".to_string(),
+        (Kind::Game, Some(lib)) => format!("cargo check -p {}", lib.package),
+        (Kind::Game, None) => "cargo check".to_string(),
+    }
+}
+
+/// What `--append-system-prompt` adds: what Studio is, the tools, how to work in it. In the pixelfx repository it is
+/// the text of `agent_prompt.md` with the repository's own passages; in a game three passages differ (the skill is
+/// found in the pixelfx checkout, the `pixelfx` tool does not know the game's effects, and the lint rules are not the
+/// repository's).
+pub fn agent_prompt(project: &Project) -> String {
+    let (skill, new, lint) = match project.kind {
+        Kind::Pixelfx => (
+            "`skills/pixelfx/SKILL.md`".to_string(),
+            "A new effect is made with `pixelfx new <category>/<name>` (see the skill); the author opens it from the list and talks to it in its own chat.".to_string(),
+            "`studio_check` only says the file compiles and renders: the preview is a plain `cargo build` of a separate crate, which runs no clippy, and the repository's lint rules (`[workspace.lints]` in `Cargo.toml`) do not apply to it. The repository keeps `cargo clippy -p pixelfx-effects --all-targets -- -D warnings` clean (it takes a few seconds and builds only that crate). When the effect looks right, and again after any later edit of its file, run exactly that from the repository root and fix every lint it reports in the files you wrote, in the code, not with `#[allow]`; a lint fix must not change a pixel. If `cargo clippy` is not installed, say so in your answer instead of skipping it silently.".to_string(),
+        ),
+        Kind::Game => (
+            format!("`{}/skills/pixelfx/SKILL.md`", project.cli_home.display()),
+            format!("This is a game project, not the pixelfx repository: its effects are the files `{}/<folder>/<name>.rs` (folders of any depth), and the `pixelfx` command-line tool of the skill does not know them, so `pixelfx render`, `check`, `act` and `sheets` do not apply here: look through `studio_check` and `studio_frames`. The author asks Studio for a new effect and you write the file.", project.fx_rel().display()),
+            "`studio_check` only says the file compiles and renders: the preview is a plain `cargo build` of a separate crate against the engine this game is pinned to.".to_string(),
+        ),
+    };
+    let index = format!("After you create, delete or move any effect or `_lib.rs`, run `{}` and then `{}` from the project root: `studio_check` only builds the preview, which does not read `index.rs`, so a missing registry entry or an unmounted `_lib.rs` would go unnoticed until the game builds.", index_command(project), check_command(project));
+    include_str!("agent_prompt.md").replace("@SKILL@", &skill).replace("@NEW@", &new).replace("@LINT@", &lint).replace("@INDEX@", &index)
+}
 
 /// Pictures one `studio_frames` call returns at most (frames times planes).
 pub const MAX_IMAGES: usize = 12;
@@ -54,6 +92,57 @@ pub struct Snapshot {
     /// Set when the chat that asks belongs to an effect Studio does not show now: nothing else here is that effect's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub elsewhere: Option<Elsewhere>,
+    /// Set when a `_lib.rs` is selected instead of an effect: `effect` and everything about a preview is empty.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub helper: Option<HelperView>,
+    /// Set when the effect being created is selected and its file is not there yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<Waiting>,
+}
+
+/// A selected `_lib.rs`: its helpers, and the effects that use each (syntactic, see `helpers`).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct HelperView {
+    pub path: String,
+    pub helpers: Vec<HelperItem>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct HelperItem {
+    pub name: String,
+    pub kind: String,
+    pub line: usize,
+    /// The item's doc comment: what it does and what it is used for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doc: Option<String>,
+    pub users: Vec<HelperUser>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct HelperUser {
+    pub id: String,
+    /// The effect names the helper itself (not through another helper).
+    pub direct: bool,
+}
+
+impl HelperView {
+    /// The effects that use any helper of the file, in first-seen order.
+    pub fn users(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for u in self.helpers.iter().flat_map(|h| &h.users) {
+            if !out.contains(&u.id.as_str()) {
+                out.push(&u.id);
+            }
+        }
+        out
+    }
+}
+
+/// A draft: an effect whose file is empty because the agent has not written it yet.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Waiting {
+    pub id: String,
+    pub path: String,
 }
 
 /// What a chat is told when its effect is not the one the author looks at.
@@ -301,6 +390,15 @@ impl Unsaved {
 impl Snapshot {
     /// The line that starts each of the author's messages.
     pub fn context_header(&self) -> String {
+        if let Some(h) = &self.helper {
+            let users = h.users();
+            let users = if users.is_empty() { "no effect uses it".to_string() } else { format!("used by {}", users.join(", ")) };
+            let names: Vec<&str> = h.helpers.iter().map(|i| i.name.as_str()).collect();
+            return format!("Studio context: helper file {} is selected (helpers: {}; {users}).", h.path, if names.is_empty() { "none".to_string() } else { names.join(", ") });
+        }
+        if let Some(w) = &self.waiting {
+            return format!("Studio context: the effect {} is selected; it is a draft: its file {} is empty.", w.id, w.path);
+        }
         let Some(e) = &self.effect else { return "Studio context: no effect is open.".to_string() };
         let mut s = format!("Studio context: effect {} ({})", e.id, e.path);
         if self.frame_count > 0 {
@@ -418,6 +516,8 @@ pub trait StudioState: Send + Sync {
     /// Pauses and puts the playhead on `frame`.
     fn seek(&self, frame: usize) -> Result<(), String>;
     fn play(&self, req: &PlayRequest) -> Result<(), String>;
+    /// Builds the preview of `id` (not the open effect) and reports how it went. Does not change what the author sees.
+    fn check_effect(&self, id: &str, cancel: &CancelToken) -> Result<Build, String>;
 }
 
 /// How long and how often the handlers wait.
@@ -485,7 +585,7 @@ pub fn definitions() -> Vec<HostToolDef> {
         tool(
             OPEN,
             "Studio open",
-            "Open an effect by id (`category/name`) in Studio and return its state once it has built. Refused while the open effect has unsaved edits. To make a new effect, run `pixelfx new <category>/<name>`, then open it here.",
+            "Open an effect by id (its folder path and name, like `fire/torch`) in Studio and return its state once it has built. Refused while the open effect has unsaved edits. An effect you just wrote can be opened here once its file exists.",
             json!({"type":"object","properties":{"id":{"type":"string","description":"For example `fire/torch`."}},"required":["id"],"additionalProperties":false}),
         ),
         tool(SEEK, "Studio seek", "Pause the preview and put the playhead on a frame, so the author looks at what you are talking about. Returns the playhead.", json!({"type":"object","properties":{"frame":{"type":"integer","minimum":0}},"required":["frame"],"additionalProperties":false})),
@@ -532,6 +632,12 @@ fn state_tool(state: &dyn StudioState) -> Out {
         // nothing of the shown effect is this chat's: its effect and the note are all there is
         return Ok(vec![Content::text(json_text(&json!({"effect": snap.effect, "elsewhere": e})))]);
     }
+    if let Some(h) = &snap.helper {
+        return Ok(vec![Content::text(json_text(&json!({"helper": h, "note": "A helper file is selected, not an effect: there is no preview. `studio_check` builds the effects that use it."})))]);
+    }
+    if let Some(w) = &snap.waiting {
+        return Ok(vec![Content::text(json_text(&json!({"waiting": w, "note": "The effect is a draft: its file is empty. Write it, then run `studio_check`."})))]);
+    }
     Ok(vec![Content::text(json_text(&snap))])
 }
 
@@ -558,6 +664,13 @@ fn settle(state: &dyn StudioState, limits: &Limits, cancel: &CancelToken) -> Res
 }
 
 fn check_tool(state: &dyn StudioState, limits: &Limits, cancel: &CancelToken) -> Out {
+    let first = state.snapshot()?;
+    if let Some(w) = &first.waiting {
+        return Err(format!("The effect is empty: the agent has not written it yet (`{}`, {}).", w.id, w.path));
+    }
+    if let Some(h) = &first.helper {
+        return check_users(state, h, cancel);
+    }
     let snap = settle(state, limits, cancel)?;
     let mut s = snap.build.summary();
     if snap.build.conflict {
@@ -569,13 +682,34 @@ fn check_tool(state: &dyn StudioState, limits: &Limits, cancel: &CancelToken) ->
     Ok(vec![Content::text(s)])
 }
 
+/// `studio_check` with a helper file selected: the preview of every effect that uses it is built, one by one.
+fn check_users(state: &dyn StudioState, helper: &HelperView, cancel: &CancelToken) -> Out {
+    let users = helper.users();
+    if users.is_empty() {
+        return Ok(vec![Content::text(format!("No effect uses {}: nothing to build.", helper.path))]);
+    }
+    let mut lines = Vec::new();
+    let mut failed = 0;
+    for id in &users {
+        if cancel.is_cancelled() {
+            return Err("Cancelled while building the effects that use the helper.".into());
+        }
+        let build = state.check_effect(id, cancel)?;
+        if build.status != BuildStatus::Ok {
+            failed += 1;
+        }
+        lines.push(format!("{id}: {}", build.summary()));
+    }
+    Ok(vec![Content::text(format!("Built the {} effect(s) that use {}: {failed} failed.\n{}", users.len(), helper.path, lines.join("\n")))])
+}
+
 fn open_tool(state: &dyn StudioState, limits: &Limits, args: &Value, cancel: &CancelToken) -> Out {
     let id = arg_str(args, "id")?.ok_or("`id` is required, for example `fire/torch`.")?;
     let ids = state.effect_ids()?;
     if !ids.iter().any(|i| i == id) {
         let near = near_ids(&ids, id, 8);
         return Err(if near.is_empty() {
-            format!("There is no effect `{id}`. Search with `pixelfx list <words>`; a new effect is made with `pixelfx new <category>/<name>`.")
+            format!("There is no effect `{id}`. An effect you just wrote is found once its file exists.")
         } else {
             format!("There is no effect `{id}`. Closest: {}.", near.join(", "))
         });
@@ -622,6 +756,12 @@ fn play_tool(state: &dyn StudioState, args: &Value) -> Out {
 }
 
 fn open_effect(snap: &Snapshot) -> Result<&EffectInfo, String> {
+    if let Some(h) = &snap.helper {
+        return Err(format!("No effect is open: the author has the helper file `{}` selected. Open an effect with `studio_open` first.", h.path));
+    }
+    if let Some(w) = &snap.waiting {
+        return Err(format!("The effect is empty: the agent has not written it yet (`{}`, {}).", w.id, w.path));
+    }
     snap.effect.as_ref().ok_or_else(|| "No effect is open. Open one with `studio_open`.".to_string())
 }
 
@@ -886,8 +1026,36 @@ fn arg_uint(args: &Value, key: &str) -> Result<Option<u64>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
+
+    #[test]
+    fn the_prompt_in_the_pixelfx_repository_keeps_its_passages_and_adds_the_index_and_helper_rules() {
+        let want = include_str!("agent_prompt.md")
+            .replace("@SKILL@", "`skills/pixelfx/SKILL.md`")
+            .replace("@NEW@", "A new effect is made with `pixelfx new <category>/<name>` (see the skill); the author opens it from the list and talks to it in its own chat.")
+            .replace("@LINT@", "`studio_check` only says the file compiles and renders: the preview is a plain `cargo build` of a separate crate, which runs no clippy, and the repository's lint rules (`[workspace.lints]` in `Cargo.toml`) do not apply to it. The repository keeps `cargo clippy -p pixelfx-effects --all-targets -- -D warnings` clean (it takes a few seconds and builds only that crate). When the effect looks right, and again after any later edit of its file, run exactly that from the repository root and fix every lint it reports in the files you wrote, in the code, not with `#[allow]`; a lint fix must not change a pixel. If `cargo clippy` is not installed, say so in your answer instead of skipping it silently.")
+            .replace("@INDEX@", "After you create, delete or move any effect or `_lib.rs`, run `pixelfx index` and then `cargo check -p pixelfx-effects` from the project root: `studio_check` only builds the preview, which does not read `index.rs`, so a missing registry entry or an unmounted `_lib.rs` would go unnoticed until the game builds.");
+        let got = agent_prompt(&Project::pixelfx(Path::new("/repo")));
+        assert_eq!(got, want);
+        assert!(!got.contains('@'));
+        for rule in ["at least two effects use it", "Never merge similar helpers of different `_lib.rs` files", "always proposed to the author first", "pub use super::super::lib_::*;", "nearest folder that contains both"] {
+            assert!(got.contains(rule), "{rule}");
+        }
+    }
+
+    #[test]
+    fn the_prompt_in_a_game_names_its_effects_the_skill_and_the_index_command() {
+        let mut project = crate::testutil::game_project(Path::new("/g/rust"), true);
+        project.cli_home = "/home/pixelfx".into();
+        let got = agent_prompt(&project);
+        assert!(got.contains("`/home/pixelfx/skills/pixelfx/SKILL.md`"));
+        assert!(got.contains("`fx/src/fx/<folder>/<name>.rs`"));
+        assert!(got.contains(&format!("PIXELFX_FX_DIR={} /home/pixelfx/target/release/pixelfx index", project.fx_dir.display())));
+        assert!(got.contains("`cargo check -p game-fx`"), "{got}");
+        assert!(!got.contains('@') && !got.contains("[workspace.lints]") && !got.contains("do not create or delete"));
+    }
 
     /// A Studio with a scripted state: the snapshot it reports, what it records of the calls.
     struct Fake {
@@ -982,6 +1150,10 @@ mod tests {
             s.playing = req.playing.unwrap_or(s.playing);
             s.speed = req.speed.unwrap_or(s.speed);
             Ok(())
+        }
+        fn check_effect(&self, id: &str, _cancel: &CancelToken) -> Result<Build, String> {
+            self.log(format!("check {id}"));
+            Ok(if id.contains("broken") { Build { status: BuildStatus::Failed, errors: vec![Diag { file: Some("x.rs".into()), line: 3, column: 1, message: "bad".into() }], ..Build::default() } } else { Build { status: BuildStatus::Ok, ..Build::default() } })
         }
     }
 
@@ -1102,6 +1274,74 @@ mod tests {
         fake.snap.lock().unwrap().build = Build::default();
         let r = call(&fake, FRAMES, json!({}));
         assert!(r.is_error && text(&r).contains("studio_open"), "{}", text(&r));
+    }
+
+    fn helper_view() -> HelperView {
+        let user = |id: &str, direct| HelperUser { id: id.into(), direct };
+        HelperView {
+            path: "fx/src/fx/fire/_lib.rs".into(),
+            helpers: vec![
+                HelperItem { name: "ember".into(), kind: "fn".into(), line: 3, doc: None, users: vec![user("fire/torch", true), user("fire/broken-fan", false)] },
+                HelperItem { name: "SPARKS".into(), kind: "const".into(), line: 9, doc: None, users: vec![user("fire/torch", true)] },
+            ],
+        }
+    }
+
+    #[test]
+    fn with_a_helper_or_a_pending_effect_selected_the_preview_tools_refuse() {
+        let fake = Fake::new();
+        {
+            let mut s = fake.snap.lock().unwrap();
+            s.effect = None;
+            s.helper = Some(helper_view());
+        }
+        for (name, args) in [(FRAMES, json!({})), (SET, json!({"seed": 3})), (SEEK, json!({"frame": 0})), (PLAY, json!({"playing": true}))] {
+            let r = call(&fake, name, args);
+            assert!(r.is_error && text(&r).starts_with("No effect is open") && text(&r).contains("fire/_lib.rs"), "{name}: {}", text(&r));
+        }
+        {
+            let mut s = fake.snap.lock().unwrap();
+            s.helper = None;
+            s.waiting = Some(Waiting { id: "fire/new".into(), path: "fx/src/fx/fire/new.rs".into() });
+        }
+        for (name, args) in [(FRAMES, json!({})), (SET, json!({"seed": 3})), (SEEK, json!({"frame": 0})), (PLAY, json!({"playing": true})), (CHECK, json!({}))] {
+            let r = call(&fake, name, args);
+            assert!(r.is_error && text(&r).starts_with("The effect is empty: the agent has not written it yet") && text(&r).contains("fire/new"), "{name}: {}", text(&r));
+        }
+        let r = call(&fake, STATE, json!({}));
+        assert!(!r.is_error && text(&r).contains("fx/src/fx/fire/new.rs"), "{}", text(&r));
+        assert!(fake.calls().is_empty());
+    }
+
+    #[test]
+    fn state_with_a_helper_selected_lists_its_helpers_and_users() {
+        let fake = Fake::new();
+        {
+            let mut s = fake.snap.lock().unwrap();
+            s.effect = None;
+            s.helper = Some(helper_view());
+        }
+        let t = text(&call(&fake, STATE, json!({})));
+        assert!(t.contains("\"ember\"") && t.contains("\"SPARKS\"") && t.contains("fire/broken-fan"), "{t}");
+        let ctx = fake.snap.lock().unwrap().context_header();
+        assert!(ctx.contains("helper file fx/src/fx/fire/_lib.rs") && ctx.contains("used by fire/torch, fire/broken-fan"), "{ctx}");
+    }
+
+    #[test]
+    fn check_with_a_helper_selected_builds_every_user_once_and_reports_each() {
+        let fake = Fake::new();
+        {
+            let mut s = fake.snap.lock().unwrap();
+            s.effect = None;
+            s.helper = Some(helper_view());
+        }
+        let r = call(&fake, CHECK, json!({}));
+        let t = text(&r);
+        assert!(!r.is_error, "{t}");
+        assert_eq!(fake.calls(), ["check fire/torch", "check fire/broken-fan"]);
+        assert!(t.contains("2 effect(s)") && t.contains("1 failed") && t.contains("fire/broken-fan:") && t.contains("x.rs:3:1: bad"), "{t}");
+        fake.snap.lock().unwrap().helper.as_mut().unwrap().helpers.clear();
+        assert!(text(&call(&fake, CHECK, json!({}))).contains("No effect uses"));
     }
 
     #[test]
@@ -1241,7 +1481,7 @@ mod tests {
         assert!(r.is_error);
         assert!(text(&r).contains("fire/torch") && text(&r).contains("Closest"), "{}", text(&r));
         let r = call(&fake, OPEN, json!({"id": "water/zzzz"}));
-        assert!(r.is_error && text(&r).contains("pixelfx new"), "{}", text(&r));
+        assert!(r.is_error && text(&r).contains("just wrote"), "{}", text(&r));
         let r = call(&fake, OPEN, json!({}));
         assert!(r.is_error && text(&r).contains("`id` is required"));
         assert!(fake.calls().is_empty());

@@ -1,4 +1,4 @@
-//! Searching and grouping the effect list.
+//! Searching the effect list.
 
 use crate::scan::EffectEntry;
 
@@ -7,23 +7,6 @@ use crate::scan::EffectEntry;
 pub fn matches(id: &str, query: &str) -> bool {
     let id = id.to_lowercase();
     query.split_whitespace().all(|t| id.contains(&t.to_lowercase()))
-}
-
-pub struct Group<'a> {
-    pub category: &'a str,
-    pub entries: Vec<&'a EffectEntry>,
-}
-
-/// The matching effects by category, in the order of `entries` (which `scan` sorts).
-pub fn group<'a>(entries: &'a [EffectEntry], query: &str) -> Vec<Group<'a>> {
-    let mut out: Vec<Group<'a>> = Vec::new();
-    for e in entries.iter().filter(|e| matches(&e.id, query)) {
-        match out.last_mut() {
-            Some(g) if g.category == e.category() => g.entries.push(e),
-            _ => out.push(Group { category: e.category(), entries: vec![e] }),
-        }
-    }
-    out
 }
 
 /// The command palette's matches, best first: a name that starts with the query, a name that contains it, then any
@@ -48,7 +31,7 @@ mod tests {
     use std::path::PathBuf;
 
     fn entries(ids: &[&str]) -> Vec<EffectEntry> {
-        ids.iter().map(|id| EffectEntry { id: (*id).to_string(), path: PathBuf::new(), lib_path: None }).collect()
+        ids.iter().map(|id| EffectEntry { id: (*id).to_string(), path: PathBuf::new(), lib_paths: Vec::new(), draft: false }).collect()
     }
 
     #[test]
@@ -58,16 +41,6 @@ mod tests {
         assert!(!matches("fire/fire-tornado", "ice"));
         assert!(matches("fire/torch", ""));
         assert!(matches("fire/torch", "   "));
-    }
-
-    #[test]
-    fn groups_keep_the_list_order_and_drop_empty_categories() {
-        let e = entries(&["explosions/big-explosion", "explosions/small", "fire/torch", "ice/lance"]);
-        let g = group(&e, "");
-        assert_eq!(g.iter().map(|g| (g.category, g.entries.len())).collect::<Vec<_>>(), [("explosions", 2), ("fire", 1), ("ice", 1)]);
-        let g = group(&e, "l");
-        assert_eq!(g.iter().map(|g| g.category).collect::<Vec<_>>(), ["explosions", "ice"]);
-        assert!(group(&e, "zzz").is_empty());
     }
 
     #[test]

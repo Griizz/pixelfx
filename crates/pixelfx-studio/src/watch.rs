@@ -105,6 +105,23 @@ mod tests {
     }
 
     #[test]
+    fn files_in_nested_folders_and_in_folders_made_later_are_reported() {
+        let tmp = Tmp::new("watch-nested");
+        let deep = tmp.put("weapons/guns/smg.rs", "1\n");
+        let w = started(&tmp, &OwnWrites::default());
+        std::fs::write(&deep, "2\n").unwrap();
+        assert_eq!(w.recv_timeout(LONG).expect("a batch"), [Change { path: deep.clone(), hash: Some(hash(b"2\n")) }]);
+        // a folder that did not exist when the watch started, and a helper in it
+        let made = tmp.join("melee/swords");
+        std::fs::create_dir_all(&made).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        let lib = made.join("_lib.rs");
+        std::fs::write(&lib, "pub fn a() {}\n").unwrap();
+        let batch = w.recv_timeout(LONG).expect("a batch");
+        assert_eq!(batch, [Change { path: lib, hash: Some(hash(b"pub fn a() {}\n")) }]);
+    }
+
+    #[test]
     fn own_writes_are_ignored_and_external_ones_are_not() {
         let tmp = Tmp::new("watch-own");
         let a = tmp.put("fire/a.rs", "let x = 1.5;\n");

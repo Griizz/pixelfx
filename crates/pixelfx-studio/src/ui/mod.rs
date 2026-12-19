@@ -11,9 +11,11 @@ mod fitbox;
 mod fx_controls;
 mod history;
 mod knob;
+mod launcher;
 mod output;
 mod preview;
 mod source;
+mod tree;
 
 pub use app::run;
 

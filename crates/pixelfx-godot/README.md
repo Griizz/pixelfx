@@ -14,7 +14,7 @@ pixelfx-godot = { git = "https://github.com/Griizz/pixelfx" }
 pixelfx-effects = { git = "https://github.com/Griizz/pixelfx" }
 ```
 
-`pixelfx-godot` re-exports the engine crate as `pixelfx_godot::pixelfx`, so `Effect` and `Opts` (`pixelfx_godot::pixelfx::core::{Effect, Opts}`) and `pixelfx_godot::Anchors` for actor shapes need no dependency line of their own. Your own effects are plain `Effect` statics; `pixelfx-godot` does not depend on `pixelfx-effects`.
+`pixelfx-godot` re-exports the engine crate as `pixelfx_godot::pixelfx`, so `Effect` and `Opts` (`pixelfx_godot::pixelfx::core::{Effect, Opts}`) and `pixelfx_godot::Anchors` for actor shapes need no dependency line of their own. Your own effects are plain `Effect` statics; `pixelfx-godot` does not depend on `pixelfx-effects`. To keep them in a crate Studio can open, see [Effects in your game](#effects-in-your-game).
 
 **`experimental-threads` is required.** Bakes run on worker threads, so the godot crate must be built with this feature. It relaxes gdext's binding thread checks for your whole game build, not only for this library. Cargo unifies features, so `pixelfx-godot` turns it on for you; list it yourself anyway so the requirement is visible.
 
@@ -77,6 +77,83 @@ Whoever decides an effect's look owns its attachment. A tower whose explosions f
 ### Variants
 
 The server keeps one variant counter per effect and rounded look, shared by every attachment with that look. `attach`, `set_look` and `set_shape` take the next variant and bake it; the attachment's first `spawn` uses it and each later `spawn` takes the next one. Variant `v` is the effect painted with seed offset `v`, so repeated plays do not all look identical, and one-spawn attachments still spread across variants.
+
+## Effects in your game
+
+A game keeps its own effects in a plain library crate next to its gdext crate. pixelfx Studio opens the game, finds that crate by itself and edits its effects there; nothing is configured.
+
+```
+my-game/
+├── godot/                       project.godot, scenes, my_game.gdextension
+└── rust/                        the gdext crate; also the Cargo workspace root
+    ├── Cargo.toml               [package] my-game (cdylib) + [workspace] members = ["fx"]
+    ├── src/lib.rs               game code: my_game_fx::fx::get("fire/torch") -> FxServer::attach
+    ├── target/                  Studio's scratch goes to target/studio/
+    └── fx/                      the game's effects: a plain library crate
+        ├── Cargo.toml           depends only on `pixelfx`
+        └── src/
+            ├── lib.rs           #[path = "fx/index.rs"] pub mod fx;
+            └── fx/
+                ├── index.rs     generated registry (all(), get())
+                └── <category>/<name>.rs, <category>/_lib.rs
+```
+
+```toml
+# rust/Cargo.toml
+[package]
+name = "my-game"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[workspace]
+members = ["fx"]
+
+[dependencies]
+godot = { version = "0.5.6", features = ["api-4-7", "experimental-threads"] }
+pixelfx-godot = { git = "https://github.com/Griizz/pixelfx" }
+my-game-fx = { path = "fx" }
+
+# effects are painted on worker threads: keep them fast in debug builds of the game
+[profile.dev.package.my-game-fx]
+opt-level = 3
+[profile.dev.package.pixelfx]
+opt-level = 3
+```
+
+```toml
+# rust/fx/Cargo.toml
+[package]
+name = "my-game-fx"
+version = "0.1.0"
+edition = "2021"            # the edition the library's effect files are written for
+
+[dependencies]
+pixelfx = { git = "https://github.com/Griizz/pixelfx" }   # the same source as pixelfx-godot's
+```
+
+```rust
+// rust/fx/src/lib.rs
+#[path = "fx/index.rs"]
+pub mod fx;
+```
+
+Studio finds the effects as the one workspace member whose `src/fx/` is a directory, mounted as `crate::fx`; the folder names are yours. The rules:
+
+- Effects sit in folders of any depth: `rust/fx/src/fx/weapons/guns/smg.rs` is the effect `weapons/guns/smg` (`my_game_fx::fx::weapons::guns::smg`). A file directly in `fx/` is not an effect.
+- Helpers shared by several effects go in their folder's `_lib.rs`, defined there and nowhere else. A child folder inherits its parent's helpers by starting its own `_lib.rs` with `pub use super::super::lib_::*;` (its own items take precedence). Code used by one effect stays in that effect; never copy a helper.
+- `index.rs` is generated: Studio runs `pixelfx index` after any change that adds or removes an effect or a `_lib.rs`. By hand: `PIXELFX_FX_DIR=<my-game>/rust/fx/src/fx pixelfx index`.
+- New effects are written by Studio's agent: right-click a folder, New effect here…, describe it and pick reference effects (the game's or the pixelfx library's).
+- Create `rust/fx/src/fx/` empty and add the first effect in Studio before the first `cargo build`.
+- Open the game with `pixelfx-studio <my-game>` (from the pixelfx checkout: `cargo run --release -p pixelfx-studio --features gui -- <my-game>`), or with Open project… in Studio.
+- Effects are source the game owns. Save in Studio writes the tuned defaults into the effect file; the game picks them up at its next `cargo build`.
+- A shipped game contains the effects compiled into its one extension library: no Studio and no effect sources.
+
+In game code, `my_game_fx::fx::get("fire/torch")` gives the `&'static Effect` to pass to `FxServer::attach`.
+
+The effects crate is an `rlib` linked statically into the game's extension library, so a shipped game holds the same code as with effects in the gdext crate. In development an effect edit recompiles only the small crate, `opt-level = 3` keeps bakes fast in a debug game, and Studio can preview an effect that chains another (`crate::fx::<category>::<name>`) because the crate builds without Godot.
 
 ## Renderer routes
 

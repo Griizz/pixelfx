@@ -14,7 +14,7 @@
 
 use crate::chat::{Attachment, Chat, Connection, Launch, Start, Turn, TurnEnd};
 use crate::describe::{Describe, Described, Describer, Sink};
-use crate::history::History;
+use crate::history::{History, Indexed};
 use crate::host_tools::{Limits, StudioState};
 use crate::store::{self, Store, Unreadable};
 use crate::turn::TurnTracker;
@@ -287,15 +287,26 @@ impl Sessions {
     }
 
     /// Sends the author's message in the effect's chat, starting its `omp` (and resuming its stored session) when none
-    /// runs. A turn snapshot is taken first. `Ok` carries a warning to show when the turn cannot be reverted.
+    /// runs. A turn snapshot is taken first, then `placeholder` (a file the turn is to write) is created empty, so the
+    /// turn records it as created. `Ok` carries a warning to show when the turn cannot be reverted.
     #[allow(clippy::too_many_arguments)]
-    pub fn send(&mut self, effect: &str, path: &str, text: &str, context: Option<String>, attachment: Option<Attachment>, history: &mut History, label: &str) -> Result<Option<String>, String> {
+    pub fn send(&mut self, effect: &str, path: &str, text: &str, context: Option<String>, attachment: Option<Attachment>, history: &mut History, label: &str, placeholder: Option<&Path>) -> Result<Option<String>, String> {
         let chat = self.ensure_chat(effect);
         chat.read(|s| s.can_send(text)).map_err(|e| e.to_string())?;
         let start = self.start_for(effect, path);
         let tracker = self.trackers.entry(effect.to_string()).or_default();
         let warning = tracker.begin(history, label).err();
+        let made = placeholder.filter(|p| !p.exists());
+        if let Some(p) = made {
+            if let Err(e) = p.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(p, "")) {
+                tracker.end(history);
+                return Err(format!("{}: {e}", p.display()));
+            }
+        }
         if let Err(e) = chat.send(text, context, attachment, Some(start)) {
+            if let Some(p) = made {
+                let _ = std::fs::remove_file(p);
+            }
             tracker.end(history);
             return Err(e.to_string());
         }
@@ -383,7 +394,9 @@ impl Sessions {
                 store.edit(&effect, |r| r.running = true);
                 self.rev += 1;
             } else if turn == Turn::Idle && tracker.is_active() {
-                tracker.end(history);
+                if let Some(Indexed::Failed(why)) = tracker.end(history).map(|n| history.reindex_if_needed(n)) {
+                    report.index_failures.push(why);
+                }
             }
             if ended != self.booked.get(&effect).copied().unwrap_or(0) {
                 self.booked.insert(effect.clone(), ended);
@@ -446,6 +459,8 @@ pub struct SyncReport {
     pub ended: Vec<(String, Option<TurnEnd>)>,
     /// Things to tell the author (a turn that cannot be reverted).
     pub warnings: Vec<String>,
+    /// Turns that created or removed an effect or helper file, and `pixelfx index` failed after them.
+    pub index_failures: Vec<String>,
 }
 
 #[cfg(test)]
@@ -480,6 +495,9 @@ mod tests {
         fn play(&self, _: &crate::host_tools::PlayRequest) -> Result<(), String> {
             Err("none".into())
         }
+        fn check_effect(&self, _: &str, _: &crate::rpc::CancelToken) -> Result<crate::host_tools::Build, String> {
+            Err("none".into())
+        }
     }
 
     /// Sessions whose `omp` is a program that does not exist; the sessions it was asked to start are recorded.
@@ -505,7 +523,7 @@ mod tests {
             tmp.put(&format!("{FX_DIR}/{id}.rs"), "pub static EFFECT: Effect = Effect::EMPTY;\n");
         }
         tmp.put(&format!("{FX_DIR}/index.rs"), "// index\n");
-        Editor::new(tmp.path()).unwrap()
+        Editor::new(&crate::project::Project::pixelfx(tmp.path())).unwrap()
     }
 
     /// A stored session file as `omp` writes it, with one exchange.
@@ -567,7 +585,7 @@ mod tests {
         let chat = s.open("fire/torch");
         let mut ed = editor(&tmp);
         // the omp of the test does not exist: the turn fails, but the launch asked for the stored session
-        s.send("fire/torch", "fx/fire/torch.rs", "Which word?", None, None, ed.history_mut(), "Agent: Which word?").unwrap();
+        s.send("fire/torch", "fx/fire/torch.rs", "Which word?", None, None, ed.history_mut(), "Agent: Which word?", None).unwrap();
         assert_eq!(*seen.lock().unwrap(), [("fire/torch".to_string(), id.to_string())]);
         assert!(chat.wait_for(Duration::from_secs(10), |st| st.turns_ended() == 1));
         assert_eq!(s.session_id("fire/torch").as_deref(), Some(id), "the session stays the effect's");
@@ -607,7 +625,7 @@ mod tests {
             let chat = s.open(effect);
             let why = chat.read(|st| st.broken.clone()).unwrap_or_else(|| panic!("{effect} is not broken"));
             assert!(why.contains("stored conversation"), "{why}");
-            assert!(s.send(effect, "p", "hello", None, None, ed.history_mut(), "x").unwrap_err().contains("start a new session"));
+            assert!(s.send(effect, "p", "hello", None, None, ed.history_mut(), "x", None).unwrap_err().contains("start a new session"));
         }
         assert!(seen.lock().unwrap().is_empty());
         let old = s.session_id("b/junk").unwrap();
@@ -615,7 +633,7 @@ mod tests {
         let chat = s.chat("b/junk").unwrap();
         assert!(chat.read(|st| st.broken.is_none()) && !s.has_session("b/junk"), "the new session has no record until its first message");
         assert!(tmp.join(format!("sessions/x_{junk}.jsonl")).exists(), "the old file stays until retention");
-        s.send("b/junk", "p", "hello", None, None, ed.history_mut(), "x").unwrap();
+        s.send("b/junk", "p", "hello", None, None, ed.history_mut(), "x", None).unwrap();
         assert_ne!(s.session_id("b/junk").unwrap(), old, "the old session is no longer the current one");
         // the index survived all this
         s.save();

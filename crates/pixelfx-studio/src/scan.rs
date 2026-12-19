@@ -1,4 +1,6 @@
-//! The effect list: the files under `crates/pixelfx-effects/src/fx`, found by the CLI's rules.
+//! The effect tree: the files under the effects directory, found by the CLI's rules. A folder of any depth holds
+//! effects (`.rs` files not starting with `_`) and folders; each folder may hold a `_lib.rs` of helpers that the
+//! effects below it use (a child folder inherits its parent's with `pub use super::super::lib_::*;`).
 
 use std::path::{Path, PathBuf};
 
@@ -8,25 +10,106 @@ pub const FX_DIR: &str = "crates/pixelfx-effects/src/fx";
 /// One effect file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EffectEntry {
-    /// `category/name`
+    /// The `/`-joined path under the effects directory, without `.rs`: `fire/torch`, `weapons/guns/smg`.
     pub id: String,
     pub path: PathBuf,
-    /// The category's `_lib.rs`, when it has one.
-    pub lib_path: Option<PathBuf>,
+    /// Every `_lib.rs` from the top folder down to the effect's own folder (those that exist), outermost first.
+    pub lib_paths: Vec<PathBuf>,
+    /// The file is empty or only whitespace: a placeholder the agent has not written yet. Listed and chat-able, but
+    /// not an effect (the CLI leaves it out of the registry).
+    pub draft: bool,
 }
 
 impl EffectEntry {
+    /// The folder path: every segment of the id but the last (`weapons/guns`).
     pub fn category(&self) -> &str {
-        self.id.split_once('/').map_or("", |(c, _)| c)
+        self.id.rsplit_once('/').map_or("", |(c, _)| c)
     }
     pub fn name(&self) -> &str {
-        self.id.split_once('/').map_or(&self.id, |(_, n)| n)
+        self.id.rsplit_once('/').map_or(&self.id, |(_, n)| n)
+    }
+}
+
+/// One folder of the tree and what it holds: subfolders first, then effects, names by their UTF-16 code units.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Folder {
+    /// The `/`-joined path under the effects directory; empty for the effects directory itself.
+    pub path: String,
+    pub dir: PathBuf,
+    /// The folder's own `_lib.rs`, when it has one.
+    pub lib: Option<PathBuf>,
+    pub items: Vec<Item>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Item {
+    Folder(Folder),
+    Effect(EffectEntry),
+}
+
+impl Folder {
+    /// The folder's last path segment (empty for the root).
+    pub fn name(&self) -> &str {
+        self.path.rsplit_once('/').map_or(&self.path, |(_, n)| n)
+    }
+}
+
+/// Every folder, effect and `_lib.rs` under an effects directory. Folders that hold nothing are in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tree {
+    pub root: Folder,
+}
+
+impl Tree {
+    /// Every effect, depth first: a folder's subfolders before its own effects (the tree's order).
+    pub fn effects(&self) -> Vec<&EffectEntry> {
+        fn walk<'a>(f: &'a Folder, out: &mut Vec<&'a EffectEntry>) {
+            for i in &f.items {
+                match i {
+                    Item::Effect(e) => out.push(e),
+                    Item::Folder(s) => walk(s, out),
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.root, &mut out);
+        out
+    }
+
+    /// Every folder but the effects directory itself, depth first.
+    pub fn folders(&self) -> Vec<&Folder> {
+        fn walk<'a>(f: &'a Folder, out: &mut Vec<&'a Folder>) {
+            for i in &f.items {
+                if let Item::Folder(s) = i {
+                    out.push(s);
+                    walk(s, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.root, &mut out);
+        out
+    }
+
+    /// Every `_lib.rs` as (its folder's path, its file), the effects directory's first, then depth first.
+    pub fn libs(&self) -> Vec<(&str, &Path)> {
+        std::iter::once(&self.root).chain(self.folders()).filter_map(|f| f.lib.as_deref().map(|l| (f.path.as_str(), l))).collect()
     }
 }
 
 /// The effects directory of a repository checkout.
 pub fn fx_dir(repo: &Path) -> PathBuf {
     repo.join(FX_DIR)
+}
+
+/// Whether file content is a draft's: nothing but whitespace (the CLI's `is_draft` rule).
+pub fn is_draft_bytes(bytes: &[u8]) -> bool {
+    std::str::from_utf8(bytes).is_ok_and(|t| t.trim().is_empty())
+}
+
+/// An effect file with no content but whitespace. Files past a few KiB are never drafts, and are not read.
+fn is_draft(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.len() <= 4096) && std::fs::read(path).is_ok_and(|b| is_draft_bytes(&b))
 }
 
 /// Directory entry names in byte order of their UTF-16 code units (the CLI's `all_ids_in`).
@@ -36,25 +119,64 @@ fn names(dir: &Path) -> Vec<String> {
     v
 }
 
-/// Every effect under `fx_dir`: a `.rs` file in a category directory, neither starting with `_`. Sorted by id.
-pub fn scan(fx_dir: &Path) -> Vec<EffectEntry> {
-    let mut out = Vec::new();
-    for cat in names(fx_dir) {
-        let dir = fx_dir.join(&cat);
-        if cat.starts_with('_') || !dir.is_dir() {
-            continue;
-        }
-        let lib = dir.join("_lib.rs");
-        let lib_path = lib.is_file().then_some(lib);
-        for f in names(&dir) {
-            if let Some(name) = f.strip_suffix(".rs") {
-                if !f.starts_with('_') {
-                    out.push(EffectEntry { id: format!("{cat}/{name}"), path: dir.join(&f), lib_path: lib_path.clone() });
-                }
+/// The module name of a folder or file name: every character outside `[A-Za-z0-9_]` becomes `_`, and `_` goes in
+/// front of a digit (the CLI's `index::ident` without its raw-identifier prefix for keywords).
+pub fn module_name(name: &str) -> String {
+    let mut s: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
+    if s.starts_with(|c: char| c.is_ascii_digit()) {
+        s.insert(0, '_');
+    }
+    s
+}
+
+const KEYWORDS: &[&str] = &[
+    "as", "break", "const", "continue", "else", "enum", "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
+    "ref", "return", "static", "struct", "trait", "true", "type", "unsafe", "use", "where", "while", "async", "await", "dyn", "abstract", "become", "box", "do",
+    "final", "macro", "override", "priv", "typeof", "unsized", "virtual", "yield", "try", "gen",
+];
+
+/// `module_name` as the registry declares it: a keyword is a raw identifier (the CLI's `index::ident`).
+pub fn module_ident(name: &str) -> String {
+    let s = module_name(name);
+    if KEYWORDS.contains(&s.as_str()) {
+        format!("r#{s}")
+    } else {
+        s
+    }
+}
+
+/// The tree under `fx_dir` (empty when it is not a directory).
+pub fn tree(fx_dir: &Path) -> Tree {
+    fn read(dir: &Path, path: &str, libs: &[PathBuf]) -> Folder {
+        let lib = Some(dir.join("_lib.rs")).filter(|l| l.is_file());
+        let mut chain = libs.to_vec();
+        chain.extend(lib.clone());
+        let (mut folders, mut effects) = (Vec::new(), Vec::new());
+        for n in names(dir) {
+            if n.starts_with('_') {
+                continue;
+            }
+            let p = dir.join(&n);
+            let child = if path.is_empty() { n.clone() } else { format!("{path}/{n}") };
+            if p.is_dir() {
+                folders.push(Item::Folder(read(&p, &child, &chain)));
+            } else if let Some(stem) = n.strip_suffix(".rs").filter(|_| !path.is_empty()) {
+                // a file directly in the effects directory (the registry, `categories.rs`) is not an effect
+                let draft = is_draft(&p);
+                effects.push(Item::Effect(EffectEntry { id: format!("{path}/{stem}"), path: p, lib_paths: chain.clone(), draft }));
             }
         }
+        // the tree's order: subfolders, then the folder's `_lib.rs` (not an item), then effects
+        let mut items = folders;
+        items.extend(effects);
+        Folder { path: path.to_string(), dir: dir.to_path_buf(), lib, items }
     }
-    out
+    Tree { root: read(fx_dir, "", &[]) }
+}
+
+/// Every effect under `fx_dir`, in the tree's order (subfolders first). Drafts are in it, marked.
+pub fn scan(fx_dir: &Path) -> Vec<EffectEntry> {
+    tree(fx_dir).effects().into_iter().cloned().collect()
 }
 
 #[cfg(test)]
@@ -68,22 +190,76 @@ mod tests {
         d
     }
 
-    #[test]
-    fn only_effect_files_in_category_dirs() {
-        let root = tmp("scan");
-        for f in ["fire/torch.rs", "fire/_lib.rs", "fire/_helper.rs", "fire/notes.txt", "fire/a-b.rs", "_private/x.rs", "ice/shard.rs"] {
+    fn touch(root: &Path, files: &[&str]) {
+        for f in files {
             let p = root.join(f);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, "").unwrap();
         }
-        std::fs::write(root.join("index.rs"), "").unwrap();
+    }
+
+    #[test]
+    fn only_effect_files_in_folders() {
+        let root = tmp("scan");
+        touch(&root, &["fire/torch.rs", "fire/_lib.rs", "fire/_helper.rs", "fire/notes.txt", "fire/a-b.rs", "_private/x.rs", "ice/shard.rs", "index.rs"]);
         let got = scan(&root);
         let ids: Vec<&str> = got.iter().map(|e| e.id.as_str()).collect();
         assert_eq!(ids, ["fire/a-b", "fire/torch", "ice/shard"]);
-        assert_eq!(got[0].lib_path.as_deref(), Some(root.join("fire/_lib.rs").as_path()));
-        assert_eq!(got[2].lib_path, None);
+        assert_eq!(got[0].lib_paths, [root.join("fire/_lib.rs")]);
+        assert!(got[2].lib_paths.is_empty());
         assert_eq!((got[1].category(), got[1].name()), ("fire", "torch"));
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn folders_nest_to_any_depth_and_each_effect_knows_the_libs_above_it() {
+        let root = tmp("scan-nested");
+        touch(&root, &["_lib.rs", "weapons/_lib.rs", "weapons/guns/_lib.rs", "weapons/guns/smg.rs", "weapons/sword.rs", "weapons/guns/_hidden/x.rs", "weapons/knives/dagger.rs", "fire/torch.rs", "loose.rs"]);
+        std::fs::create_dir_all(root.join("empty/deeper")).unwrap();
+        let got = scan(&root);
+        let ids: Vec<&str> = got.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["fire/torch", "weapons/guns/smg", "weapons/knives/dagger", "weapons/sword"], "depth first by name; `loose.rs` is not an effect");
+        let libs = |id: &str| got.iter().find(|e| e.id == id).unwrap().lib_paths.iter().map(|p| p.strip_prefix(&root).unwrap().display().to_string()).collect::<Vec<_>>();
+        assert_eq!(libs("weapons/guns/smg"), ["_lib.rs", "weapons/_lib.rs", "weapons/guns/_lib.rs"]);
+        assert_eq!(libs("weapons/knives/dagger"), ["_lib.rs", "weapons/_lib.rs"]);
+        assert_eq!(libs("fire/torch"), ["_lib.rs"]);
+        let smg = &got[1];
+        assert_eq!((smg.category(), smg.name()), ("weapons/guns", "smg"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_empty_or_blank_effect_file_is_a_draft_and_a_folders_subfolders_come_before_its_effects() {
+        let root = tmp("scan-draft");
+        touch(&root, &["fire/empty.rs"]);
+        for (f, text) in [("fire/blank.rs", " \n\t\n"), ("fire/torch.rs", "pub static EFFECT: u8 = 0;\n"), ("fire/sub/deep.rs", "x")] {
+            std::fs::create_dir_all(root.join(f).parent().unwrap()).unwrap();
+            std::fs::write(root.join(f), text).unwrap();
+        }
+        let got = scan(&root);
+        assert_eq!(got.iter().map(|e| (e.id.as_str(), e.draft)).collect::<Vec<_>>(), [("fire/sub/deep", false), ("fire/blank", true), ("fire/empty", true), ("fire/torch", false)]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_tree_lists_empty_folders_and_every_lib() {
+        let root = tmp("scan-tree");
+        touch(&root, &["weapons/_lib.rs", "weapons/guns/smg.rs", "weapons/guns/_lib.rs"]);
+        std::fs::create_dir_all(root.join("empty")).unwrap();
+        let t = tree(&root);
+        assert_eq!(t.folders().iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["empty", "weapons", "weapons/guns"]);
+        assert_eq!(t.folders()[0].items, []);
+        assert_eq!(t.libs().iter().map(|(f, _)| *f).collect::<Vec<_>>(), ["weapons", "weapons/guns"]);
+        assert_eq!(t.effects().len(), 1);
+        assert_eq!(t.folders()[2].name(), "guns");
+        assert_eq!(tree(&root.join("nope")).effects().len(), 0);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn module_names_follow_the_registry() {
+        assert_eq!((module_name("frost-ring").as_str(), module_name("3d").as_str()), ("frost_ring", "_3d"));
+        assert_eq!((module_ident("type"), module_ident("fire")), ("r#type".to_string(), "fire".to_string()));
     }
 
     #[test]

@@ -54,24 +54,33 @@ pub fn draw(p: &mut Painter, t: f64, o: &Opts) {
 }
 ";
 
-fn valid(id: &str) -> bool {
+/// `<category>/<name>`; in a project (`nested`) two or more kebab-case segments, the folders any depth.
+fn valid(id: &str, nested: bool) -> bool {
     let ok = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-    id.split_once('/').is_some_and(|(c, n)| ok(c) && ok(n))
+    if nested {
+        id.contains('/') && id.split('/').all(ok)
+    } else {
+        id.split_once('/').is_some_and(|(c, n)| ok(c) && ok(n))
+    }
 }
 
 pub fn run(args: &[String]) -> i32 {
     let id = args.first().map(String::as_str).unwrap_or("");
     let lp = args.iter().any(|a| a == "--loop");
-    if !valid(id) {
+    let nested = project_fx_dir().is_some();
+    if !valid(id, nested) {
         eprintln!("usage: pixelfx new <category>/<name> [--loop]   (kebab-case)");
         return 1;
     }
     let file = pjoin(&[&fx_dir(), &format!("{id}.rs")]);
-    if std::path::Path::new(&file).exists() {
+    // an empty file is Studio's placeholder for an effect the agent is about to write: the scaffold fills it
+    if std::path::Path::new(&file).exists() && !is_draft(&file) {
         eprintln!("{file} already exists");
         return 1;
     }
-    let (cat, base) = id.split_once('/').unwrap();
+    // the tag is the folder the effect is in (the last one when they nest)
+    let (folder, base) = id.rsplit_once('/').unwrap();
+    let cat = folder.rsplit('/').next().unwrap();
     let mut name = base.replace('-', " ");
     if let Some(f) = name.chars().next() {
         name.replace_range(..f.len_utf8(), &f.to_uppercase().to_string());
@@ -107,8 +116,27 @@ pub static EFFECT: Effect = Effect {{
     );
     save(&file, src.as_bytes());
     super::index::write_registry();
+    if project_fx_dir().is_some() {
+        println!("wrote {file}");
+        return 0;
+    }
     println!(
         "wrote {file}\nnext: pixelfx render {id}   then look at records/{id}/contact.png\na character in it? give it an act: see \"Acts\" in docs/AUTHORING.md, then pixelfx act {id}"
     );
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid;
+
+    #[test]
+    fn a_project_id_may_nest_but_the_repository_has_exactly_two_segments() {
+        assert!(valid("fire/torch", false) && valid("fire/torch", true));
+        assert!(!valid("weapons/guns/smg", false));
+        assert!(valid("weapons/guns/smg", true));
+        for bad in ["torch", "a//b", "a/B", "a/b/", "/a/b", "a/b_c", ""] {
+            assert!(!valid(bad, true), "{bad}");
+        }
+    }
 }

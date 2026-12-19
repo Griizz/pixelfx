@@ -6,13 +6,14 @@
 use super::app::Studio;
 use super::dock_panel;
 use super::knob::status_lines;
-use crate::state::Banner;
+use crate::state::{Banner, Selection};
 use crate::textdiff;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::diff::{Diff, DiffFile, DiffState};
 use gpui_kit::base::input::Diagnostic;
 use gpui_kit::component::input::{Editor, EditorState, InputEvent, Position};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _};
+use std::path::PathBuf;
 use gpui_kit::{div, px, App, AppContext as _, Context, Entity, FocusHandle, IntoElement, ParentElement as _, Render, Styled as _, Window};
 
 pub struct SourcePanel {
@@ -21,6 +22,8 @@ pub struct SourcePanel {
     editor: Entity<EditorState>,
     seen_source: u64,
     seen_errors: Vec<(usize, usize, String)>,
+    /// The `_lib.rs` the editor shows instead of the open effect (read-only), and the tree revision it was read at.
+    helper: Option<(PathBuf, u64)>,
     /// The conflict banner's diff (the file on disk against the buffer), when asked for.
     diff: Option<Entity<DiffState>>,
 }
@@ -32,8 +35,9 @@ impl SourcePanel {
         cx.new(|cx| {
             let editor = cx.new(|cx| EditorState::new(window, cx).language("rust").line_number(true));
             let st = studio.clone();
-            cx.subscribe(&editor, move |_: &mut SourcePanel, ed, ev: &InputEvent, cx| {
-                if matches!(ev, InputEvent::Change) {
+            cx.subscribe(&editor, move |this: &mut SourcePanel, ed, ev: &InputEvent, cx| {
+                // a helper file shown here is not the effect's buffer
+                if matches!(ev, InputEvent::Change) && this.helper.is_none() {
                     let text = ed.read(cx).value();
                     st.update(cx, |s, cx| {
                         s.editor.set_buffer(&text);
@@ -43,7 +47,7 @@ impl SourcePanel {
             })
             .detach();
             cx.observe_in(studio, window, |this: &mut SourcePanel, _, window, cx| this.sync(window, cx)).detach();
-            let mut panel = SourcePanel { studio: studio.clone(), focus: cx.focus_handle(), editor, seen_source: u64::MAX, seen_errors: Vec::new(), diff: None };
+            let mut panel = SourcePanel { studio: studio.clone(), focus: cx.focus_handle(), editor, seen_source: u64::MAX, seen_errors: Vec::new(), helper: None, diff: None };
             panel.sync(window, cx);
             panel
         })
@@ -51,6 +55,32 @@ impl SourcePanel {
 
     /// Bring the view up to date with the studio: a replaced buffer, the build errors.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let helper = {
+            let s = self.studio.read(cx);
+            match &s.selection {
+                Some(Selection::Helper(lib)) => Some((lib.clone(), s.fx_rev)),
+                _ => None,
+            }
+        };
+        if let Some((lib, rev)) = helper {
+            if self.helper.as_ref() != Some(&(lib.clone(), rev)) {
+                let text = std::fs::read_to_string(&lib).unwrap_or_else(|e| format!("// could not read {}: {e}\n", lib.display()));
+                self.helper = Some((lib, rev));
+                self.diff = None;
+                self.editor.update(cx, |e, cx| {
+                    e.set_value(text, window, cx);
+                    if let Some(d) = e.diagnostics_mut() {
+                        d.clear();
+                    }
+                });
+            }
+            return;
+        }
+        if self.helper.take().is_some() {
+            // the open effect's buffer comes back, and its errors
+            self.seen_source = u64::MAX;
+            self.seen_errors.clear();
+        }
         let (source_gen, buffer, errors) = {
             let s = self.studio.read(cx);
             let errors: Vec<(usize, usize, String)> = match (&s.state.banner, s.editor.path()) {
@@ -102,14 +132,19 @@ dock_panel!(SourcePanel, SourcePanel::NAME, "Source");
 
 impl Render for SourcePanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (has, dirty, conflict, locked, notice, rel) = {
+        let (has, dirty, conflict, locked, notice, rel, pending) = {
             let s = self.studio.read(cx);
-            (s.editor.id().is_some(), s.editor.dirty(), s.editor.conflict(), s.editor.locked().map(str::to_string), s.notice.clone(), s.editor.id().map(str::to_string))
+            (s.editor.id().is_some() && !s.selection_is_draft(), s.editor.dirty(), s.editor.conflict(), s.editor.locked().map(str::to_string), s.notice.clone(), s.editor.id().map(str::to_string), s.selection_is_draft())
         };
         let c = cx.theme().colors;
         let studio = self.studio.clone();
+        if let Some((lib, _)) = &self.helper {
+            let rel = lib.strip_prefix(&self.studio.read(cx).project.root).unwrap_or(lib).display().to_string();
+            let toolbar = div().flex().flex_row().items_center().gap_2().px_2().py_1().child(div().text_xs().text_color(c.muted_foreground).child("read-only")).child(div().flex_1()).child(div().text_xs().text_color(c.muted_foreground).child(rel));
+            return div().size_full().flex().flex_col().min_h(px(0.)).child(toolbar).child(div().flex_1().min_h(px(0.)).child(Editor::new(&self.editor).bordered(false).readonly(true).h_full())).into_any_element();
+        }
         if !has {
-            return div().size_full().p_3().text_sm().text_color(c.muted_foreground).child("No effect open.").into_any_element();
+            return div().size_full().p_3().text_sm().text_color(c.muted_foreground).child(if pending { "The effect has no file yet." } else { "No effect open." }).into_any_element();
         }
         let (save, discard) = {
             let (a, b) = (studio.clone(), studio.clone());
