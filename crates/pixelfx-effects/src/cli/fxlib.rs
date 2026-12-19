@@ -260,6 +260,11 @@ pub fn is_draft(file: &str) -> bool {
     std::fs::read_to_string(file).is_ok_and(|t| t.trim().is_empty())
 }
 
+/// A directory itself, not a symlink to one: the nested walks do not follow links (a link back up would never end).
+pub fn is_real_dir(path: &str) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
+}
+
 /// Every effect id ("fire/torch") on disk under dir, sorted. Files starting with _ are helpers, not effects, and
 /// drafts (`is_draft`) are left out. In a
 /// project (`$PIXELFX_FX_DIR`) the folders nest: see `all_ids_nested`.
@@ -284,7 +289,7 @@ pub fn all_ids_in(dir: &str) -> Vec<String> {
 
 /// Every effect id under dir with folders of any depth: the `/`-joined path of a `.rs` file not starting with `_`,
 /// in folders none of which starts with `_`. A file directly in `dir` is not an effect. Depth-first, names in
-/// UTF-16 order.
+/// UTF-16 order; symlinked folders are skipped.
 pub fn all_ids_nested(dir: &str) -> Vec<String> {
     fn walk(dir: &str, prefix: &str, out: &mut Vec<String>) {
         for n in names_utf16(dir) {
@@ -292,9 +297,9 @@ pub fn all_ids_nested(dir: &str) -> Vec<String> {
                 continue;
             }
             let p = format!("{dir}/{n}");
-            if Path::new(&p).is_dir() {
+            if is_real_dir(&p) {
                 walk(&p, &format!("{prefix}{n}/"), out);
-            } else if !prefix.is_empty() && n.ends_with(".rs") && !is_draft(&p) {
+            } else if !prefix.is_empty() && n.ends_with(".rs") && Path::new(&p).is_file() && !is_draft(&p) {
                 out.push(format!("{prefix}{}", &n[..n.len() - 3]));
             }
         }

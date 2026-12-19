@@ -78,6 +78,15 @@ pub fn run(args: &[String]) -> i32 {
         eprintln!("{file} already exists");
         return 1;
     }
+    // in a project the registry must still compile with the new modules: refuse before writing anything
+    if nested {
+        let dir = fx_dir();
+        let problems: Vec<String> = super::index::new_problems(&dir, id).into_iter().chain(super::index::tree_problems(&dir)).collect();
+        if !problems.is_empty() {
+            eprintln!("cannot add {id}:\n{}", problems.join("\n"));
+            return 1;
+        }
+    }
     // the tag is the folder the effect is in (the last one when they nest)
     let (folder, base) = id.rsplit_once('/').unwrap();
     let cat = folder.rsplit('/').next().unwrap();
@@ -115,7 +124,10 @@ pub static EFFECT: Effect = Effect {{
         if lp { LOOP } else { ONE_SHOT }
     );
     save(&file, src.as_bytes());
-    super::index::write_registry();
+    if let Err(e) = super::index::write_registry() {
+        eprintln!("{e}");
+        return 1;
+    }
     if project_fx_dir().is_some() {
         println!("wrote {file}");
         return 0;

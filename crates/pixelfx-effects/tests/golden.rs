@@ -110,7 +110,7 @@ fn run_case(case: &Path) -> (Vec<String>, Vec<String>) {
         PathBuf::from(ROOT)
     };
 
-    let res = Command::new(BIN).args(&args).current_dir(&work).env("PIXELFX_ROOT", &root).output().expect("run pixelfx");
+    let res = Command::new(BIN).args(&args).current_dir(&work).env("PIXELFX_ROOT", &root).env_remove("PIXELFX_FX_DIR").output().expect("run pixelfx");
     let norm = |b: &[u8]| {
         let s = String::from_utf8_lossy(b).to_string();
         let s = if uses_root { s.replace(&root.to_string_lossy().to_string(), "<ROOT>") } else { s };
