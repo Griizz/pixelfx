@@ -77,7 +77,8 @@ pub struct DiskEffect {
 struct Open {
     entry: EffectEntry,
     doc: Document,
-    lib: Option<Document>,
+    /// The `_lib.rs` files the effect inherits, outermost first (those that load).
+    libs: Vec<Document>,
     model: Option<EffectModel>,
     parse_error: Option<String>,
     rows: Vec<OptionRow>,
@@ -104,9 +105,8 @@ pub struct Editor {
 }
 
 impl Editor {
-    pub fn new(repo: &Path) -> io::Result<Editor> {
-        let cli = repo.join("target/release/pixelfx");
-        Ok(Editor { repo: repo.to_path_buf(), history: History::start(repo, cli.is_file().then_some(cli))?, own: OwnWrites::default(), open: None, locked: None })
+    pub fn new(project: &crate::project::Project) -> io::Result<Editor> {
+        Ok(Editor { repo: project.root.clone(), history: History::start(project)?, own: OwnWrites::default(), open: None, locked: None })
     }
 
     pub fn own_writes(&self) -> OwnWrites {
@@ -128,9 +128,9 @@ impl Editor {
 
     pub fn open(&mut self, entry: &EffectEntry) -> io::Result<()> {
         let doc = Document::load(&entry.path)?;
-        let lib = entry.lib_path.as_ref().and_then(|p| Document::load(p).ok());
+        let libs: Vec<Document> = entry.lib_paths.iter().filter_map(|p| Document::load(p).ok()).collect();
         let buffer = doc.text().to_string();
-        let mut o = Open { entry: entry.clone(), doc, lib, model: None, parse_error: None, rows: Vec::new(), current: Map::new(), meta_pending: Vec::new(), meta_view: None, buffer, conflict: false, building: true };
+        let mut o = Open { entry: entry.clone(), doc, libs, model: None, parse_error: None, rows: Vec::new(), current: Map::new(), meta_pending: Vec::new(), meta_view: None, buffer, conflict: false, building: true };
         reparse(&mut o);
         self.open = Some(o);
         Ok(())
@@ -496,16 +496,33 @@ impl Editor {
                         }
                     }
                 }
-            } else if Some(&c.path) == o.lib.as_ref().map(|l| &l.path) {
-                if let Some(l) = o.lib.as_mut() {
-                    if c.hash != Some(l.hash()) && l.reload().is_ok() {
-                        reparse(o);
-                        fx.rebuild = true;
-                    }
+            } else if let Some(l) = o.libs.iter_mut().find(|l| l.path == c.path) {
+                if c.hash != Some(l.hash()) && l.reload().is_ok() {
+                    reparse(o);
+                    fx.rebuild = true;
+                }
+            } else if o.entry.lib_paths.contains(&c.path) {
+                // a helper of the chain that could not be read before: retry it
+                if Document::load(&c.path).is_ok() {
+                    o.libs = o.entry.lib_paths.iter().filter_map(|p| Document::load(p).ok()).collect();
+                    reparse(o);
+                    fx.rebuild = true;
                 }
             }
         }
         fx
+    }
+
+    /// The effect's helper chain changed (a `_lib.rs` came or went above it): the helper documents follow it; the
+    /// effect's own pending edits stay. True when the chain differs, so the build is stale.
+    pub fn sync_libs(&mut self, lib_paths: &[PathBuf]) -> bool {
+        let Some(o) = &mut self.open else { return false };
+        if o.entry.lib_paths == lib_paths {
+            return false;
+        }
+        o.entry.lib_paths = lib_paths.to_vec();
+        o.libs = lib_paths.iter().filter_map(|p| Document::load(p).ok()).collect();
+        true
     }
 
     /// Whether the file changed on disk while edits were pending (the banner shows).
@@ -704,8 +721,8 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let path = tmp.put(&format!("{FX_DIR}/{REL}"), src);
         tmp.put(&format!("{FX_DIR}/fire/_lib.rs"), "pub fn helper() {}\n");
         tmp.put(&format!("{FX_DIR}/index.rs"), "// index\n");
-        let mut ed = Editor::new(tmp.path()).unwrap();
-        let entry = EffectEntry { id: "fire/torch".into(), path: path.clone(), lib_path: Some(tmp.join(format!("{FX_DIR}/fire/_lib.rs"))) };
+        let mut ed = Editor::new(&crate::project::Project::pixelfx(tmp.path())).unwrap();
+        let entry = EffectEntry { id: "fire/torch".into(), path: path.clone(), lib_paths: vec![tmp.join(format!("{FX_DIR}/fire/_lib.rs"))], draft: false };
         ed.open(&entry).unwrap();
         ed.built();
         Fx { tmp, ed, path }
@@ -730,6 +747,44 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
         assert_eq!((e.changes.len(), e.changes[0].kind, e.label.as_str()), (1, ChangeKind::Modified, "Save f"));
         // the watcher is told it was Studio's own write
         assert!(fx.ed.own_writes().consume(&fx.path, Some(crate::edit::hash(disk(&fx).as_bytes()))));
+    }
+
+    #[test]
+    fn a_changed_helper_chain_follows_the_files_and_keeps_pending_edits() {
+        let mut fx = setup("ed-libs");
+        let lib = fx.tmp.join(format!("{FX_DIR}/fire/_lib.rs"));
+        fx.ed.set_option("f", None, json!(0.9));
+        assert!(!fx.ed.sync_libs(std::slice::from_ref(&lib)), "same chain: nothing to rebuild");
+        // the helper is removed: its file is gone and the chain is empty; reading its change must not fail
+        std::fs::remove_file(&lib).unwrap();
+        assert!(fx.ed.sync_libs(&[]));
+        let gone = Change { path: lib.clone(), hash: None };
+        assert!(!fx.ed.on_disk_changes(&[gone]).rebuild, "the removed helper is no longer followed");
+        assert_eq!(fx.ed.changed_options(), ["f"]);
+        // a helper added again is followed: its edits rebuild
+        std::fs::write(&lib, "pub fn helper() {}\n").unwrap();
+        assert!(fx.ed.sync_libs(std::slice::from_ref(&lib)));
+        std::fs::write(&lib, "pub fn helper() { }\n").unwrap();
+        let h = Some(crate::edit::hash(b"pub fn helper() { }\n"));
+        assert!(fx.ed.on_disk_changes(&[Change { path: lib, hash: h }]).rebuild);
+        assert_eq!(fx.ed.changed_options(), ["f"]);
+    }
+
+    #[test]
+    fn a_helper_that_could_not_be_read_is_followed_once_it_can() {
+        let mut fx = setup("ed-libs-bad");
+        let lib = fx.tmp.join(format!("{FX_DIR}/fire/_lib.rs"));
+        fx.ed.sync_libs(&[]);
+        std::fs::write(&lib, [0xff, 0xfe]).unwrap();
+        assert!(fx.ed.sync_libs(std::slice::from_ref(&lib)));
+        let bad = Some(crate::edit::hash(&[0xff, 0xfe]));
+        assert!(!fx.ed.on_disk_changes(&[Change { path: lib.clone(), hash: bad }]).rebuild, "still unreadable");
+        std::fs::write(&lib, "pub fn helper() {}\n").unwrap();
+        let h = Some(crate::edit::hash(b"pub fn helper() {}\n"));
+        assert!(fx.ed.on_disk_changes(&[Change { path: lib.clone(), hash: h }]).rebuild);
+        std::fs::write(&lib, "pub fn helper() { }\n").unwrap();
+        let h = Some(crate::edit::hash(b"pub fn helper() { }\n"));
+        assert!(fx.ed.on_disk_changes(&[Change { path: lib, hash: h }]).rebuild, "now loaded, edits rebuild");
     }
 
     #[test]

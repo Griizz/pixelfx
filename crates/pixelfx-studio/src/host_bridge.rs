@@ -52,6 +52,48 @@ fn build_of(editor: &Editor, state: &PreviewState, repo: &Path) -> Build {
     b
 }
 
+/// `studio_check` over a helper's users: the preview of `entry` is built on this thread (no render, nothing shown to the
+/// author) and the outcome reported as a build.
+pub fn check_build(project: &crate::project::Project, entry: &crate::scan::EffectEntry) -> Build {
+    let failed = |errors: Vec<BuildError>, build_ms: Option<f64>| Build { status: BuildStatus::Failed, errors: errors.iter().map(|e| diag(&project.root, e)).collect(), build_ms, ..Build::default() };
+    match crate::preview::build_preview(project, entry) {
+        Err(e) => failed(vec![BuildError { file: Some(entry.path.clone()), line: 0, column: 0, message: e.to_string() }], None),
+        Ok(b) => {
+            let ms = b.result.elapsed.as_secs_f64() * 1000.0;
+            if b.result.success && b.result.executable.is_some() {
+                Build { status: BuildStatus::Ok, build_ms: Some(ms), ..Build::default() }
+            } else {
+                failed(b.result.errors().map(|d| BuildError { file: d.file.clone(), line: d.line, column: d.column, message: d.message.clone() }).collect(), Some(ms))
+            }
+        }
+    }
+}
+
+/// `studio_check` of a helper file: `cargo check` of the whole effects crate. Its errors are the crate's (files of
+/// any effect or `_lib.rs`, `index.rs`); a check that could not run or died without a diagnostic says why in `message`.
+pub fn check_crate_build(project: &crate::project::Project, cancel: &CancelToken) -> Build {
+    let failed = |errors: Vec<BuildError>, message: Option<String>, build_ms: Option<f64>| Build { status: BuildStatus::Failed, errors: errors.iter().map(|e| diag(&project.root, e)).collect(), message, build_ms, ..Build::default() };
+    match crate::preview::check_crate(project, || cancel.is_cancelled()) {
+        Err(e) => failed(Vec::new(), Some(format!("could not start cargo: {e}")), None),
+        Ok(r) => {
+            let ms = r.elapsed.as_secs_f64() * 1000.0;
+            if r.success {
+                return Build { status: BuildStatus::Ok, build_ms: Some(ms), ..Build::default() };
+            }
+            let errors: Vec<BuildError> = r.errors().map(|d| BuildError { file: d.file.clone(), line: d.line, column: d.column, message: d.message.clone() }).collect();
+            let message = if r.cancelled {
+                Some("cancelled".to_string())
+            } else if errors.is_empty() {
+                let tail: Vec<&str> = r.stderr.lines().rev().take(12).collect();
+                Some(tail.into_iter().rev().collect::<Vec<_>>().join("\n"))
+            } else {
+                None
+            };
+            failed(errors, message, Some(ms))
+        }
+    }
+}
+
 /// What `studio_state` says: the open effect, the playhead, the view, the options and controls, the build and what is
 /// unsaved. `repo` shortens the paths.
 pub fn snapshot(editor: &Editor, state: &PreviewState, repo: &Path) -> Snapshot {
@@ -79,6 +121,9 @@ pub fn snapshot(editor: &Editor, state: &PreviewState, repo: &Path) -> Snapshot 
         build: build_of(editor, state, repo),
         unsaved: Unsaved { options: editor.changed_options(), meta: editor.meta_pending().into_iter().map(str::to_string).collect(), source: editor.buffer_dirty() },
         elsewhere: None,
+        helper: None,
+        waiting: None,
+        index_failure: None,
     }
 }
 
@@ -361,6 +406,12 @@ pub enum Call {
     EffectIds,
     Seek(usize),
     Play(PlayRequest),
+    /// Build the preview of another effect (a user of the selected helper).
+    CheckEffect { id: String, cancel: CancelToken },
+    /// `cargo check` of the whole effects crate (`check_crate_build`), on a thread of its own.
+    CheckCrate { cancel: CancelToken },
+    /// Run the project's index command again (`History::index_job`), on a thread of its own: `Done`, or `Failed` with its message.
+    RetryIndex { cancel: CancelToken },
 }
 
 #[derive(Debug)]
@@ -369,6 +420,7 @@ pub enum Reply {
     Shots(Vec<Shot>),
     Set(SetOutcome),
     Ids(Vec<String>),
+    Built(Box<Build>),
     Done,
     Failed(String),
 }
@@ -403,6 +455,8 @@ pub fn refuse(effect: Option<&str>, shown: Option<&str>, call: &Call, path_of: i
 
 /// How long the UI thread may take to answer a call that is not a capture.
 const ANSWER: Duration = Duration::from_secs(10);
+/// How long a build of another effect may take.
+const CHECK_BUILD: Duration = Duration::from_secs(300);
 const WATCH: Duration = Duration::from_millis(25);
 
 /// The handlers' view of Studio: each [`StudioState`] call goes to the UI thread and waits for its answer.
@@ -491,6 +545,27 @@ impl StudioState for Bridge {
     fn play(&self, req: &PlayRequest) -> Result<(), String> {
         self.unit(Call::Play(*req))
     }
+
+    fn check_effect(&self, id: &str, cancel: &CancelToken) -> Result<Build, String> {
+        match self.ask(Call::CheckEffect { id: id.to_string(), cancel: cancel.clone() }, Instant::now() + CHECK_BUILD, cancel)? {
+            Reply::Built(b) => Ok(*b),
+            other => Err(format!("Unexpected answer from Studio: {other:?}")),
+        }
+    }
+
+    fn check_crate(&self, cancel: &CancelToken) -> Result<Build, String> {
+        match self.ask(Call::CheckCrate { cancel: cancel.clone() }, Instant::now() + CHECK_BUILD, cancel)? {
+            Reply::Built(b) => Ok(*b),
+            other => Err(format!("Unexpected answer from Studio: {other:?}")),
+        }
+    }
+
+    fn retry_index(&self, cancel: &CancelToken) -> Result<(), String> {
+        match self.ask(Call::RetryIndex { cancel: cancel.clone() }, Instant::now() + CHECK_BUILD, cancel)? {
+            Reply::Done => Ok(()),
+            other => Err(format!("Unexpected answer from Studio: {other:?}")),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -536,8 +611,8 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let tmp = Tmp::new(name);
         let path = tmp.put(&format!("{FX_DIR}/{REL}"), SRC);
         tmp.put(&format!("{FX_DIR}/index.rs"), "// index\n");
-        let mut ed = Editor::new(tmp.path()).unwrap();
-        ed.open(&EffectEntry { id: "fire/torch".into(), path: path.clone(), lib_path: None }).unwrap();
+        let mut ed = Editor::new(&crate::project::Project::pixelfx(tmp.path())).unwrap();
+        ed.open(&EffectEntry { id: "fire/torch".into(), path: path.clone(), lib_paths: Vec::new(), draft: false }).unwrap();
         ed.built();
         Fx { tmp, ed, path }
     }
@@ -591,7 +666,7 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
         assert!(s.build.settled());
         // no effect open: nothing to say
         let other = Tmp::new("hb-snap-none");
-        assert_eq!(snapshot(&Editor::new(other.path()).unwrap(), &PreviewState::default(), other.path()), Snapshot::default());
+        assert_eq!(snapshot(&Editor::new(&crate::project::Project::pixelfx(other.path())).unwrap(), &PreviewState::default(), other.path()), Snapshot::default());
     }
 
     #[test]
@@ -834,8 +909,9 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
                     Call::Capture { .. } => Reply::Shots(vec![Shot { frame, plane: Plane::Composite, w: 1, h: 1, rgba: vec![0; 4] }]),
                     Call::Set(_) => Reply::Set(SetOutcome::default()),
                     Call::EffectIds => Reply::Ids(vec!["a/b".into()]),
+                    Call::CheckEffect { .. } | Call::CheckCrate { .. } => Reply::Built(Box::new(Build { status: BuildStatus::Ok, ..Build::default() })),
                     Call::Open(id) if id == "no/such" => Reply::Failed("no such effect".into()),
-                    Call::Open(_) | Call::Seek(_) | Call::Play(_) => Reply::Done,
+                    Call::Open(_) | Call::Seek(_) | Call::Play(_) | Call::RetryIndex { .. } => Reply::Done,
                 });
             }
             seen
@@ -855,8 +931,11 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
         assert_eq!(bridge.open("no/such").unwrap_err(), "no such effect");
         bridge.seek(2).unwrap();
         bridge.play(&PlayRequest { playing: Some(true), ..PlayRequest::default() }).unwrap();
+        assert_eq!(bridge.check_effect("a/b", &CancelToken::default()).unwrap().status, BuildStatus::Ok);
+        assert_eq!(bridge.check_crate(&CancelToken::default()).unwrap().status, BuildStatus::Ok);
+        bridge.retry_index(&CancelToken::default()).unwrap();
         drop(bridge);
-        assert_eq!(ui.join().unwrap(), ["Snapshot", "Capture", "Set", "EffectIds", "Open", "Open", "Seek", "Play"]);
+        assert_eq!(ui.join().unwrap(), ["Snapshot", "Capture", "Set", "EffectIds", "Open", "Open", "Seek", "Play", "CheckEffect", "CheckCrate", "RetryIndex"]);
     }
 
     #[test]

@@ -3,6 +3,7 @@
 //! drains [`Update`]s once per frame.
 
 use crate::preview::{build_preview, Preview};
+use crate::project::Project;
 use crate::protocol::{Ready, RenderRequest, RunnerError};
 use crate::scan::EffectEntry;
 use crate::supervisor::{SupEvent, Supervisor};
@@ -51,10 +52,10 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn start(repo: PathBuf) -> Session {
+    pub fn start(project: Project) -> Session {
         let (tx, worker_rx) = mpsc::channel();
         let (worker_tx, rx) = mpsc::channel();
-        std::thread::Builder::new().name("studio-session".into()).spawn(move || worker(&repo, &worker_rx, &worker_tx)).expect("spawn the session thread");
+        std::thread::Builder::new().name("studio-session".into()).spawn(move || worker(&project, &worker_rx, &worker_tx)).expect("spawn the session thread");
         Session { tx, rx }
     }
 
@@ -73,7 +74,7 @@ impl Session {
     }
 }
 
-fn worker(repo: &std::path::Path, rx: &Receiver<Request>, tx: &Sender<Update>) {
+fn worker(project: &Project, rx: &Receiver<Request>, tx: &Sender<Update>) {
     let mut sup: Option<Supervisor> = None;
     let mut preview: Option<Preview> = None;
     let out = |u: Update| tx.send(u).is_ok();
@@ -122,7 +123,7 @@ fn worker(repo: &std::path::Path, rx: &Receiver<Request>, tx: &Sender<Update>) {
                 if !out(Update::Building { id: entry.id.clone() }) {
                     return;
                 }
-                let u = match build_preview(repo, &entry) {
+                let u = match build_preview(project, &entry) {
                     Err(e) => Update::BuildFailed { id: entry.id.clone(), errors: vec![BuildError { file: Some(entry.path.clone()), line: 0, column: 0, message: e.to_string() }], log: String::new() },
                     Ok(b) if !b.result.success || b.result.executable.is_none() => Update::BuildFailed {
                         id: entry.id.clone(),

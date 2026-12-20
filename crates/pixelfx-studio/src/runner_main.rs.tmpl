@@ -2,8 +2,7 @@
 #![allow(dead_code, unused_imports)]
 #[path = "@PROTOCOL@"]
 mod protocol;
-mod effect;
-@LIB_MOD@
+@FX_MOD@
 
 use pixelfx::core::emission::layer_emit;
 use pixelfx::core::fx::{composite_layers, resolve_options, Bg, CanvasSpec, Opts};

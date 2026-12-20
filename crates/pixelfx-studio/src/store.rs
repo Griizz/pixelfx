@@ -29,14 +29,18 @@ pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// Where the chats of the repository at `repo` are kept.
-pub fn data_dir(repo: &Path) -> PathBuf {
-    let base = std::env::var_os("PIXELFX_STUDIO_DATA")
+/// Where Studio keeps its per-user data.
+pub fn data_base() -> PathBuf {
+    std::env::var_os("PIXELFX_STUDIO_DATA")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()).map(|d| PathBuf::from(d).join("pixelfx-studio")))
         .or_else(|| std::env::var_os("HOME").filter(|v| !v.is_empty()).map(|h| PathBuf::from(h).join(".local/share/pixelfx-studio")))
-        .unwrap_or_else(|| std::env::temp_dir().join("pixelfx-studio-data"));
-    base.join(repo_key(repo))
+        .unwrap_or_else(|| std::env::temp_dir().join("pixelfx-studio-data"))
+}
+
+/// Where the chats of the repository at `repo` are kept.
+pub fn data_dir(repo: &Path) -> PathBuf {
+    data_base().join(repo_key(repo))
 }
 
 /// A directory name for a repository root: its own name and a hash of its full path.

@@ -89,8 +89,23 @@ pub fn root() -> String {
     let r = std::env::var("PIXELFX_ROOT").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../..").to_string());
     resolve(&r)
 }
+/// A game's effects directory: `$PIXELFX_FX_DIR` when set and non-empty.
+pub fn project_fx_dir() -> Option<String> {
+    match fx_dir_value(std::env::var_os("PIXELFX_FX_DIR")) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    }
+}
+/// The value of `$PIXELFX_FX_DIR`: a value that is not UTF-8 is an error, never "unset".
+fn fx_dir_value(v: Option<std::ffi::OsString>) -> Result<Option<String>, &'static str> {
+    let Some(v) = v.filter(|s| !s.is_empty()) else { return Ok(None) };
+    v.into_string().map(|s| Some(resolve(&s))).map_err(|_| "PIXELFX_FX_DIR is not valid UTF-8")
+}
 pub fn fx_dir() -> String {
-    pjoin(&[&root(), "crates", "pixelfx-effects", "src", "fx"])
+    project_fx_dir().unwrap_or_else(|| pjoin(&[&root(), "crates", "pixelfx-effects", "src", "fx"]))
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -243,25 +258,65 @@ pub fn pad_end(s: &str, n: usize) -> String {
 // ---------------------------------------------------------------------------------------------------------
 // Effects
 
-/// Every effect id ("fire/torch") on disk under dir, sorted. Files starting with _ are helpers, not effects.
+/// A directory's entry names in UTF-16 order (`Array.prototype.sort`), none when it cannot be read.
+fn names_utf16(d: &str) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(d).map_or_else(|_| Vec::new(), |rd| rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect());
+    v.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+    v
+}
+
+/// A draft: an effect file that is empty or only whitespace (Studio's placeholder before the agent writes the effect).
+/// A draft is not an effect yet: it is neither listed nor mounted, so it never breaks the crate or `check`.
+pub fn is_draft(file: &str) -> bool {
+    std::fs::read_to_string(file).is_ok_and(|t| t.trim().is_empty())
+}
+
+/// A directory itself, not a symlink to one: the nested walks do not follow links (a link back up would never end).
+pub fn is_real_dir(path: &str) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
+}
+
+/// Every effect id ("fire/torch") on disk under dir, sorted. Files starting with _ are helpers, not effects, and
+/// drafts (`is_draft`) are left out. In a
+/// project (`$PIXELFX_FX_DIR`) the folders nest: see `all_ids_nested`.
 pub fn all_ids_in(dir: &str) -> Vec<String> {
+    if project_fx_dir().is_some() {
+        return all_ids_nested(dir);
+    }
     let mut out = Vec::new();
-    let names = |d: &str| -> Vec<String> {
-        let mut v: Vec<String> = std::fs::read_dir(d).map_or_else(|_| Vec::new(), |rd| rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect());
-        v.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
-        v
-    };
-    for cat in names(dir) {
+    for cat in names_utf16(dir) {
         let d = format!("{dir}/{cat}");
         if cat.starts_with('_') || !Path::new(&d).is_dir() {
             continue;
         }
-        for f in names(&d) {
-            if f.ends_with(".rs") && !f.starts_with('_') {
+        for f in names_utf16(&d) {
+            if f.ends_with(".rs") && !f.starts_with('_') && !is_draft(&format!("{d}/{f}")) {
                 out.push(format!("{cat}/{}", &f[..f.len() - 3]));
             }
         }
     }
+    out
+}
+
+/// Every effect id under dir with folders of any depth: the `/`-joined path of a `.rs` file not starting with `_`,
+/// in folders none of which starts with `_`. A file directly in `dir` is not an effect. Depth-first, names in
+/// UTF-16 order; symlinked folders are skipped.
+pub fn all_ids_nested(dir: &str) -> Vec<String> {
+    fn walk(dir: &str, prefix: &str, out: &mut Vec<String>) {
+        for n in names_utf16(dir) {
+            if n.starts_with('_') {
+                continue;
+            }
+            let p = format!("{dir}/{n}");
+            if is_real_dir(&p) {
+                walk(&p, &format!("{prefix}{n}/"), out);
+            } else if !prefix.is_empty() && n.ends_with(".rs") && Path::new(&p).is_file() && !is_draft(&p) {
+                out.push(format!("{prefix}{}", &n[..n.len() - 3]));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, "", &mut out);
     out
 }
 pub fn all_ids() -> Vec<String> {
@@ -860,5 +915,20 @@ mod tests {
         let left: Vec<bool> = names.iter().map(|n| dir.join(n).exists()).collect();
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(left, [true, true, true, false, false]);
+    }
+}
+
+#[cfg(test)]
+mod fx_dir_tests {
+    use super::*;
+    use std::ffi::OsString;
+
+    #[test]
+    fn a_non_utf8_fx_dir_is_an_error_not_unset() {
+        use std::os::unix::ffi::OsStringExt;
+        assert_eq!(fx_dir_value(None), Ok(None));
+        assert_eq!(fx_dir_value(Some(OsString::new())), Ok(None));
+        assert_eq!(fx_dir_value(Some("/g/fx".into())), Ok(Some("/g/fx".into())));
+        assert!(fx_dir_value(Some(OsString::from_vec(vec![b'/', 0xff]))).is_err());
     }
 }

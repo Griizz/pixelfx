@@ -87,8 +87,8 @@ mod tests {
             tmp.put(&format!("{FX_DIR}/{id}.rs"), text);
         }
         tmp.put(&format!("{FX_DIR}/index.rs"), "// index\n");
-        let mut ed = Editor::new(tmp.path()).unwrap();
-        ed.open(&EffectEntry { id: "fire/torch".into(), path: tmp.join(format!("{FX_DIR}/fire/torch.rs")), lib_path: None }).unwrap();
+        let mut ed = Editor::new(&crate::project::Project::pixelfx(tmp.path())).unwrap();
+        ed.open(&EffectEntry { id: "fire/torch".into(), path: tmp.join(format!("{FX_DIR}/fire/torch.rs")), lib_paths: Vec::new(), draft: false }).unwrap();
         ed.built();
         (tmp, ed)
     }
@@ -138,7 +138,7 @@ mod tests {
     #[test]
     fn the_effect_whose_turn_runs_is_read_only_while_the_one_the_author_moved_to_is_editable_and_saveable() {
         let (tmp, mut ed) = setup("turn-two");
-        let entry = |id: &str| EffectEntry { id: id.into(), path: tmp.join(format!("{FX_DIR}/{id}.rs")), lib_path: None };
+        let entry = |id: &str| EffectEntry { id: id.into(), path: tmp.join(format!("{FX_DIR}/{id}.rs")), lib_paths: Vec::new(), draft: false };
         // a turn runs in fire/torch (the open effect): read-only
         sync_lock(&mut ed, true);
         assert!(ed.set_option("n", None, json!(3)).is_none());
@@ -174,7 +174,7 @@ mod tests {
         t.begin(ed.history_mut(), "Edit two effects").unwrap();
         tmp.put(&format!("{FX_DIR}/fire/torch.rs"), &SRC.replace("12", "14"));
         // the agent opens another effect (studio_open) and edits that one too
-        ed.open(&EffectEntry { id: "ice/frost".into(), path: tmp.join(format!("{FX_DIR}/ice/frost.rs")), lib_path: None }).unwrap();
+        ed.open(&EffectEntry { id: "ice/frost".into(), path: tmp.join(format!("{FX_DIR}/ice/frost.rs")), lib_paths: Vec::new(), draft: false }).unwrap();
         ed.built();
         tmp.put(&format!("{FX_DIR}/ice/frost.rs"), &SRC.replace("12", "15"));
         let n = t.end(ed.history_mut()).unwrap();

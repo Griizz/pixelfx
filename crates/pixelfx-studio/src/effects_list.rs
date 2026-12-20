@@ -1,20 +1,21 @@
-//! The effects list without a window: which categories are folded, the rows the list shows for a search, and the
-//! chat symbol of each row. The panel only draws [`Row`]s and forwards clicks.
+//! The effects list without a window: which folders are folded, the rows the list shows for a search, and the chat
+//! symbol of each row. The panel only draws [`Row`]s and forwards clicks.
 
-use crate::catalog::Group;
+use crate::catalog::matches;
+use crate::scan::{Folder, Item, Tree};
 use crate::sessions::{aggregate, Symbol};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-/// What is stored of the list: the folded categories (with the layout, under `target/studio`).
+/// What is stored of the list: the folded folders (with the layout, under `target/studio`).
 #[derive(Default, Serialize, Deserialize)]
 struct Saved {
     version: u32,
     collapsed: BTreeSet<String>,
 }
 
-/// Which categories are folded.
+/// Which folders are folded, by folder path (`weapons/guns`).
 #[derive(Default, Debug, PartialEq)]
 pub struct Folds {
     collapsed: BTreeSet<String>,
@@ -35,29 +36,36 @@ impl Folds {
         crate::layout_file::save(&path(repo), &Saved { version: 1, collapsed: self.collapsed.clone() })
     }
 
-    pub fn is_collapsed(&self, category: &str) -> bool {
-        self.collapsed.contains(category)
+    pub fn is_collapsed(&self, folder: &str) -> bool {
+        self.collapsed.contains(folder)
     }
 
-    pub fn toggle(&mut self, category: &str) {
-        if !self.collapsed.remove(category) {
-            self.collapsed.insert(category.to_string());
+    pub fn toggle(&mut self, folder: &str) {
+        if !self.collapsed.remove(folder) {
+            self.collapsed.insert(folder.to_string());
         }
     }
 
     /// Folds or unfolds; true when that changed anything.
-    pub fn set(&mut self, category: &str, collapsed: bool) -> bool {
+    pub fn set(&mut self, folder: &str, collapsed: bool) -> bool {
         if collapsed {
-            self.collapsed.insert(category.to_string())
+            self.collapsed.insert(folder.to_string())
         } else {
-            self.collapsed.remove(category)
+            self.collapsed.remove(folder)
         }
     }
 
-    /// The category of effect `id` unfolds (an effect opened from elsewhere is shown). True when it was folded.
+    /// Every folder above `id` unfolds (an effect, or a `_lib` of a folder, opened from elsewhere is shown). `id` is
+    /// a path of `/`-joined segments whose last one is not a folder. True when any of them was folded.
     pub fn reveal(&mut self, id: &str) -> bool {
-        let category = id.split_once('/').map_or("", |(c, _)| c);
-        self.collapsed.remove(category)
+        let mut any = false;
+        let mut end = 0;
+        while let Some(i) = id[end..].find('/') {
+            end += i;
+            any |= self.collapsed.remove(&id[..end]);
+            end += 1;
+        }
+        any
     }
 
     pub fn collapsed(&self) -> impl Iterator<Item = &str> {
@@ -68,36 +76,105 @@ impl Folds {
 /// One row of the list.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
-    Header {
-        category: String,
-        /// How many effects the category lists (those the search matches).
+    Folder {
+        /// The folder's path: `weapons/guns`.
+        path: String,
+        name: String,
+        /// 0 for a folder at the top.
+        depth: usize,
+        /// How many effects the folder lists below it, folders inside included (those the search matches).
         count: usize,
         collapsed: bool,
-        /// What a folded header shows of the chats below it; `None` while it is unfolded.
+        /// What a folded folder shows of the chats below it; `None` while it is unfolded.
         symbol: Symbol,
+    },
+    /// A folder's `_lib.rs`.
+    Helper {
+        path: PathBuf,
+        depth: usize,
+        /// The helpers of this file the open effect uses (empty when it uses none, or none is open).
+        used_by_open: Vec<String>,
     },
     Effect {
         id: String,
         name: String,
+        depth: usize,
         symbol: Symbol,
         open: bool,
+        /// The file is empty: the agent has not written the effect yet.
+        draft: bool,
     },
 }
 
-/// The rows to show: a header for each category, and under an unfolded one its effects. A search shows every match
-/// whether its category is folded or not. `symbols` is what the chats show by effect id (a missing one has none).
-pub fn rows(groups: &[Group], folds: &Folds, searching: bool, open: Option<&str>, symbols: &HashMap<String, Symbol>) -> Vec<Row> {
-    let symbol = |id: &str| symbols.get(id).copied().unwrap_or(Symbol::None);
+/// What the rows are made from: the folds, the search, the open effect and what the chats show.
+pub struct View<'a> {
+    pub folds: &'a Folds,
+    pub query: &'a str,
+    pub open: Option<&'a str>,
+    /// The helpers the open effect uses, by `_lib.rs` file (`HelperMap::used_by`).
+    pub used_by_open: &'a [(PathBuf, Vec<String>)],
+    /// What the chats show, by effect id (a missing one has none).
+    pub symbols: &'a HashMap<String, Symbol>,
+}
+
+/// The rows to show: a row for each folder, and under an unfolded one its folders, its `_lib.rs` and its effects, in
+/// that order. A search shows the matching effects with the folders above them, unfolded, and no helpers.
+pub fn rows(tree: &Tree, v: &View) -> Vec<Row> {
+    let searching = !v.query.trim().is_empty();
     let mut out = Vec::new();
-    for g in groups {
-        let collapsed = !searching && folds.is_collapsed(g.category);
-        let below = if collapsed { aggregate(g.entries.iter().map(|e| symbol(&e.id))) } else { Symbol::None };
-        out.push(Row::Header { category: g.category.to_string(), count: g.entries.len(), collapsed, symbol: below });
-        if !collapsed {
-            out.extend(g.entries.iter().map(|e| Row::Effect { id: e.id.clone(), name: e.name().to_string(), symbol: symbol(&e.id), open: open == Some(e.id.as_str()) }));
+    walk(&tree.root, 0, searching, true, v, &mut out);
+    out
+}
+
+/// Pushes the rows of `f`'s contents when `emit`, and returns how many effects the search matches below `f` and the
+/// strongest chat symbol among them: one traversal, each subtree counted once.
+fn walk(f: &Folder, depth: usize, searching: bool, emit: bool, v: &View, out: &mut Vec<Row>) -> (usize, Symbol) {
+    let (mut total, mut strongest) = (0, Symbol::None);
+    // the tree's order: subfolders, then the folder's `_lib.rs`, then its effects
+    for i in &f.items {
+        let Item::Folder(s) = i else { continue };
+        let collapsed = !searching && v.folds.is_collapsed(&s.path);
+        let at = out.len();
+        if emit {
+            // the counts are known after the subtree: a placeholder row is filled in below
+            out.push(Row::Folder { path: s.path.clone(), name: s.name().to_string(), depth, count: 0, collapsed, symbol: Symbol::None });
+        }
+        let (count, symbol) = walk(s, depth + 1, searching, emit && !collapsed, v, out);
+        total += count;
+        strongest = aggregate([strongest, symbol]);
+        if emit {
+            if searching && count == 0 {
+                out.truncate(at);
+            } else if let Row::Folder { count: c, symbol: sy, .. } = &mut out[at] {
+                *c = count;
+                *sy = if collapsed { symbol } else { Symbol::None };
+            }
         }
     }
-    out
+    if emit && !searching {
+        if let Some(lib) = &f.lib {
+            let used = v.used_by_open.iter().find(|(p, _)| p == lib).map(|(_, names)| names.clone()).unwrap_or_default();
+            out.push(Row::Helper { path: lib.clone(), depth, used_by_open: used });
+        }
+    }
+    for i in &f.items {
+        let Item::Effect(e) = i else { continue };
+        if matches(&e.id, v.query) {
+            total += 1;
+            strongest = aggregate([strongest, v.symbols.get(&e.id).copied().unwrap_or(Symbol::None)]);
+        }
+        if emit && matches(&e.id, v.query) {
+            out.push(Row::Effect {
+                id: e.id.clone(),
+                name: e.name().to_string(),
+                depth,
+                symbol: v.symbols.get(&e.id).copied().unwrap_or(Symbol::None),
+                open: v.open == Some(e.id.as_str()),
+                draft: e.draft,
+            });
+        }
+    }
+    (total, strongest)
 }
 
 /// Where the open effect is in `rows`, to scroll it into view.
@@ -108,79 +185,135 @@ pub fn open_index(rows: &[Row]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalog::group;
-    use crate::scan::EffectEntry;
+    use crate::scan::{tree, EffectEntry};
     use crate::testutil::Tmp;
 
-    fn entries(ids: &[&str]) -> Vec<EffectEntry> {
-        ids.iter().map(|id| EffectEntry { id: (*id).to_string(), path: PathBuf::new(), lib_path: None }).collect()
+    fn fx(tmp: &Tmp, files: &[&str]) -> Tree {
+        for f in files {
+            tmp.put(&format!("fx/{f}"), "");
+        }
+        tree(&tmp.join("fx"))
+    }
+
+    fn view<'a>(folds: &'a Folds, query: &'a str, open: Option<&'a str>, used: &'a [(PathBuf, Vec<String>)], symbols: &'a HashMap<String, Symbol>) -> View<'a> {
+        View { folds, query, open, used_by_open: used, symbols }
     }
 
     fn ids(rows: &[Row]) -> Vec<String> {
         rows.iter()
             .map(|r| match r {
-                Row::Header { category, count, collapsed, .. } => format!("# {category} ({count}){}", if *collapsed { " folded" } else { "" }),
-                Row::Effect { id, .. } => id.clone(),
+                Row::Folder { path, depth, count, collapsed, .. } => format!("{}# {path} ({count}){}", " ".repeat(*depth), if *collapsed { " folded" } else { "" }),
+                Row::Helper { path, depth, used_by_open } => format!("{}_lib {}{}", " ".repeat(*depth), path.parent().unwrap().file_name().unwrap().to_string_lossy(), if used_by_open.is_empty() { String::new() } else { format!(" uses {}", used_by_open.join(",")) }),
+                Row::Effect { id, depth, .. } => format!("{}{id}", " ".repeat(*depth)),
             })
             .collect()
     }
 
-    const LIST: [&str; 5] = ["explosions/big", "explosions/small", "fire/torch", "fire/ember", "ice/lance"];
+    const LIST: [&str; 8] = ["explosions/big.rs", "explosions/small.rs", "fire/torch.rs", "fire/ember.rs", "weapons/_lib.rs", "weapons/guns/_lib.rs", "weapons/guns/smg.rs", "weapons/sword.rs"];
 
     #[test]
-    fn a_folded_category_hides_its_effects_and_keeps_its_count() {
-        let e = entries(&LIST);
+    fn folders_nest_with_their_lib_first_and_fold_with_the_effects_below_them() {
+        let tmp = Tmp::new("rows-nest");
+        std::fs::create_dir_all(tmp.join("fx/empty")).unwrap();
+        let t = fx(&tmp, &LIST);
         let mut folds = Folds::default();
-        let none = HashMap::new();
-        assert_eq!(ids(&rows(&group(&e, ""), &folds, false, None, &none)).len(), 3 + 5);
-        folds.toggle("explosions");
-        let r = rows(&group(&e, ""), &folds, false, None, &none);
-        assert_eq!(ids(&r), ["# explosions (2) folded", "# fire (2)", "fire/torch", "fire/ember", "# ice (1)", "ice/lance"]);
-        folds.toggle("explosions");
-        assert_eq!(ids(&rows(&group(&e, ""), &folds, false, None, &none)).len(), 8);
+        let (none, used) = (HashMap::new(), []);
+        let r = rows(&t, &view(&folds, "", None, &used, &none));
+        assert_eq!(
+            ids(&r),
+            ["# empty (0)", "# explosions (2)", " explosions/big", " explosions/small", "# fire (2)", " fire/ember", " fire/torch", "# weapons (2)", " # weapons/guns (1)", "  _lib guns", "  weapons/guns/smg", " _lib weapons", " weapons/sword"]
+        );
+        // folding a folder hides everything below it, nested folders included, and keeps the count
+        folds.toggle("weapons");
+        let r = rows(&t, &view(&folds, "", None, &used, &none));
+        assert_eq!(ids(&r).last().unwrap(), "# weapons (2) folded");
+        assert_eq!(r.len(), 8);
+        // a nested fold alone keeps its parent open
+        folds.toggle("weapons");
+        folds.toggle("weapons/guns");
+        let r = rows(&t, &view(&folds, "", None, &used, &none));
+        assert_eq!(&ids(&r)[7..], ["# weapons (2)", " # weapons/guns (1) folded", " _lib weapons", " weapons/sword"]);
     }
 
     #[test]
-    fn a_search_shows_its_matches_whether_their_category_is_folded_or_not() {
-        let e = entries(&LIST);
+    fn a_search_shows_its_matches_with_their_folders_whether_folded_or_not_and_no_helpers() {
+        let tmp = Tmp::new("rows-search");
+        let t = fx(&tmp, &LIST);
         let mut folds = Folds::default();
-        folds.toggle("explosions");
-        folds.toggle("fire");
-        let r = rows(&group(&e, "big"), &folds, true, None, &HashMap::new());
-        assert_eq!(ids(&r), ["# explosions (1)", "explosions/big"], "folded or not, the match is there");
-        // the folds themselves are not touched by the search
-        assert!(folds.is_collapsed("explosions") && folds.is_collapsed("fire"));
-        assert_eq!(ids(&rows(&group(&e, ""), &folds, false, None, &HashMap::new())).len(), 2 + 1 + 1);
+        folds.toggle("weapons");
+        folds.toggle("weapons/guns");
+        let (none, used) = (HashMap::new(), []);
+        let r = rows(&t, &view(&folds, "smg", None, &used, &none));
+        assert_eq!(ids(&r), ["# weapons (1)", " # weapons/guns (1)", "  weapons/guns/smg"], "folded or not, the match is there, with its folder chain");
+        assert!(folds.is_collapsed("weapons") && folds.is_collapsed("weapons/guns"), "the search leaves the folds alone");
+        assert_eq!(ids(&rows(&t, &view(&folds, "weapons", None, &used, &none))), ["# weapons (2)", " # weapons/guns (1)", "  weapons/guns/smg", " weapons/sword"]);
+        assert!(rows(&t, &view(&folds, "zzz", None, &used, &none)).is_empty());
     }
 
     #[test]
-    fn opening_an_effect_from_elsewhere_unfolds_its_category_and_it_is_found_in_the_rows() {
-        let e = entries(&LIST);
+    fn opening_an_effect_from_elsewhere_unfolds_every_folder_above_it_and_it_is_found_in_the_rows() {
+        let tmp = Tmp::new("rows-reveal");
+        let t = fx(&tmp, &LIST);
         let mut folds = Folds::default();
-        folds.toggle("fire");
-        let before = rows(&group(&e, ""), &folds, false, Some("fire/ember"), &HashMap::new());
+        folds.toggle("weapons");
+        folds.toggle("weapons/guns");
+        let (none, used) = (HashMap::new(), []);
+        let before = rows(&t, &view(&folds, "", Some("weapons/guns/smg"), &used, &none));
         assert_eq!(open_index(&before), None, "folded away: nothing to scroll to yet");
-        assert!(folds.reveal("fire/ember"));
-        assert!(!folds.reveal("fire/ember"), "already unfolded");
-        let after = rows(&group(&e, ""), &folds, false, Some("fire/ember"), &HashMap::new());
-        assert_eq!(open_index(&after).map(|i| ids(&after)[i].clone()), Some("fire/ember".to_string()));
+        assert!(folds.reveal("weapons/guns/smg"));
+        assert!(!folds.reveal("weapons/guns/smg"), "already unfolded");
+        let after = rows(&t, &view(&folds, "", Some("weapons/guns/smg"), &used, &none));
+        assert_eq!(open_index(&after).map(|i| ids(&after)[i].clone()), Some("  weapons/guns/smg".to_string()));
+        // the `_lib` row of a folder sits inside it: revealing it unfolds that folder too
+        folds.toggle("weapons/guns");
+        assert!(folds.reveal("weapons/guns/_lib") && !folds.is_collapsed("weapons/guns"));
     }
 
     #[test]
-    fn rows_carry_the_chat_symbols_and_a_folded_header_the_strongest_one_below_it() {
-        let e = entries(&LIST);
+    fn a_draft_is_listed_as_an_effect_row_marked_as_one() {
+        let tmp = Tmp::new("rows-draft");
+        tmp.put("fx/fire/torch.rs", "pub static EFFECT: u8 = 0;\n");
+        tmp.put("fx/fire/new.rs", "\n");
+        let t = tree(&tmp.join("fx"));
+        let r = rows(&t, &view(&Folds::default(), "", None, &[], &HashMap::new()));
+        let drafts: Vec<(&str, bool)> = r.iter().filter_map(|r| if let Row::Effect { id, draft, .. } = r { Some((id.as_str(), *draft)) } else { None }).collect();
+        assert_eq!(drafts, [("fire/new", true), ("fire/torch", false)]);
+    }
+
+    #[test]
+    fn a_lib_row_names_the_helpers_the_open_effect_uses() {
+        let tmp = Tmp::new("rows-used");
+        let t = fx(&tmp, &LIST);
+        let used = [(tmp.join("fx/weapons/_lib.rs"), vec!["base".to_string(), "spark".to_string()])];
+        let r = rows(&t, &view(&Folds::default(), "", Some("weapons/guns/smg"), &used, &HashMap::new()));
+        let lib: Vec<&Row> = r.iter().filter(|r| matches!(r, Row::Helper { .. })).collect();
+        assert_eq!(lib.len(), 2);
+        // the nested folder's `_lib` comes first: subfolders precede their parent's `_lib`
+        assert!(matches!(lib[0], Row::Helper { used_by_open, .. } if used_by_open.is_empty()));
+        assert!(matches!(lib[1], Row::Helper { used_by_open, .. } if used_by_open == &["base", "spark"]));
+    }
+
+    #[test]
+    fn rows_carry_the_chat_symbols_and_a_folded_folder_the_strongest_one_below_it() {
+        let tmp = Tmp::new("rows-sym");
+        let t = fx(&tmp, &LIST);
         let mut folds = Folds::default();
-        let symbols: HashMap<String, Symbol> = [("fire/torch", Symbol::Stored), ("fire/ember", Symbol::Unseen), ("ice/lance", Symbol::Running)].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
-        let sym = |r: &Row| match r {
-            Row::Header { symbol, .. } | Row::Effect { symbol, .. } => *symbol,
+        let symbols: HashMap<String, Symbol> = [("fire/torch", Symbol::Stored), ("fire/ember", Symbol::Unseen), ("weapons/guns/smg", Symbol::Running)].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+        let used = [];
+        let folder_symbols = |folds: &Folds| -> Vec<(String, Symbol)> {
+            rows(&t, &view(folds, "", None, &used, &symbols)).into_iter().filter_map(|r| if let Row::Folder { path, symbol, .. } = r { Some((path, symbol)) } else { None }).collect()
         };
-        let r = rows(&group(&e, ""), &folds, false, None, &symbols);
-        assert_eq!(r.iter().map(sym).collect::<Vec<_>>(), [Symbol::None, Symbol::None, Symbol::None, Symbol::None, Symbol::Stored, Symbol::Unseen, Symbol::None, Symbol::Running]);
+        assert!(folder_symbols(&folds).iter().all(|(_, s)| *s == Symbol::None), "an open folder shows nothing of its own");
         folds.toggle("fire");
-        folds.toggle("ice");
-        let r = rows(&group(&e, ""), &folds, false, None, &symbols);
-        let headers: Vec<Symbol> = r.iter().filter(|r| matches!(r, Row::Header { .. })).map(sym).collect();
-        assert_eq!(headers, [Symbol::None, Symbol::Unseen, Symbol::Running], "a stored chat does not mark a folded header");
+        folds.toggle("weapons");
+        let s = folder_symbols(&folds);
+        assert_eq!(s.iter().find(|(p, _)| p == "fire").unwrap().1, Symbol::Unseen, "a stored chat does not outweigh an unseen one");
+        assert_eq!(s.iter().find(|(p, _)| p == "weapons").unwrap().1, Symbol::Running, "a folded folder counts what a nested folder holds");
+        let effect = rows(&t, &view(&Folds::default(), "", None, &used, &symbols)).into_iter().find_map(|r| match r {
+            Row::Effect { id, symbol, .. } if id == "fire/torch" => Some(symbol),
+            _ => None,
+        });
+        assert_eq!(effect, Some(Symbol::Stored));
     }
 
     #[test]
@@ -190,11 +323,15 @@ mod tests {
         f.toggle("fire");
         f.toggle("ice");
         f.toggle("ice");
+        f.toggle("weapons/guns");
         f.save(tmp.path()).unwrap();
         assert_eq!(path(tmp.path()), tmp.join("target/studio/effects-list.json"));
-        assert_eq!(Folds::load(tmp.path()).collapsed().collect::<Vec<_>>(), ["fire"]);
+        assert_eq!(Folds::load(tmp.path()).collapsed().collect::<Vec<_>>(), ["fire", "weapons/guns"]);
         std::fs::write(path(tmp.path()), "{ nope").unwrap();
         assert_eq!(Folds::load(tmp.path()), Folds::default());
         assert_eq!(Folds::load(&tmp.join("other")), Folds::default());
     }
+
+    #[allow(dead_code)]
+    fn _entry(_: EffectEntry) {}
 }

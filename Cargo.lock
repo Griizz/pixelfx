@@ -5279,6 +5279,7 @@ dependencies = [
  "pixelfx",
  "pixelfx-effects",
  "proc-macro2",
+ "quote",
  "serde",
  "serde_json",
  "syn 3.0.10",

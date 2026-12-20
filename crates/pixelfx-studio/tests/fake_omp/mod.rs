@@ -17,6 +17,8 @@
 //!   (a session's `--session-id`, for instance).
 //! * `{"op":"wait_file","path":".."}`: wait until that file exists (a gate the test opens), then go on; it fails
 //!   after 30 s. Lets a test decide when the fake reaches its next step.
+//! * `{"op":"write_file","path":"..","text":".."}`: create the file (and its parent directories) with that text, as an
+//!   agent that writes an effect file during its turn does.
 //! * `{"op":"eof"}`: read until stdin closes. `{"op":"sleep","ms":n}`. `{"op":"exit","code":n}`.
 //!
 //! A mismatch makes the fake exit with code 3; every test ends by checking for a clean exit.
@@ -106,6 +108,15 @@ pub fn run_fake(script: &str) -> ! {
                         fail(format!("the gate {path} was never opened"));
                     }
                     thread::sleep(Duration::from_millis(5));
+                }
+            }
+            "write_file" => {
+                let path = std::path::Path::new(step["path"].as_str().unwrap());
+                if let Some(parent) = path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                if let Err(e) = std::fs::write(path, step["text"].as_str().unwrap()) {
+                    fail(format!("cannot write {}: {e}", path.display()));
                 }
             }
             "args" => {

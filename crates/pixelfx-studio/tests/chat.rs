@@ -66,6 +66,9 @@ impl StudioState for Host {
     fn play(&self, _req: &PlayRequest) -> Result<(), String> {
         Ok(())
     }
+    fn check_effect(&self, _id: &str, _cancel: &CancelToken) -> Result<Build, String> {
+        Ok(Build { status: BuildStatus::Ok, ..Build::default() })
+    }
 }
 
 fn quick() -> Limits {

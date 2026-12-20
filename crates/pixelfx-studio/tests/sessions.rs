@@ -12,6 +12,9 @@ use std::time::{Duration, Instant};
 
 use fake_omp::*;
 use pixelfx_studio::chat::{Chat, Connection, Item, Launch, Turn, TurnEnd};
+use pixelfx_studio::create::{cli_path, Creation, NewEffect, StartError, Step};
+use pixelfx_studio::project::Project;
+use pixelfx_studio::scan::scan;
 use pixelfx_studio::editor::Editor;
 use pixelfx_studio::host_tools::{CaptureRequest, Limits, PlayRequest, SetOutcome, SetRequest, Shot, Snapshot, StudioState};
 use pixelfx_studio::rpc::CancelToken;
@@ -47,6 +50,9 @@ impl StudioState for NoHost {
     fn play(&self, _: &PlayRequest) -> Result<(), String> {
         Err("none".into())
     }
+    fn check_effect(&self, _: &str, _: &CancelToken) -> Result<pixelfx_studio::host_tools::Build, String> {
+        Err("none".into())
+    }
 }
 
 /// A scratch directory with a repository (two effects) and a data directory for the index and the sessions.
@@ -67,7 +73,7 @@ impl World {
         World { root }
     }
     fn editor(&self) -> Editor {
-        Editor::new(&self.root.join("repo")).unwrap()
+        Editor::new(&pixelfx_studio::project::Project::pixelfx(&self.root.join("repo"))).unwrap()
     }
     fn data(&self) -> PathBuf {
         self.root.join("data")
@@ -147,7 +153,7 @@ fn until(s: &mut Sessions, ed: &mut Editor, open: Option<&str>, what: &str, done
 }
 
 fn say(s: &mut Sessions, ed: &mut Editor, effect: &str, text: &str) {
-    s.send(effect, &format!("{FX_DIR}/{effect}.rs"), text, None, None, ed.history_mut(), "Agent").unwrap();
+    s.send(effect, &format!("{FX_DIR}/{effect}.rs"), text, None, None, ed.history_mut(), "Agent", None).unwrap();
 }
 
 /// The session file `omp` writes for one exchange (the fake writes none).
@@ -310,12 +316,182 @@ fn a_new_session_is_refused_while_its_turn_runs_and_never_touches_the_other_effe
     s.close(T);
 }
 
+fn new_effect(id: &str, description: &str) -> NewEffect {
+    NewEffect::from_id(id, false, description, Vec::new()).unwrap()
+}
+
+fn a_creation_asks_the_new_effects_chat_and_is_written_by_the_agent_while_its_turn_runs() {
+    let w = World::new("creation");
+    let plan = Arc::new(Plan::default());
+    let (mut s, mut ed) = (sessions(&w.data(), &plan), w.editor());
+    let project = Project::pixelfx(&w.root.join("repo"));
+    let new = "fire/ember";
+
+    // no CLI built yet: refused, nothing sent
+    let err = Creation::start(&mut ed, &project, &mut s, new_effect(new, "a ring of sparks")).unwrap_err();
+    assert!(matches!(err, StartError::Cli(_)), "{err}");
+    std::fs::create_dir_all(cli_path(&project.root).parent().unwrap()).unwrap();
+    std::fs::write(cli_path(&project.root), "").unwrap();
+    // a request without a description is refused before the agent is asked
+    let err = Creation::start(&mut ed, &project, &mut s, new_effect(new, "  ")).unwrap_err();
+    assert_eq!(err.to_string(), "Describe the effect.");
+    assert!(!s.has_session(new) && plan.starts_of(new) == 0);
+
+    // the fake agent writes the file during its turn, once the test lets it, and ends the turn once let again
+    let write = w.root.join("gate-write");
+    let finish = w.root.join("gate-finish");
+    let _ = (std::fs::remove_file(&write), std::fs::remove_file(&finish));
+    let file = project.fx_dir.join("fire/ember.rs");
+    let gate = |p: &Path| json!({"op":"wait_file","path":p.to_str().unwrap()});
+    plan.next(
+        new,
+        script([
+            vec![has_args(&["--session-id"])],
+            standard_startup(),
+            turn_start(json!({})),
+            vec![gate(&write), json!({"op":"write_file","path":file.to_str().unwrap(),"text":"pub static EFFECT: Effect = Effect::EMPTY;\n"})],
+            assistant("a1", "Written.", ""),
+            vec![gate(&finish)],
+            turn_end("completed"),
+            vec![eof()],
+        ]),
+    );
+    let c = Creation::start(&mut ed, &project, &mut s, new_effect(new, "a ring of sparks")).unwrap();
+    assert!(s.turn_active(new), "the turn is the new effect's own chat's");
+    let sent = rows(&s.chat(new).unwrap()).remove(0);
+    assert!(sent.starts_with("user: ") && sent.contains("`fire/ember`") && sent.contains("a ring of sparks") && sent.contains("`pixelfx index`") && sent.contains(c.rel()), "{sent}");
+    // one creation at a time: another is refused while a chat works
+    assert_eq!(Creation::start(&mut ed, &project, &mut s, new_effect("fire/glint", "x")).unwrap_err(), StartError::Busy);
+
+    // the placeholder is there at once, listed as a draft under the chat's own key; nothing to open until it has content
+    let list = || scan(&project.fx_dir);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "");
+    assert_eq!(c.step(&list(), s.turn_active(new)), Step::Waiting);
+    assert_eq!(list().iter().map(|e| (e.id.as_str(), e.draft)).collect::<Vec<_>>().iter().find(|(id, _)| *id == new), Some(&(new, true)));
+    std::fs::write(&write, "").unwrap();
+    // the headless step of the application's `creation_tick`: rescan, then ask the creation, until it is ready to open
+    let end = Instant::now() + T;
+    let step = loop {
+        s.sync(Some(new), ed.history_mut());
+        let step = c.step(&list(), s.turn_active(new));
+        if step != Step::Waiting {
+            break step;
+        }
+        assert!(Instant::now() < end, "the creation never saw the agent's file");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(step, Step::Written, "written while the turn goes on");
+    assert!(s.turn_active(new), "the agent's turn is still going");
+    assert!(!list().iter().find(|e| e.id == new).unwrap().draft);
+    assert!(s.has_session(new) && rows(&s.chat(new).unwrap())[0].contains("`fire/ember`"), "the chat stays the effect's own");
+    std::fs::write(&finish, "").unwrap();
+    until(&mut s, &mut ed, Some(new), "the turn to end", |s| !s.turn_active(new));
+    assert!(s.has_session(new));
+    let _ = (std::fs::remove_file(&write), std::fs::remove_file(&finish));
+    assert_eq!(c.step(&list(), false), Step::Written);
+    assert_eq!(s.last_turn(new), Some(1), "the creation is one history entry of the turn");
+    assert!(ed.history().entries().iter().any(|e| e.label == "New effect fire/ember"));
+    s.close(T);
+
+    // a turn that ends without the file leaves the creation reporting it
+    let plan = Arc::new(Plan::default());
+    let (mut s, mut ed) = (sessions(&w.data(), &plan), w.editor());
+    plan.next("fire/none", turn(&["--session-id"], 0, "I could not."));
+    let c = Creation::start(&mut ed, &project, &mut s, new_effect("fire/none", "nothing")).unwrap();
+    until(&mut s, &mut ed, Some("fire/none"), "the turn to end", |s| !s.turn_active("fire/none"));
+    assert_eq!(c.step(&scan(&project.fx_dir), false), Step::Missing);
+    assert_eq!(c.missing_notice(), format!("The agent did not write {}", c.rel()));
+    // the draft stays listed with its chat, and the creation's entry took the placeholder as a created file
+    let placeholder = project.fx_dir.join("fire/none.rs");
+    assert!(scan(&project.fx_dir).iter().any(|e| e.id == "fire/none" && e.draft));
+    assert!(s.has_session("fire/none"));
+    let n = s.last_turn("fire/none").expect("the creation is an entry even when nothing was written");
+    let r = ed.revert(n, false).unwrap();
+    assert_eq!(r.removed.len(), 1);
+    assert!(!placeholder.exists(), "reverting the creation deletes the placeholder");
+    s.close(T);
+}
+
+fn a_creation_over_an_existing_file_is_refused_and_leaves_the_file_alone() {
+    let w = World::new("exists");
+    let plan = Arc::new(Plan::default());
+    let (mut s, mut ed) = (sessions(&w.data(), &plan), w.editor());
+    let project = Project::pixelfx(&w.root.join("repo"));
+    std::fs::create_dir_all(cli_path(&project.root).parent().unwrap()).unwrap();
+    std::fs::write(cli_path(&project.root), "").unwrap();
+    let file = project.fx_dir.join("fire/ember.rs");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "// the author's\n").unwrap();
+    // `Creation::start` refuses a taken id first; the placeholder itself is never taken over either
+    let err = Creation::start(&mut ed, &project, &mut s, new_effect("fire/ember", "a ring of sparks")).unwrap_err();
+    assert!(err.to_string().contains("already exists"), "{err}");
+    plan.next("fire/ember", turn(&[], 0, "Never asked."));
+    let err = s.send("fire/ember", "x", "write it", None, None, ed.history_mut(), "New effect", Some(&file)).unwrap_err();
+    assert!(err.contains("fire/ember.rs") && err.contains("already exists"), "{err}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "// the author's\n");
+    assert!(!s.turn_active("fire/ember"), "no turn was started");
+    s.close(T);
+}
+
+fn a_turn_that_made_a_helper_file_has_the_index_run_when_it_ends_and_one_that_did_not_has_not() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = World::new("reindex");
+    let repo = w.root.join("repo");
+    // a stand-in for the CLI: it only says it ran
+    let cli = repo.join("target/release/pixelfx");
+    std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
+    std::fs::write(&cli, "#!/bin/sh\necho \"$1\" >> \"$PIXELFX_ROOT/index-ran\"\n").unwrap();
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let plan = Arc::new(Plan::default());
+    let (mut s, mut ed) = (sessions(&w.data(), &plan), w.editor());
+
+    // one fake process plays both turns, as the open effect keeps its first process: the first turn only edits the
+    // effect, the second makes a `_lib.rs`, both as the agent would, while the turn runs
+    let effect = repo.join(FX_DIR).join(format!("{A}.rs"));
+    let helper = repo.join(FX_DIR).join("fire/_lib.rs");
+    let write = |path: &Path, text: &str| json!({"op":"write_file","path":path.to_string_lossy(),"text":text});
+    plan.next(
+        A,
+        script([
+            vec![has_args(&["--session-id"])],
+            standard_startup(),
+            turn_start(json!({})),
+            vec![write(&effect, "pub static EFFECT: Effect = Effect::EMPTY; // tuned\n"), json!({"op":"sleep","ms":200})],
+            assistant("a1", "Tuned.", ""),
+            turn_end("completed"),
+            turn_start(json!({})),
+            vec![write(&helper, "pub fn shared() {}\n"), json!({"op":"sleep","ms":200})],
+            assistant("a2", "Extracted.", ""),
+            turn_end("completed"),
+            vec![eof()],
+        ]),
+    );
+    s.open(A);
+    say(&mut s, &mut ed, A, "tune");
+    until(&mut s, &mut ed, Some(A), "the first turn to end", |s| !s.turn_active(A));
+    assert_eq!(s.chat(A).unwrap().read(|st| st.last_end()), Some(TurnEnd::Completed));
+    assert!(!repo.join("index-ran").exists(), "an edit changes no module of the registry");
+
+    say(&mut s, &mut ed, A, "extract");
+    until(&mut s, &mut ed, Some(A), "the second turn to end", |s| !s.turn_active(A));
+    let chat = s.chat(A).unwrap();
+    assert_eq!(chat.read(|st| (st.last_end(), st.turns_ended())), (Some(TurnEnd::Completed), 2));
+    assert_eq!(rows(&chat), ["user: tune", "assistant: Tuned.", "user: extract", "assistant: Extracted."], "the second prompt was processed");
+    assert_eq!(plan.starts_of(A), 1, "both turns ran in the one process");
+    assert!(helper.is_file());
+    assert_eq!(std::fs::read_to_string(repo.join("index-ran")).unwrap(), "index\n", "`pixelfx index` ran once, at the end of the turn");
+    s.close(T);
+}
+
 const TESTS: Tests = &[
     ("a_turn_goes_on_while_another_effect_is_open_and_leaves_an_unseen_mark_until_it_is_opened", a_turn_goes_on_while_another_effect_is_open_and_leaves_an_unseen_mark_until_it_is_opened, false),
     ("two_turns_at_once_keep_their_events_apart", two_turns_at_once_keep_their_events_apart, false),
     ("after_a_restart_the_stored_session_shows_and_the_next_message_resumes_it", after_a_restart_the_stored_session_shows_and_the_next_message_resumes_it, false),
     ("a_turn_the_quit_cut_off_is_marked_interrupted_after_the_restart_and_the_session_is_usable", a_turn_the_quit_cut_off_is_marked_interrupted_after_the_restart_and_the_session_is_usable, false),
     ("a_new_session_is_refused_while_its_turn_runs_and_never_touches_the_other_effects_turn", a_new_session_is_refused_while_its_turn_runs_and_never_touches_the_other_effects_turn, false),
+    ("a_creation_asks_the_new_effects_chat_and_is_written_by_the_agent_while_its_turn_runs", a_creation_asks_the_new_effects_chat_and_is_written_by_the_agent_while_its_turn_runs, false),
+    ("a_creation_over_an_existing_file_is_refused_and_leaves_the_file_alone", a_creation_over_an_existing_file_is_refused_and_leaves_the_file_alone, false),
+    ("a_turn_that_made_a_helper_file_has_the_index_run_when_it_ends_and_one_that_did_not_has_not", a_turn_that_made_a_helper_file_has_the_index_run_when_it_ends_and_one_that_did_not_has_not, false),
 ];
 
 fn main() {

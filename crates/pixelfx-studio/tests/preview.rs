@@ -11,7 +11,7 @@ fn scratch(name: &str, src: &str) -> EffectEntry {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(format!("{name}.rs"));
     std::fs::write(&path, src).unwrap();
-    EffectEntry { id: format!("scratch/{name}"), path, lib_path: None }
+    EffectEntry { id: format!("scratch/{name}"), path, lib_paths: Vec::new(), draft: false }
 }
 
 const HEAD: &str = "use pixelfx::core::*;\npub static EFFECT: Effect = Effect { meta: Meta { name: \"s\", canvas: fixed!(size: [8.0, 8.0], origin: [4.0, 4.0]), options: \"{}\", ..Meta::DEFAULT }, draw: Some(draw), ..Effect::EMPTY };\n";
@@ -29,8 +29,8 @@ fn a_generated_crate_builds_on_its_own_outside_the_repo_workspace() {
     assert!(b.preview.dir.starts_with(repo().join("target/studio")));
     assert!(exe.starts_with(shared_target_dir(&repo())), "{exe:?}");
     assert!(exe.is_file());
-    // the effect is copied as written; only its references are pointed at the crate's own modules
-    assert_eq!(std::fs::read_to_string(b.preview.dir.join("src/effect.rs")).unwrap(), std::fs::read_to_string(&entry.path).unwrap());
+    // the effect is copied as written (nothing to rewrite here), into the folder its id names
+    assert_eq!(std::fs::read_to_string(b.preview.dir.join("src/fx/fixtures/fx-draw.rs".replace('-', "_"))).unwrap(), std::fs::read_to_string(&entry.path).unwrap());
 }
 
 #[test]
@@ -40,7 +40,7 @@ fn a_type_error_is_reported_at_the_original_line_and_column() {
     }
     let src = format!("{HEAD}fn draw(p: &mut Painter<'_>, t: f64, _o: &Opts) {{\n    p.px(0.0, 0.0, 0xffff_ffff);\n    let k = 1.5 * t; let s: u8 = true; let _ = (k, s);\n}}\n");
     let entry = scratch("type_error", &src);
-    let p = generate(&repo(), &entry).unwrap();
+    let p = generate(&pixelfx(), &entry).unwrap();
     let r = p.spawn_build().unwrap().finish();
     assert!(!r.success);
     let d = r.first_error().expect("an error");
@@ -59,12 +59,12 @@ fn a_file_with_its_own_error_reports_that_error() {
     }
     let src = format!("{HEAD}fn draw(p: &mut Painter<'_>, _t: f64, _o: &Opts) {{\n    p.px(missing_name, 0.0, 0xffff_ffff);\n}}\n");
     let entry = scratch("own_error", &src);
-    let b = build_preview(&repo(), &entry).unwrap();
+    let b = build_preview(&pixelfx(), &entry).unwrap();
     assert!(!b.result.success);
     assert_eq!(b.result.first_error().map(|d| d.line), Some(4));
     // a file that does not parse at all still reaches rustc, whose message is the one shown
     let entry = scratch("no_parse", &format!("{HEAD}fn draw( {{\n"));
-    let b = build_preview(&repo(), &entry).unwrap();
+    let b = build_preview(&pixelfx(), &entry).unwrap();
     assert!(!b.result.success && b.result.first_error().is_some());
 }
 
