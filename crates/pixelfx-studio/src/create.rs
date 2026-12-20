@@ -220,6 +220,34 @@ pub fn tree_problems(fx_dir: &Path) -> Vec<String> {
     out
 }
 
+/// What the dialogs show of `tree_refusal` while they are open: read once for a revision of the effects tree
+/// (`Studio::fx_rev`, which moves on every change under the effects directory) instead of on every frame. Only the
+/// dialogs' hints use it; the creation and `make_folder` check the tree afresh (`validate`, `check_folder`).
+#[derive(Default)]
+pub struct TreeProblems {
+    cached: std::cell::RefCell<Option<(u64, Option<Invalid>)>>,
+}
+
+impl TreeProblems {
+    /// The refusal for revision `rev`: `read` runs only when `rev` is not the one cached.
+    pub fn get(&self, rev: u64, read: impl FnOnce() -> Option<Invalid>) -> Option<Invalid> {
+        let mut c = self.cached.borrow_mut();
+        match &*c {
+            Some((r, v)) if *r == rev => v.clone(),
+            _ => {
+                let v = read();
+                *c = Some((rev, v.clone()));
+                v
+            }
+        }
+    }
+
+    /// Forget what was read (a dialog opens: it starts from the tree as it is).
+    pub fn clear(&self) {
+        self.cached.take();
+    }
+}
+
 /// `tree_problems` as the refusal of a creation in a game.
 fn tree_refusal(fx_dir: &Path) -> Option<Invalid> {
     let p = tree_problems(fx_dir);
@@ -294,6 +322,11 @@ pub fn categories<'a>(entries: impl IntoIterator<Item = &'a EffectEntry>) -> Vec
 /// valid path, made as needed), a name by the CLI's rule, an id nobody has (as an effect or as a folder), a
 /// description, and references that exist.
 pub fn validate(req: &NewEffect, tree: &Tree, kind: Kind) -> Result<(), Invalid> {
+    validate_with(req, tree, kind, || tree_refusal(&tree.root.dir))
+}
+
+/// `validate` with the tree check (a game's `tree_refusal`) taken from `tree_check`: the dialogs pass a cached one.
+fn validate_with(req: &NewEffect, tree: &Tree, kind: Kind, tree_check: impl FnOnce() -> Option<Invalid>) -> Result<(), Invalid> {
     let entries = tree.effects();
     match kind {
         Kind::Pixelfx if !categories(entries.iter().copied()).contains(&req.folder) => return Err(Invalid::UnknownCategory(req.folder.clone())),
@@ -322,7 +355,7 @@ pub fn validate(req: &NewEffect, tree: &Tree, kind: Kind) -> Result<(), Invalid>
         return Err(p);
     }
     if kind == Kind::Game {
-        if let Some(p) = tree_refusal(&tree.root.dir) {
+        if let Some(p) = tree_check() {
             return Err(p);
         }
     }
@@ -564,6 +597,10 @@ pub fn make_folder(project: &Project, tree: &Tree, path: &str) -> Result<(), Str
 
 /// What stops `make_folder` for `path`: not a game, a segment that is not valid, an effect or a folder in the way.
 pub fn check_folder(project: &Project, tree: &Tree, path: &str) -> Result<(), String> {
+    check_folder_with(project, tree, path, || tree_refusal(&tree.root.dir))
+}
+
+fn check_folder_with(project: &Project, tree: &Tree, path: &str, tree_check: impl FnOnce() -> Option<Invalid>) -> Result<(), String> {
     if project.kind != Kind::Game {
         return Err("Folders are made in a game's effects tree: the categories of the pixelfx repository are fixed.".to_string());
     }
@@ -582,7 +619,7 @@ pub fn check_folder(project: &Project, tree: &Tree, path: &str) -> Result<(), St
     if let Some(p) = path_problem(&tree.root.dir, &segs, false) {
         return Err(p.to_string());
     }
-    if let Some(p) = tree_refusal(&tree.root.dir) {
+    if let Some(p) = tree_check() {
         return Err(p.to_string());
     }
     Ok(())
@@ -614,15 +651,16 @@ impl FolderDialog {
     }
 
     /// Why the name does not do. An empty name is not reported: nothing was typed yet.
-    pub fn problem(&self, project: &Project, tree: &Tree) -> Option<String> {
+    /// The tree check comes from `cache` at revision `rev`; `make_folder` checks afresh.
+    pub fn problem(&self, project: &Project, tree: &Tree, cache: &TreeProblems, rev: u64) -> Option<String> {
         if self.name.trim().is_empty() {
             return None;
         }
-        check_folder(project, tree, &self.path()).err()
+        check_folder_with(project, tree, &self.path(), || cache.get(rev, || tree_refusal(&tree.root.dir))).err()
     }
 
-    pub fn can_submit(&self, project: &Project, tree: &Tree) -> bool {
-        !self.name.trim().is_empty() && self.problem(project, tree).is_none()
+    pub fn can_submit(&self, project: &Project, tree: &Tree, cache: &TreeProblems, rev: u64) -> bool {
+        !self.name.trim().is_empty() && self.problem(project, tree, cache, rev).is_none()
     }
 }
 
@@ -775,8 +813,9 @@ impl Dialog {
 
     /// What is wrong with the request as typed (nothing, when it is fine). An empty name is reported too: the dialog
     /// shows it only once something was typed.
-    pub fn problem(&self, tree: &Tree, kind: Kind) -> Option<Invalid> {
-        validate(&self.request(), tree, kind).err()
+    /// The tree check comes from `cache` at revision `rev`; the creation checks afresh (`validate`).
+    pub fn problem(&self, tree: &Tree, kind: Kind, cache: &TreeProblems, rev: u64) -> Option<Invalid> {
+        validate_with(&self.request(), tree, kind, || cache.get(rev, || tree_refusal(&tree.root.dir))).err()
     }
 
     /// The choices not yet taken as references.
@@ -867,6 +906,40 @@ mod tests {
         // the pixelfx repository's index does not nest: its tree is not judged
         t.put("fx/fire/a_b.rs", "// x\n");
         assert_eq!(validate(&req, &tree(&fx), Kind::Pixelfx), Err(Invalid::UnknownCategory("ice".into())));
+    }
+
+    #[test]
+    fn the_dialogs_read_the_tree_once_per_revision_and_the_creation_reads_it_afresh() {
+        let cache = TreeProblems::default();
+        let reads = std::cell::Cell::new(0);
+        let read = || {
+            reads.set(reads.get() + 1);
+            None
+        };
+        for _ in 0..5 {
+            assert!(cache.get(7, read).is_none());
+        }
+        assert_eq!(reads.get(), 1, "unchanged revision: read once");
+        cache.get(8, read);
+        assert_eq!(reads.get(), 2, "a new revision reads again");
+        cache.clear();
+        cache.get(8, read);
+        assert_eq!(reads.get(), 3, "a dialog opening reads again");
+
+        // a clash that appeared after the cache was filled: the dialog may still say nothing, the creation refuses
+        let t = Tmp::new("tree-cache");
+        t.put("fx/fire/ok.rs", "// x\n");
+        let fx = t.path().join("fx");
+        let project = Project { kind: Kind::Game, fx_dir: fx.clone(), ..Project::pixelfx(t.path()) };
+        let req = NewEffect { folder: "ice".into(), name: "frost".into(), looping: false, description: "d".into(), references: Vec::new() };
+        let dialog = |tree: &Tree| validate_with(&req, tree, Kind::Game, || cache.get(1, || tree_refusal(&fx)));
+        cache.clear();
+        assert_eq!(dialog(&tree(&fx)), Ok(()));
+        t.put("fx/fire/a-b.rs", "// x\n");
+        t.put("fx/fire/a_b.rs", "// x\n");
+        assert_eq!(dialog(&tree(&fx)), Ok(()), "the dialog's cached answer is stale on purpose");
+        assert!(matches!(validate(&req, &tree(&fx), Kind::Game), Err(Invalid::Module(_))));
+        assert!(check_folder(&project, &tree(&fx), "ice").is_err());
     }
 
     const SRC: &str = "use pixelfx::core::*;\npub static EFFECT: Effect = Effect { meta: Meta { name: \"x\", options: r##\"{ \"n\": 12 }\"##, ..Meta::DEFAULT }, ..Effect::EMPTY };\n";
@@ -1053,7 +1126,7 @@ mod tests {
         d.add_reference(pick);
         assert_eq!(d.references.len(), 1, "a reference is added once");
         assert_eq!(d.choices_left().len(), 2);
-        assert_eq!(d.problem(&t, Kind::Game), None);
+        assert_eq!(d.problem(&t, Kind::Game, &TreeProblems::default(), 0), None);
         assert_eq!(d.request().references[0].id, "ice/shard");
         d.remove_reference(0);
         assert!(d.references.is_empty());
@@ -1081,14 +1154,15 @@ mod tests {
         let mut game = crate::testutil::game_project(tmp.path(), false);
         game.fx_dir = fx_dir(tmp.path());
         let mut d = FolderDialog::new("weapons");
-        assert!(d.problem(&game, &t).is_none() && !d.can_submit(&game, &t));
+        let cache = TreeProblems::default();
+        assert!(d.problem(&game, &t, &cache, 0).is_none() && !d.can_submit(&game, &t, &cache, 0));
         d.name = " rifles/ ".into();
         assert_eq!(d.path(), "weapons/rifles");
-        assert!(d.can_submit(&game, &t));
+        assert!(d.can_submit(&game, &t, &cache, 0));
         d.name = "guns".into();
-        assert!(d.problem(&game, &t).unwrap().contains("already exists") && !d.can_submit(&game, &t));
+        assert!(d.problem(&game, &t, &cache, 0).unwrap().contains("already exists") && !d.can_submit(&game, &t, &cache, 0));
         d.name = "Bad Name".into();
-        assert!(d.problem(&game, &t).unwrap().contains("not a valid folder"));
+        assert!(d.problem(&game, &t, &cache, 0).unwrap().contains("not a valid folder"));
         assert_eq!(FolderDialog { name: "top".into(), ..FolderDialog::new("") }.path(), "top");
     }
 

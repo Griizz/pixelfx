@@ -171,7 +171,7 @@ impl Render for CreateView {
         let (dialog_ui, can_create, creating, blocked, hint, kind, fx_rel) = {
             let s = self.studio.read(cx);
             let Some(d) = &s.dialog else { return div().into_any_element() };
-            let problem = d.problem(&s.tree, s.project.kind);
+            let problem = d.problem(&s.tree, s.project.kind, &s.tree_cache, s.fx_rev);
             // nothing is shouted before it is typed: the empty name and description show as the buttons' state
             let hint = problem.filter(|p| !matches!(p, Invalid::EmptyName | Invalid::EmptyDescription));
             (self.cli_part(d, cx), s.can_create(), s.creating(), s.editor.tree_blocked().map(|b| b.to_string()), hint, s.project.kind, s.project.fx_rel().display().to_string())
@@ -287,7 +287,7 @@ impl FolderView {
                         s.update(cx, |s, cx| s.folder_edit(text, cx));
                     }
                     InputEvent::PressEnter { .. } => s.update(cx, |s, cx| {
-                        if s.folder_dialog.as_ref().is_some_and(|d| d.can_submit(&s.project, &s.tree)) {
+                        if s.folder_dialog.as_ref().is_some_and(|d| d.can_submit(&s.project, &s.tree, &s.tree_cache, s.fx_rev)) {
                             s.folder_submit(cx);
                         }
                     }),
@@ -306,8 +306,8 @@ impl Render for FolderView {
         let Some(d) = &s.folder_dialog else { return div().into_any_element() };
         let c = cx.theme().colors;
         let inside = if d.parent.is_empty() { "the top of the effects tree".to_string() } else { format!("{}/{}", s.project.fx_rel().display(), d.parent) };
-        let message = d.error.clone().or_else(|| d.problem(&s.project, &s.tree));
-        let can = d.can_submit(&s.project, &s.tree);
+        let message = d.error.clone().or_else(|| d.problem(&s.project, &s.tree, &s.tree_cache, s.fx_rev));
+        let can = d.can_submit(&s.project, &s.tree, &s.tree_cache, s.fx_rev);
         let (go, cancel) = (self.studio.clone(), self.studio.clone());
         let card = div()
             .w(px(420.))

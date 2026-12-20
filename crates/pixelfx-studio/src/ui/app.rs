@@ -99,6 +99,8 @@ pub struct Studio {
     pub tree: Tree,
     /// Counts the changes of the tree and of any `.rs` file under it: what the helper map is read again for.
     pub fx_rev: u64,
+    /// What the New effect and New folder dialogs show of the tree's problems, read once per `fx_rev`.
+    pub tree_cache: create::TreeProblems,
     /// Who uses which helper, read on a thread of its own whenever `fx_rev` moves (the previous map shows meanwhile).
     pub helpers: HelperCache,
     pub entries: Vec<EffectEntry>,
@@ -183,6 +185,7 @@ impl Studio {
         let studio = Studio {
             tree,
             fx_rev: 0,
+            tree_cache: create::TreeProblems::default(),
             helpers: HelperCache::default(),
             entries,
             state: PreviewState::default(),
@@ -856,6 +859,7 @@ impl Studio {
         if self.dialog.is_none() {
             self.rescan();
             let open_folder = self.selection.as_ref().and_then(Selection::id).and_then(|id| id.rsplit_once('/')).map(|(f, _)| f.to_string());
+            self.tree_cache.clear();
             self.dialog = Some(Dialog::new(&self.project, &self.tree, folder.or(open_folder.as_deref())));
             cx.notify();
         }
@@ -865,6 +869,7 @@ impl Studio {
     pub fn open_folder_dialog(&mut self, parent: Option<&str>, cx: &mut Context<Self>) {
         if self.project.kind == Kind::Game && self.folder_dialog.is_none() {
             self.rescan();
+            self.tree_cache.clear();
             self.folder_dialog = Some(FolderDialog::new(parent.unwrap_or_default()));
             cx.notify();
         }
@@ -975,7 +980,7 @@ impl Studio {
 
     /// Whether "Create" may be pressed: a valid request, a usable CLI, nothing running, nothing in the way.
     pub fn can_create(&self) -> bool {
-        self.dialog.as_ref().is_some_and(|d| d.problem(&self.tree, self.project.kind).is_none() && d.cli.is_ready() && !d.building()) && self.creation.is_none() && !self.sessions.busy() && self.editor.tree_blocked().is_none()
+        self.dialog.as_ref().is_some_and(|d| d.problem(&self.tree, self.project.kind, &self.tree_cache, self.fx_rev).is_none() && d.cli.is_ready() && !d.building()) && self.creation.is_none() && !self.sessions.busy() && self.editor.tree_blocked().is_none()
     }
 
     /// Start a creation: the checks, the empty placeholder file, then the turn to the new effect's chat; the draft is
