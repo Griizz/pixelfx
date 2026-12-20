@@ -1077,7 +1077,10 @@ impl Studio {
         let Envelope { effect, call, reply } = env;
         // a chat whose effect is not the one shown never changes what the author sees
         let shown = self.chat_key();
-        if let Some(r) = host_bridge::refuse(effect.as_deref(), shown.as_deref(), &call, |key| self.path_of_key(key)) {
+        if let Some(mut r) = host_bridge::refuse(effect.as_deref(), shown.as_deref(), &call, |key| self.path_of_key(key)) {
+            if let Reply::Snapshot(s) = &mut r {
+                s.index_failure = self.index_failure();
+            }
             let _ = reply.send(r);
             return;
         }
@@ -1091,8 +1094,12 @@ impl Studio {
             Call::RetryIndex { cancel } => {
                 // the CLI takes a moment: not on the UI thread
                 let job = self.editor.history().index_job();
+                // the pixelfx repository's index also rewrites README and catalog: its runs stay at turn end and revert
+                let game = self.project.kind == crate::project::Kind::Game;
                 std::thread::spawn(move || {
-                    let r = if cancel.is_cancelled() {
+                    let r = if !game {
+                        Reply::Done
+                    } else if cancel.is_cancelled() {
                         Reply::Failed("Cancelled.".into())
                     } else {
                         match job.run() {
@@ -1227,11 +1234,13 @@ impl Studio {
     /// What `studio_state` and the handlers read: the open effect, or the helper or draft selected instead.
     fn tool_snapshot(&self) -> Snapshot {
         let mut snap = self.tool_snapshot_of_selection();
-        // a game's `index.rs` the last turn or revert could not regenerate: no check of the agent's may pass
-        if self.project.kind == crate::project::Kind::Game {
-            snap.index_failure = self.editor.history().index_failure();
-        }
+        snap.index_failure = self.index_failure();
         snap
+    }
+
+    /// A game's `index.rs` the last turn or revert could not regenerate: no check of the agent's may pass.
+    fn index_failure(&self) -> Option<String> {
+        (self.project.kind == crate::project::Kind::Game).then(|| self.editor.history().index_failure()).flatten()
     }
 
     fn tool_snapshot_of_selection(&self) -> Snapshot {

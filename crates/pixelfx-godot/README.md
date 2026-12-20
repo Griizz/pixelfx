@@ -144,7 +144,7 @@ Studio finds the effects as the one workspace member whose `src/fx/` is a direct
 
 - Effects sit in folders of any depth: `rust/fx/src/fx/weapons/guns/smg.rs` is the effect `weapons/guns/smg` (`my_game_fx::fx::weapons::guns::smg`). A file directly in `fx/` is not an effect.
 - Helpers shared by several effects go in their folder's `_lib.rs`, defined there and nowhere else. A child folder inherits its parent's helpers by starting its own `_lib.rs` with `pub use super::super::lib_::*;` (its own items take precedence). Code used by one effect stays in that effect; never copy a helper.
-- `index.rs` is generated: Studio runs `pixelfx index` when an agent turn ends and when a history entry is reverted, if that changed the set of effect or `_lib.rs` files. Files added or removed with an external editor are not listed until you run `PIXELFX_FX_DIR=<my-game>/rust/fx/src/fx pixelfx index` by hand.
+- `index.rs` is generated: Studio runs `pixelfx index` after every agent turn and every revert of a history entry, and before each `studio_check` of a `_lib.rs`. Files added or removed with an external editor are not listed until you run `PIXELFX_FX_DIR=<my-game>/rust/fx/src/fx pixelfx index` by hand.
 - New effects are written by Studio's agent: use New effect at the top of the effects list (an empty game has no folder to right-click; the category you type is created), or right-click an existing folder, New effect here…, describe it and pick reference effects (the game's or the pixelfx library's).
 - Create `rust/fx/src/fx/` empty and add the first effect in Studio before the first `cargo build`.
 - Run `cargo fetch --manifest-path rust/Cargo.toml` once before opening a fresh game in Studio: Studio runs cargo offline.

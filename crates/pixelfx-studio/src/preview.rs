@@ -457,7 +457,7 @@ impl Preview {
     }
 }
 
-/// Start a cargo subcommand with JSON messages. Every cargo child of Studio runs with `CARGO_INCREMENTAL=1`: cargo
+/// Start a cargo subcommand with JSON messages. Studio's preview and check builds (every cargo child this function starts) run with `CARGO_INCREMENTAL=1`: cargo
 /// does not turn incremental compilation on for a profile by itself here, and a one-line edit would recompile the
 /// whole crate.
 fn spawn_cargo(sub: &str, dir: &Path, target_dir: &Path, mapping: Arc<Mapping>, extra: &[&str]) -> std::io::Result<Build> {

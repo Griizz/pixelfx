@@ -549,8 +549,9 @@ pub trait StudioState: Send + Sync {
     fn check_crate(&self, _cancel: &CancelToken) -> Result<Build, String> {
         Err("Studio cannot check the effects crate here.".into())
     }
-    /// Runs the project's index command again, as a game's `studio_check` does while a failure is stored. `Err` carries
-    /// the fresh failure. A state with no stored failure never needs it.
+    /// Runs the project's index command, as a game's `studio_check` does before a helper check and while a failure is
+    /// stored (`index.rs` is what makes cargo compile a `_lib.rs`). `Err` carries the fresh failure. The pixelfx
+    /// repository answers `Ok` without running it.
     fn retry_index(&self, _cancel: &CancelToken) -> Result<(), String> {
         Ok(())
     }
@@ -712,8 +713,9 @@ fn settle(state: &dyn StudioState, limits: &Limits, cancel: &CancelToken) -> Res
 
 fn check_tool(state: &dyn StudioState, limits: &Limits, cancel: &CancelToken) -> Out {
     let mut first = state.snapshot()?;
-    if first.index_failure.is_some() {
-        // the agent may have repaired the cause during this turn: run the index again, refuse only if it fails again
+    // a helper is compiled only once `index.rs` mounts it; an effect's preview does not read the registry, so it
+    // retries only a stored failure (the cause may have been repaired in this turn). Either way: refuse only if the run fails
+    if first.index_failure.is_some() || first.helper.is_some() {
         if let Err(f) = state.retry_index(cancel) {
             return Err(format!("Check failed: `index.rs` could not be regenerated, so the effects crate does not match the effect files and nothing was checked: {f}"));
         }
@@ -1498,7 +1500,7 @@ mod tests {
         fake.crate_errors.lock().unwrap().clear();
         let t = text(&call(&fake, CHECK, json!({})));
         assert!(t.starts_with("Check ok") && t.contains("No effect uses"), "{t}");
-        assert_eq!(fake.calls(), ["crate", "crate"]);
+        assert_eq!(fake.calls(), ["index", "crate", "index", "crate"]);
     }
 
     #[test]
@@ -1559,7 +1561,7 @@ mod tests {
         let r = call(&fake, CHECK, json!({}));
         let t = text(&r);
         assert!(!r.is_error, "{t}");
-        assert_eq!(fake.calls(), ["crate", "check fire/torch", "check fire/broken-fan"]);
+        assert_eq!(fake.calls(), ["index", "crate", "check fire/torch", "check fire/broken-fan"]);
         assert!(t.starts_with("Check failed") && t.contains("The crate compiles; the preview of fire/broken-fan does not build; most likely an import form") && t.contains("2 of 2 built, 1 failed") && t.contains("fire/broken-fan:") && t.contains("x.rs:3:1: bad"), "{t}");
         fake.snap.lock().unwrap().helper.as_mut().unwrap().helpers.clear();
         assert!(text(&call(&fake, CHECK, json!({}))).contains("No effect uses"));
@@ -1774,5 +1776,25 @@ mod tests {
         *fake.index_cause.lock().unwrap() = None;
         assert!(!call(&fake, CHECK, json!({})).is_error);
         assert!(!fake.snap.lock().unwrap().context_header().contains("Index not regenerated"));
+    }
+
+    #[test]
+    fn a_helper_check_runs_the_index_first_and_a_failing_crate_is_not_ok() {
+        let fake = Fake::new();
+        {
+            let mut s = fake.snap.lock().unwrap();
+            s.effect = None;
+            s.helper = Some(helper_view());
+        }
+        *fake.crate_errors.lock().unwrap() = vec![Diag { file: Some("fx/fire/_lib.rs".into()), line: 2, column: 1, message: "mismatched types".into() }];
+        let t = text(&call(&fake, CHECK, json!({})));
+        assert!(t.starts_with("Check failed") && t.contains("mismatched types"), "{t}");
+        assert_eq!(&fake.calls()[..2], ["index", "crate"], "the registry is regenerated before the crate is checked");
+        // the index cannot run: nothing is checked
+        *fake.index_cause.lock().unwrap() = Some("no CLI".into());
+        let n = fake.calls().len();
+        let r = call(&fake, CHECK, json!({}));
+        assert!(r.is_error && text(&r).contains("nothing was checked: no CLI"), "{}", text(&r));
+        assert_eq!(fake.calls()[n..], ["index"]);
     }
 }
