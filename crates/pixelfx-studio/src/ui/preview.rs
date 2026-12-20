@@ -117,7 +117,7 @@ impl Render for PreviewPanel {
 fn waiting(studio: &Entity<Studio>, id: &str, cx: &App) -> AnyElement {
     let s = studio.read(cx);
     let text = if s.sessions.turn_active(id) { format!("Waiting for the agent to write {}", s.draft_rel(id)) } else { format!("{} is an empty draft: describe the effect in the chat and the agent writes it (editing the file in an external editor works too).", s.draft_rel(id)) };
-    div().size_full().flex().items_center().justify_center().text_sm().text_color(cx.theme().colors.muted_foreground).child(text).into_any_element()
+    div().size_full().flex().items_center().justify_center().text_sm().text_color(cx.theme().colors.muted_foreground).child(div().w_full().px_6().text_center().child(text)).into_any_element()
 }
 
 /// The helpers of a `_lib.rs`: name, kind and line, what the item does (its doc comment), and under it the effects

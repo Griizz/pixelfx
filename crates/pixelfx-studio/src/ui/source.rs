@@ -26,6 +26,8 @@ pub struct SourcePanel {
     helper: Option<(PathBuf, u64)>,
     /// The conflict banner's diff (the file on disk against the buffer), when asked for.
     diff: Option<Entity<DiffState>>,
+    /// The selected draft's id: the panel shows an empty state naming it instead of the open effect's source.
+    draft: Option<String>,
 }
 
 impl SourcePanel {
@@ -47,7 +49,7 @@ impl SourcePanel {
             })
             .detach();
             cx.observe_in(studio, window, |this: &mut SourcePanel, _, window, cx| this.sync(window, cx)).detach();
-            let mut panel = SourcePanel { studio: studio.clone(), focus: cx.focus_handle(), editor, seen_source: u64::MAX, seen_errors: Vec::new(), helper: None, diff: None };
+            let mut panel = SourcePanel { studio: studio.clone(), focus: cx.focus_handle(), editor, seen_source: u64::MAX, seen_errors: Vec::new(), helper: None, diff: None, draft: None };
             panel.sync(window, cx);
             panel
         })
@@ -55,6 +57,15 @@ impl SourcePanel {
 
     /// Bring the view up to date with the studio: a replaced buffer, the build errors.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // the panel's own content (toolbar, empty states) follows the selection, not only the buffer
+        let draft = {
+            let s = self.studio.read(cx);
+            s.selection_is_draft().then(|| s.selection.as_ref().and_then(|x| x.id()).map(str::to_string)).flatten()
+        };
+        if draft != self.draft {
+            self.draft = draft;
+            cx.notify();
+        }
         let helper = {
             let s = self.studio.read(cx);
             match &s.selection {
@@ -144,7 +155,11 @@ impl Render for SourcePanel {
             return div().size_full().flex().flex_col().min_h(px(0.)).child(toolbar).child(div().flex_1().min_h(px(0.)).child(Editor::new(&self.editor).bordered(false).readonly(true).h_full())).into_any_element();
         }
         if !has {
-            return div().size_full().p_3().text_sm().text_color(c.muted_foreground).child(if pending { "This effect is an empty draft: describe it in the chat, and the agent writes its source." } else { "No effect open." }).into_any_element();
+            let text = match (pending, &self.draft) {
+                (true, Some(id)) => format!("{} is an empty draft: describe it in the chat, and the agent writes its source.", self.studio.read(cx).draft_rel(id)),
+                _ => "No effect open.".to_string(),
+            };
+            return div().size_full().p_3().text_sm().text_color(c.muted_foreground).child(text).into_any_element();
         }
         let (save, discard) = {
             let (a, b) = (studio.clone(), studio.clone());
