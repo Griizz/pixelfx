@@ -168,6 +168,83 @@ fn group_members(s: &str, open: usize) -> Option<(usize, Vec<&str>)> {
     None
 }
 
+/// Splits the members of a `{…}` group after `crate::fx::<prefix>` into those the preview crate holds and those
+/// that belong to the effects crate, recursing into nested groups.
+fn split_members(prefix: &[String], members: Vec<&str>, eff: &[String]) -> (Vec<String>, Vec<String>) {
+    let (mut local, mut remote) = (Vec::new(), Vec::new());
+    for m in members {
+        let m = m.trim();
+        let (rest, braced) = path_after(m);
+        let full: Vec<String> = prefix.iter().cloned().chain(rest).collect();
+        if braced && !on_lib_chain(&full, eff) {
+            let nested = m.find('{').and_then(|open| group_members(m, open).map(|(_, subs)| (open, subs)));
+            if let Some((open, subs)) = nested {
+                let (l, r) = split_members(&full, subs, eff);
+                if r.is_empty() {
+                    local.push(m.to_string());
+                } else if l.is_empty() {
+                    remote.push(m.to_string());
+                } else {
+                    local.push(format!("{}{{{}}}", &m[..open], l.join(", ")));
+                    remote.push(format!("{}{{{}}}", &m[..open], r.join(", ")));
+                }
+                continue;
+            }
+        }
+        if in_preview(&full, braced, eff) { local.push(m.to_string()) } else { remote.push(m.to_string()) }
+    }
+    (local, remote)
+}
+
+/// The visibility and outer attributes of the `use` whose path starts at `at`, on one line with a trailing space,
+/// ready to put in front of another `use`. Empty when `at` does not start a `use` path.
+fn use_prefix(src: &str, at: usize) -> String {
+    let before = src[..at].trim_end();
+    let Some(mut head) = before.strip_suffix("use") else { return String::new() };
+    if head.chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+        return String::new();
+    }
+    let use_kw = head.len();
+    head = head.trim_end();
+    if head.ends_with(')') {
+        if let Some(open) = head.rfind('(') {
+            if let Some(h) = head[..open].strip_suffix("pub") {
+                head = h;
+            }
+        }
+    } else if let Some(h) = head.strip_suffix("pub") {
+        head = h;
+    }
+    // outer attributes: `#[…]` groups right before it
+    loop {
+        let t = head.trim_end();
+        if !t.ends_with(']') {
+            break;
+        }
+        let mut depth = 0usize;
+        let mut open = None;
+        for (k, c) in t.char_indices().rev() {
+            match c {
+                ']' => depth += 1,
+                '[' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        open = Some(k);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        match open.and_then(|k| t[..k].trim_end().strip_suffix('#')) {
+            Some(h) => head = h,
+            None => break,
+        }
+    }
+    let words: Vec<&str> = src[head.len()..use_kw].split_whitespace().collect();
+    if words.is_empty() { String::new() } else { format!("{} ", words.join(" ")) }
+}
+
 /// Same-line replacements for an effect's references. The preview crate mirrors the effect's folders under
 /// `crate::fx`, so the effect's own path and the `lib_` of its folder chain resolve as written (`super::lib_`,
 /// `super::super::lib_`, `crate::fx::<folder>::lib_`, and `$crate::fx::…` inside macros). Any other `crate::fx::<p>`
@@ -196,19 +273,15 @@ fn ref_rewrites(src: &str, id: &str, fx_ident: Option<&str>) -> Vec<TextEdit> {
         let Some(open) = src[after..].find('{').map(|k| after + k) else { continue };
         let Some((end, members)) = group_members(src, open) else { continue };
         let prefix = &src[after..open];
-        let (mut local, mut remote) = (Vec::new(), Vec::new());
-        for m in members {
-            let (rest, mbraced) = path_after(m.trim_start());
-            let full: Vec<String> = segs.iter().cloned().chain(rest).collect();
-            if in_preview(&full, mbraced, &eff) { local.push(m.trim()) } else { remote.push(m.trim()) }
-        }
+        let (local, remote) = split_members(&segs, members, &eff);
         if local.is_empty() {
             if !remote.is_empty() {
                 out.push(TextEdit { span: i..after, text: format!("{ident}::fx::") });
             }
         } else if !remote.is_empty() {
             let pad = "\n".repeat(src[i..end].matches('\n').count());
-            let text = format!("crate::fx::{prefix}{{{}}}; use {ident}::fx::{prefix}{{{}}}{pad}", local.join(", "), remote.join(", "));
+            let vis = use_prefix(src, i);
+            let text = format!("crate::fx::{prefix}{{{}}}; {vis}use {ident}::fx::{prefix}{{{}}}{pad}", local.join(", "), remote.join(", "));
             out.push(TextEdit { span: i..end, text });
         }
     }
@@ -226,7 +299,8 @@ fn names_crate(src: &str, ident: &str) -> bool {
                 TokenTree::Group(g) if scan(g.stream(), ident) => return true,
                 TokenTree::Ident(id) if *id == ident => {
                     let after = matches!((toks.get(k + 1), toks.get(k + 2)), (Some(TokenTree::Punct(a)), Some(TokenTree::Punct(b))) if a.as_char() == ':' && b.as_char() == ':');
-                    let before = k > 0 && matches!(&toks[k - 1], TokenTree::Punct(p) if p.as_char() == ':');
+                    // only `::` (a path separator) disqualifies: a single `:` is a type annotation
+                    let before = k > 1 && matches!((&toks[k - 2], &toks[k - 1]), (TokenTree::Punct(a), TokenTree::Punct(b)) if a.as_char() == ':' && b.as_char() == ':');
                     if after && !before {
                         return true;
                     }
@@ -607,6 +681,35 @@ mod tests {
     fn a_crate_is_linked_only_by_a_path_that_starts_at_it() {
         assert!(names_crate("use fx::fx::a::b;", "fx") && names_crate("let _ = fx::fx::a::B;", "fx"));
         assert!(!names_crate("use pixelfx::core::Rng;\nuse crate::fx::a;\n// fx::x\nlet s = \"fx::y\";\n", "fx"));
+        assert!(names_crate("fn draw(x: fx::fx::other::Params) {}", "fx"), "a type annotation's colon is not a path separator");
+        assert!(!names_crate("let _ = a::fx::b::C;", "fx"));
+    }
+
+    #[test]
+    fn nested_group_members_are_routed_one_by_one() {
+        let src = "use crate::fx::weapons::{guns::{lib_::q, pistol}};\n";
+        assert_eq!(
+            rewritten("weapons/guns/smg", src),
+            "use crate::fx::weapons::{guns::{lib_::q}}; use pixelfx_effects::fx::weapons::{guns::{pistol}};\n"
+        );
+        let src = "use crate::fx::weapons::{guns::{pistol, rifle}, lib_::z};\n";
+        assert_eq!(
+            rewritten("weapons/guns/smg", src),
+            "use crate::fx::weapons::{lib_::z}; use pixelfx_effects::fx::weapons::{guns::{pistol, rifle}};\n"
+        );
+    }
+
+    #[test]
+    fn split_imports_keep_visibility_and_attributes() {
+        let src = "#[allow(unused)]\n#[cfg(all())]\npub(crate) use crate::fx::fire::{lib_::q, fireball};\n";
+        assert_eq!(
+            rewritten("fire/torch", src),
+            "#[allow(unused)]\n#[cfg(all())]\npub(crate) use crate::fx::fire::{lib_::q}; #[allow(unused)] #[cfg(all())] pub(crate) use pixelfx_effects::fx::fire::{fireball};\n"
+        );
+        assert_eq!(
+            rewritten("fire/torch", "pub use crate::fx::fire::{lib_::q, fireball};\n"),
+            "pub use crate::fx::fire::{lib_::q}; pub use pixelfx_effects::fx::fire::{fireball};\n"
+        );
     }
 
     #[test]

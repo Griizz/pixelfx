@@ -35,6 +35,8 @@ pub struct Project {
     pub engine: String,
     /// The crate that mounts `fx_dir` as `crate::fx`, when it builds as a library.
     pub fx_lib: Option<Lib>,
+    /// The package of the effects crate, also when it builds no library (`fx_lib` is `None`).
+    pub fx_package: String,
     /// `pixelfx-effects`, when it is in the dependency graph and is not `fx_lib`.
     pub effects_lib: Option<Lib>,
     /// The repository whose `target/release/pixelfx` (and `crates/pixelfx-effects/src`) is the CLI.
@@ -51,16 +53,22 @@ pub enum Problem {
     NoEffects(PathBuf),
     ManyEffects(Vec<String>),
     NoEngine(String),
+    /// The effects crate is a workspace member outside the workspace folder: (crate, its folder).
+    OutsideRoot(String, PathBuf),
+    /// `pixelfx` comes from a registry other than crates.io: (its source).
+    Registry(String),
 }
 
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Problem::NotAProject(d) => write!(f, "No project at {}: open a game folder (its Rust workspace in `rust/`), a Cargo workspace with an effects crate, or the pixelfx repository.", d.display()),
-            Problem::Cargo(t) => write!(f, "`cargo metadata` failed: {t}. Build the game once so its dependencies are fetched."),
+            Problem::Cargo(t) => write!(f, "`cargo metadata` failed: {t}. Run `cargo fetch --manifest-path <the game's Cargo.toml>` so its dependencies are fetched."),
             Problem::NoEffects(r) => write!(f, "No crate in {} has a `src/fx/` directory. A game keeps its effects in a library crate: see \"Effects in your game\" in crates/pixelfx-godot/README.md.", r.display()),
             Problem::ManyEffects(n) => write!(f, "More than one crate has `src/fx/` ({}): Studio opens one effects tree per workspace.", n.join(", ")),
             Problem::NoEngine(n) => write!(f, "The crate `{n}` holds effects but does not depend on `pixelfx`."),
+            Problem::OutsideRoot(n, d) => write!(f, "The effects crate `{n}` is in {}, outside the workspace folder: move it inside the folder of the workspace's Cargo.toml.", d.display()),
+            Problem::Registry(s) => write!(f, "`pixelfx` comes from the registry {s}: previews support pixelfx from a path, a git repository or crates.io only."),
         }
     }
 }
@@ -78,6 +86,7 @@ impl Project {
             fx_dir: repo.join(FX_DIR),
             engine: format!("{{ path = {shown:?} }}"),
             fx_lib: Some(Lib { package: "pixelfx-effects".into(), ident: "pixelfx_effects".into(), dep: format!("{{ path = {:?} }}", format!("{shown}/crates/pixelfx-effects")) }),
+            fx_package: "pixelfx-effects".into(),
             effects_lib: None,
             cli_home: repo.to_path_buf(),
             library: None,
@@ -188,9 +197,9 @@ fn percent_decode(s: &str) -> String {
 }
 
 /// A dependency value that resolves to the package Cargo resolved (`source`, `version`, `manifest_path` of its metadata).
-pub fn dep_spec(source: Option<&str>, version: &str, manifest_path: &Path) -> String {
+pub fn dep_spec(source: Option<&str>, version: &str, manifest_path: &Path) -> Result<String, Problem> {
     let path = || format!("{{ path = {:?} }}", manifest_path.parent().unwrap_or(manifest_path).display().to_string());
-    let Some(source) = source else { return path() };
+    let Some(source) = source else { return Ok(path()) };
     if let Some(rest) = source.strip_prefix("git+") {
         let rest = rest.split('#').next().unwrap_or(rest);
         let (url, query) = rest.split_once('?').unwrap_or((rest, ""));
@@ -199,11 +208,15 @@ pub fn dep_spec(source: Option<&str>, version: &str, manifest_path: &Path) -> St
             s.push_str(&format!(", {k} = {:?}", percent_decode(v)));
         }
         s.push_str(" }");
-        s
-    } else if source.starts_with("registry+") {
-        format!("{:?}", format!("={version}"))
+        Ok(s)
+    } else if source.starts_with("registry+") || source.starts_with("sparse+") {
+        if matches!(source, "registry+https://github.com/rust-lang/crates.io-index" | "sparse+https://index.crates.io/") {
+            Ok(format!("{:?}", format!("={version}")))
+        } else {
+            Err(Problem::Registry(source.to_string()))
+        }
     } else {
-        path()
+        Ok(path())
     }
 }
 
@@ -231,6 +244,9 @@ fn from_metadata(meta: &Value) -> Result<Project, Problem> {
     let dir = pkg_dir(p);
     let by_id = |id: &str| packages.iter().find(|q| q["id"].as_str() == Some(id));
     let spec = |q: &Value| dep_spec(q["source"].as_str(), q["version"].as_str().unwrap_or_default(), Path::new(q["manifest_path"].as_str().unwrap_or_default()));
+    if !dir.starts_with(&root) {
+        return Err(Problem::OutsideRoot(name_of(p), dir));
+    }
     let engine_id = meta["resolve"]["nodes"]
         .as_array()
         .unwrap_or(&empty)
@@ -239,7 +255,7 @@ fn from_metadata(meta: &Value) -> Result<Project, Problem> {
         .and_then(|n| n["deps"].as_array())
         .and_then(|d| d.iter().find(|d| d["name"] == "pixelfx"))
         .and_then(|d| d["pkg"].as_str());
-    let engine = engine_id.and_then(by_id).map(spec).ok_or_else(|| Problem::NoEngine(name_of(p)))?;
+    let engine = engine_id.and_then(by_id).map(spec).ok_or_else(|| Problem::NoEngine(name_of(p)))??;
     let fx_lib = p["targets"]
         .as_array()
         .unwrap_or(&empty)
@@ -251,7 +267,10 @@ fn from_metadata(meta: &Value) -> Result<Project, Problem> {
             dep: format!("{{ path = {:?} }}", dir.display().to_string()),
         });
     let effects_pkg = packages.iter().find(|q| q["name"] == "pixelfx-effects");
-    let effects_lib = effects_pkg.filter(|_| p["name"] != "pixelfx-effects").map(|q| Lib { package: "pixelfx-effects".into(), ident: "pixelfx_effects".into(), dep: spec(q) });
+    let effects_lib = match effects_pkg.filter(|_| p["name"] != "pixelfx-effects") {
+        Some(q) => Some(Lib { package: "pixelfx-effects".into(), ident: "pixelfx_effects".into(), dep: spec(q)? }),
+        None => None,
+    };
     let root_manifest = root.join("Cargo.toml");
     let name = packages
         .iter()
@@ -265,7 +284,7 @@ fn from_metadata(meta: &Value) -> Result<Project, Problem> {
         .map(|q| pkg_dir(q).join("src/fx"))
         .filter(|d| d.is_dir())
         .or_else(|| Some(cli_home.join("crates/pixelfx-effects/src/fx")).filter(|d| d.is_dir()));
-    Ok(Project { kind: Kind::Game, name, root, fx_dir: dir.join("src/fx"), engine, fx_lib, effects_lib, cli_home, library })
+    Ok(Project { kind: Kind::Game, name, root, fx_dir: dir.join("src/fx"), engine, fx_lib, fx_package: name_of(p), effects_lib, cli_home, library })
 }
 
 #[cfg(test)]
@@ -347,11 +366,42 @@ mod tests {
     #[test]
     fn dependencies_resolve_to_the_package_the_game_uses() {
         let m = Path::new("/x/Cargo.toml");
-        assert_eq!(dep_spec(None, "1.0.0", m), "{ path = \"/x\" }");
-        assert_eq!(dep_spec(Some("git+https://h/r?branch=feature%2Fa#abc"), "1.0.0", m), "{ git = \"https://h/r\", branch = \"feature/a\" }");
-        assert_eq!(dep_spec(Some("git+https://h/r#abc"), "1.0.0", m), "{ git = \"https://h/r\" }");
-        assert_eq!(dep_spec(Some("git+https://h/r?rev=abc#abc"), "1.0.0", m), "{ git = \"https://h/r\", rev = \"abc\" }");
-        assert_eq!(dep_spec(Some("registry+https://github.com/rust-lang/crates.io-index"), "0.3.1", m), "\"=0.3.1\"");
+        let spec = |s: Option<&str>, v: &str, m: &Path| dep_spec(s, v, m).unwrap();
+        assert_eq!(spec(None, "1.0.0", m), "{ path = \"/x\" }");
+        assert_eq!(spec(Some("git+https://h/r?branch=feature%2Fa#abc"), "1.0.0", m), "{ git = \"https://h/r\", branch = \"feature/a\" }");
+        assert_eq!(spec(Some("git+https://h/r#abc"), "1.0.0", m), "{ git = \"https://h/r\" }");
+        assert_eq!(spec(Some("git+https://h/r?rev=abc#abc"), "1.0.0", m), "{ git = \"https://h/r\", rev = \"abc\" }");
+        assert_eq!(spec(Some("registry+https://github.com/rust-lang/crates.io-index"), "0.3.1", m), "\"=0.3.1\"");
+    }
+
+    #[test]
+    fn a_registry_other_than_crates_io_is_refused() {
+        let m = Path::new("/x/Cargo.toml");
+        assert_eq!(dep_spec(Some("sparse+https://index.crates.io/"), "0.3.1", m).unwrap(), "\"=0.3.1\"");
+        let other = "registry+https://example.com/index";
+        assert_eq!(dep_spec(Some(other), "0.3.1", m), Err(Problem::Registry(other.into())));
+        assert!(Problem::Registry(other.into()).to_string().contains("path, a git repository or crates.io"));
+    }
+
+    #[test]
+    fn an_effects_crate_outside_the_workspace_folder_is_refused() {
+        let tmp = Tmp::new("project-outside");
+        let ws = Tmp::new("project-outside-ws");
+        game(&tmp, &["fx"]);
+        let mut m = meta(tmp.path(), &[("game", ".", &["cdylib"]), ("game-fx", "fx", &["lib"])], true);
+        m["workspace_root"] = json!(ws.path());
+        let err = from_metadata(&m).unwrap_err();
+        assert!(matches!(&err, Problem::OutsideRoot(n, _) if n == "game-fx"), "{err:?}");
+        assert!(err.to_string().contains("outside the workspace folder"));
+    }
+
+    #[test]
+    fn the_effects_package_is_known_without_a_library_target() {
+        let tmp = Tmp::new("project-cdylib");
+        game(&tmp, &["fx"]);
+        let p = from_metadata(&meta(tmp.path(), &[("game", ".", &["cdylib"]), ("game-fx", "fx", &["cdylib"])], true)).unwrap();
+        assert!(p.fx_lib.is_none());
+        assert_eq!(p.fx_package, "game-fx");
     }
 
     #[test]

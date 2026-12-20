@@ -126,6 +126,13 @@ fn parse_path(ts: &[T], i: usize, prefix: &[String], out: &mut Vec<PathUse>, in_
     if matches!(ts.get(j), Some(T::Dollar)) {
         j += 1;
     }
+    // `use {a::b, c}`: a group in front of everything takes the prefix there is
+    if let (true, Some(T::Group(Delimiter::Brace, kids))) = (in_use, ts.get(j)) {
+        for e in kids.split(|t| matches!(t, T::Comma)) {
+            parse_path(e, 0, prefix, out, in_use);
+        }
+        return j + 1;
+    }
     let mut segs = prefix.to_vec();
     let mut any = false;
     loop {
@@ -458,9 +465,14 @@ fn tokens(item: &Item) -> Vec<T> {
     lex(item.to_token_stream())
 }
 
-fn read_lib(folder: &str, path: &Path, modkey: &HashMap<String, String>) -> Option<Lib> {
-    let src = std::fs::read_to_string(path).ok()?;
-    let file = syn::parse_file(&src).ok()?;
+/// Why a `_lib.rs` has no helpers: `Err(None)` when it cannot be read, `Err(Some(..))` (`file:line: message`) when it
+/// does not parse.
+fn read_lib(folder: &str, path: &Path, modkey: &HashMap<String, String>) -> Result<Lib, Option<String>> {
+    let src = std::fs::read_to_string(path).map_err(|_| None)?;
+    let file = syn::parse_file(&src).map_err(|e| {
+        let name = if folder.is_empty() { "_lib.rs".to_string() } else { format!("{folder}/_lib.rs") };
+        Some(format!("{name}:{}: {e}", e.span().start().line))
+    })?;
     let h = Home { folder, modkey };
     // the file's imports first: they apply to every item
     let mut use_paths = Vec::new();
@@ -502,10 +514,11 @@ fn read_lib(folder: &str, path: &Path, modkey: &HashMap<String, String>) -> Opti
         walk(&tokens(item), &mut w);
         let more = raw_of(&h, w, &scope);
         def.raw.explicit.extend(more.explicit);
+        def.raw.globs.extend(more.globs);
         def.raw.bare.extend(more.bare);
         def.raw.macros.extend(more.macros);
     }
-    Some(Lib { defs, exports })
+    Ok(Lib { defs, exports })
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -518,6 +531,8 @@ pub struct HelperMap {
     libs: Vec<(String, PathBuf, Vec<Helper>)>,
     /// By effect id: the helpers it uses, grouped by `_lib.rs`, directly or through other helpers.
     used: HashMap<String, Vec<(PathBuf, Vec<String>)>>,
+    /// The `_lib.rs` files that do not parse, with `file:line: message`.
+    broken: HashMap<PathBuf, String>,
 }
 
 impl HelperMap {
@@ -525,9 +540,16 @@ impl HelperMap {
     pub fn build(tree: &Tree) -> HelperMap {
         let modkey: HashMap<String, String> = std::iter::once(&tree.root).chain(tree.folders()).map(|f| (f.path.split('/').filter(|s| !s.is_empty()).map(module_name).collect::<Vec<_>>().join("/"), f.path.clone())).collect();
         let mut libs = Libs::new();
+        let mut broken = HashMap::new();
         for (folder, path) in tree.libs() {
-            if let Some(l) = read_lib(folder, path, &modkey) {
-                libs.insert(folder.to_string(), l);
+            match read_lib(folder, path, &modkey) {
+                Ok(l) => {
+                    libs.insert(folder.to_string(), l);
+                }
+                Err(Some(why)) => {
+                    broken.insert(path.to_path_buf(), why);
+                }
+                Err(None) => {}
             }
         }
         // helper -> helper edges
@@ -571,7 +593,7 @@ impl HelperMap {
             }
             closure_of.insert(id.clone(), seen);
         }
-        let mut out = HelperMap::default();
+        let mut out = HelperMap { broken, ..HelperMap::default() };
         for (folder, path) in tree.libs() {
             let Some(lib) = libs.get(folder) else { continue };
             let mut helpers: Vec<Helper> = lib.defs.iter().map(|d| Helper { name: d.name.clone(), kind: d.kind, line: d.line, doc: d.doc.clone(), users: users.get(&(folder.to_string(), d.name.clone())).cloned().unwrap_or_default() }).collect();
@@ -598,6 +620,19 @@ impl HelperMap {
         self.libs.iter().find(|(_, p, _)| p == lib).map(|(_, _, h)| h.clone()).unwrap_or_default()
     }
 
+    /// Why the `_lib.rs` at `lib` has no helpers: it does not parse (`file:line: message`).
+    pub fn error_of(&self, lib: &Path) -> Option<&str> {
+        self.broken.get(lib).map(String::as_str)
+    }
+
+    /// The effects that use any helper of the `_lib.rs` at `lib`, sorted.
+    fn users_of_lib(&self, lib: &Path) -> Vec<String> {
+        let mut ids: Vec<String> = self.libs.iter().filter(|(_, p, _)| p == lib).flat_map(|(_, _, hs)| hs).flat_map(|h| h.users.iter().map(|(id, _)| id.clone())).collect();
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+
     /// The helpers effect `id` uses, grouped by `_lib.rs` (tree order), directly or through other helpers.
     pub fn used_by(&self, id: &str) -> Vec<(PathBuf, Vec<String>)> {
         self.used.get(id).cloned().unwrap_or_default()
@@ -611,14 +646,63 @@ pub struct HelperCache {
     map: Arc<HelperMap>,
     /// The revision the map in `map` was read for (`None` before the first one arrives).
     built_for: Option<u64>,
+    /// The revision whose map could not be read (the thread died or did not start): `map` is not for it, and it is
+    /// not tried again until the tree moves on.
+    failed_for: Option<u64>,
     /// How many maps have been swapped in: what a panel compares to know it must draw again.
     gen: u64,
     job: Option<(u64, Receiver<HelperMap>)>,
+    /// For each `_lib.rs` that does not parse: the effects that used its helpers while it still did.
+    last_users: HashMap<PathBuf, Vec<String>>,
 }
 
 impl Default for HelperCache {
     fn default() -> Self {
-        HelperCache { map: Arc::new(HelperMap::default()), built_for: None, gen: 0, job: None }
+        HelperCache { map: Arc::new(HelperMap::default()), built_for: None, failed_for: None, gen: 0, job: None, last_users: HashMap::new() }
+    }
+}
+
+/// How the map stands for a revision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MapState {
+    Current,
+    /// Being read, or not yet started.
+    Pending,
+    /// Reading it failed.
+    Failed,
+}
+
+/// What becomes of a request that waits for the helpers' map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Release {
+    /// The map is current and the selection is the one that asked: answer it.
+    Answer,
+    /// The selection moved to something else since the request.
+    SelectionChanged,
+    /// The map could not be read.
+    MapFailed,
+}
+
+/// Whether a request made while `asked` was selected can be answered now, with `shown` selected and the map `state`.
+/// `None`: keep waiting.
+pub fn release(state: MapState, asked: Option<&str>, shown: Option<&str>) -> Option<Release> {
+    if asked != shown {
+        return Some(Release::SelectionChanged);
+    }
+    match state {
+        MapState::Current => Some(Release::Answer),
+        MapState::Failed => Some(Release::MapFailed),
+        MapState::Pending => None,
+    }
+}
+
+/// The folder of the `_lib.rs` a session key names: `<folder>/_lib`, or `_lib` for the effects directory's own.
+/// An effect `fire/foo_lib` is not one.
+pub fn lib_folder_of_key(key: &str) -> Option<&str> {
+    if key == "_lib" {
+        Some("")
+    } else {
+        key.strip_suffix("/_lib")
     }
 }
 
@@ -632,6 +716,21 @@ impl HelperCache {
         self.built_for == Some(rev)
     }
 
+    pub fn state(&self, rev: u64) -> MapState {
+        if self.built_for == Some(rev) {
+            MapState::Current
+        } else if self.failed_for == Some(rev) {
+            MapState::Failed
+        } else {
+            MapState::Pending
+        }
+    }
+
+    /// The effects that used the helpers of the `_lib.rs` at `lib` before it stopped parsing.
+    pub fn last_users(&self, lib: &Path) -> Vec<String> {
+        self.last_users.get(lib).cloned().unwrap_or_default()
+    }
+
     pub fn gen(&self) -> u64 {
         self.gen
     }
@@ -639,32 +738,48 @@ impl HelperCache {
     /// Take in a map that is done, and start reading one for `rev` when the map is not for it and none is being read.
     /// True when a new map was swapped in.
     pub fn sync(&mut self, rev: u64, tree: &Tree) -> bool {
+        let tree = tree.clone();
+        self.sync_with(rev, move |tx| std::thread::Builder::new().name("helper-map".into()).spawn(move || {
+            let _ = tx.send(HelperMap::build(&tree));
+        }).map(drop))
+    }
+
+    fn sync_with(&mut self, rev: u64, start: impl FnOnce(mpsc::Sender<HelperMap>) -> std::io::Result<()>) -> bool {
         let mut swapped = false;
         if let Some((for_rev, rx)) = &self.job {
             match rx.try_recv() {
                 Ok(map) => {
+                    // what a file that stopped parsing was used by is what its last readable map said
+                    let mut last = HashMap::new();
+                    for lib in map.broken.keys() {
+                        let users = match self.map.broken.contains_key(lib) {
+                            true => self.last_users.get(lib).cloned().unwrap_or_default(),
+                            false => self.map.users_of_lib(lib),
+                        };
+                        last.insert(lib.clone(), users);
+                    }
+                    self.last_users = last;
                     self.map = Arc::new(map);
                     self.built_for = Some(*for_rev);
+                    self.failed_for = None;
                     self.gen += 1;
                     self.job = None;
                     swapped = true;
                 }
                 Err(TryRecvError::Empty) => return false,
-                // the thread died: the map stays as it was, and this revision is not tried again
+                // the thread died: the map stays as it was, it is not for this revision, and this revision is not
+                // tried again
                 Err(TryRecvError::Disconnected) => {
-                    self.built_for = Some(*for_rev);
+                    self.failed_for = Some(*for_rev);
                     self.job = None;
                 }
             }
         }
-        if self.built_for != Some(rev) {
+        if self.built_for != Some(rev) && self.failed_for != Some(rev) {
             let (tx, rx) = mpsc::channel();
-            let tree = tree.clone();
-            match std::thread::Builder::new().name("helper-map".into()).spawn(move || {
-                let _ = tx.send(HelperMap::build(&tree));
-            }) {
-                Ok(_) => self.job = Some((rev, rx)),
-                Err(_) => self.built_for = Some(rev),
+            match start(tx) {
+                Ok(()) => self.job = Some((rev, rx)),
+                Err(_) => self.failed_for = Some(rev),
             }
         }
         swapped
@@ -921,5 +1036,116 @@ mod tests {
         wait(&mut cache, 1, &tree(&tmp.join("fx")));
         assert_eq!(cache.map().helpers_of(&lib).len(), 2);
         assert!(cache.gen() > first);
+    }
+
+    #[test]
+    fn a_group_in_front_of_a_use_path_takes_part() {
+        let tmp = Tmp::new("hm-lead-group");
+        let m = map(
+            &tmp,
+            &[
+                ("w/_lib.rs", "pub fn spark() {}\npub fn leaf() {}\n"),
+                ("w/e.rs", "use {super::lib_::spark, std::cmp::min};\npub fn n() { spark(); min(1, 2); }\n"),
+                ("w/g/_lib.rs", "pub use {super::super::lib_::leaf, std::cmp::min};\n"),
+                ("w/g/f.rs", "pub fn n() { super::lib_::leaf() }\n"),
+            ],
+        );
+        assert_eq!(users(&m, &tmp, "w/_lib.rs", "spark"), [u("w/e", true)]);
+        assert_eq!(users(&m, &tmp, "w/_lib.rs", "leaf"), [u("w/g/f", true)], "the grouped re-export is followed");
+    }
+
+    #[test]
+    fn a_glob_imported_inside_a_method_counts_for_its_type() {
+        let tmp = Tmp::new("hm-impl-glob");
+        let m = map(
+            &tmp,
+            &[
+                ("w/_lib.rs", "pub fn leaf() {}\n"),
+                ("w/g/_lib.rs", "pub struct T;\nimpl T { pub fn go(&self) { use super::super::lib_::*; leaf(); } }\n"),
+                ("w/g/e.rs", "pub fn n() { super::lib_::T }\n"),
+            ],
+        );
+        assert_eq!(users(&m, &tmp, "w/_lib.rs", "leaf"), [u("w/g/e", false)]);
+    }
+
+    #[test]
+    fn a_lib_that_stops_parsing_reports_its_error_and_keeps_the_last_users() {
+        let tmp = Tmp::new("hm-broken");
+        let files = [("w/_lib.rs", "pub fn leaf() {}\n"), ("w/e.rs", "pub fn n() { super::lib_::leaf() }\n")];
+        for (f, text) in files {
+            tmp.put(&format!("fx/{f}"), text);
+        }
+        let lib = tmp.join("fx/w/_lib.rs");
+        let mut cache = HelperCache::default();
+        let sync = |cache: &mut HelperCache, rev: u64| {
+            let t = tree(&tmp.join("fx"));
+            let map = HelperMap::build(&t);
+            cache.sync_with(rev, |tx| {
+                tx.send(map).unwrap();
+                Ok(())
+            });
+            cache.sync_with(rev, |_| unreachable!("the map is read"))
+        };
+        sync(&mut cache, 1);
+        assert_eq!(cache.map().error_of(&lib), None);
+        tmp.put("fx/w/_lib.rs", "pub fn leaf( {}\n");
+        sync(&mut cache, 2);
+        let why = cache.map().error_of(&lib).expect("a parse error");
+        assert!(why.starts_with("w/_lib.rs:1: "), "{why}");
+        assert_eq!(cache.last_users(&lib), ["w/e"]);
+        // a second broken revision keeps what the last good one said
+        tmp.put("fx/w/_lib.rs", "pub fn leaf( {{\n");
+        sync(&mut cache, 3);
+        assert_eq!(cache.last_users(&lib), ["w/e"]);
+        tmp.put("fx/w/_lib.rs", "pub fn leaf() {}\n");
+        sync(&mut cache, 4);
+        assert_eq!((cache.map().error_of(&lib), cache.last_users(&lib)), (None, Vec::<String>::new()));
+    }
+
+    #[test]
+    fn a_map_that_could_not_be_read_is_not_current_and_is_not_tried_twice() {
+        let mut cache = HelperCache::default();
+        assert_eq!(cache.state(1), MapState::Pending);
+        // the thread dies before it answers
+        cache.sync_with(1, |tx| {
+            drop(tx);
+            Ok(())
+        });
+        assert_eq!(cache.state(1), MapState::Pending, "started");
+        cache.sync_with(1, |_| unreachable!("a job is out"));
+        assert_eq!((cache.state(1), cache.is_current(1)), (MapState::Failed, false));
+        cache.sync_with(1, |_| unreachable!("this revision is not tried again"));
+        // a thread that does not start
+        cache.sync_with(2, |_| Err(std::io::Error::other("no threads")));
+        assert_eq!(cache.state(2), MapState::Failed);
+        // the next revision is tried, and a map for it clears the failure
+        cache.sync_with(3, |tx| {
+            tx.send(HelperMap::default()).unwrap();
+            Ok(())
+        });
+        assert!(cache.sync_with(3, |_| unreachable!()));
+        assert_eq!((cache.state(3), cache.state(4)), (MapState::Current, MapState::Pending));
+    }
+
+    #[test]
+    fn a_waiting_request_is_answered_for_what_asked_and_fails_when_it_cannot_be() {
+        let (asked, other) = (Some("w/_lib"), Some("w/e"));
+        assert_eq!(release(MapState::Pending, asked, asked), None);
+        assert_eq!(release(MapState::Current, asked, asked), Some(Release::Answer));
+        assert_eq!(release(MapState::Failed, asked, asked), Some(Release::MapFailed));
+        // another selection never receives the answer, even before the map is ready
+        assert_eq!(release(MapState::Current, asked, other), Some(Release::SelectionChanged));
+        assert_eq!(release(MapState::Pending, asked, other), Some(Release::SelectionChanged));
+        assert_eq!(release(MapState::Current, asked, None), Some(Release::SelectionChanged));
+    }
+
+    #[test]
+    fn only_a_lib_key_names_a_lib() {
+        assert_eq!(lib_folder_of_key("_lib"), Some(""));
+        assert_eq!(lib_folder_of_key("fire/_lib"), Some("fire"));
+        assert_eq!(lib_folder_of_key("a/b/_lib"), Some("a/b"));
+        assert_eq!(lib_folder_of_key("fire/foo_lib"), None, "an effect named foo_lib");
+        assert_eq!(lib_folder_of_key("fire_lib"), None);
+        assert_eq!(lib_folder_of_key("fire/torch"), None);
     }
 }

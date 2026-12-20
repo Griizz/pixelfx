@@ -25,7 +25,7 @@ use crate::editor::{Commit, Editor};
 use crate::knobs::MetaInput;
 use crate::layout_file;
 use crate::protocol::Plane;
-use crate::helpers::HelperCache;
+use crate::helpers::{self, HelperCache, MapState, Release};
 use crate::project::{Kind, Project};
 use crate::projects::{self, Recent};
 use crate::scan::{tree, EffectEntry, Tree};
@@ -60,6 +60,8 @@ const PALETTE_ROWS: usize = 12;
 /// The palette's command row, and the Effects panel's button.
 pub(super) const NEW_EFFECT: &str = "New effect";
 const OPEN_PROJECT: &str = "Open project…";
+/// Why the helper chat has no data: the background read of the helpers died; the next change of a file reads again.
+const HELPERS_UNREADABLE: &str = "The helpers could not be read for the current files: change or save a file in the effects tree to read them again.";
 
 /// A picture ready to draw: GPUI's image and the logical size it must be shown at.
 pub struct Pic {
@@ -126,6 +128,8 @@ pub struct Studio {
     script_until: Instant,
     /// `chat-wait`: the script holds until the agent's turn ends, or this time.
     script_chat_until: Option<Instant>,
+    /// `new`: the script holds until the turn of this effect's chat has ended and been booked (history entry, index).
+    script_new: Option<crate::script::NewWait>,
     script_describe_until: Option<Instant>,
     /// The chats, one session per effect: each has its own `omp`, its own turn and its stored record.
     pub sessions: Sessions,
@@ -133,7 +137,8 @@ pub struct Studio {
     bridge_rx: Receiver<Envelope>,
     captures: CaptureQueue,
     /// Agent `studio_state` calls waiting for the helpers' map to catch up with the tree.
-    snapshot_waiters: Vec<Sender<Reply>>,
+    /// Each with the session key of what was selected when it asked.
+    snapshot_waiters: Vec<(Option<String>, Sender<Reply>)>,
     /// The open effect's helper chain changed in a rescan: it builds again on the next tick.
     libs_changed: bool,
     /// The open effect's chat and the sessions as of the last tick: the panels redraw when either moves.
@@ -197,6 +202,7 @@ impl Studio {
             script: std::env::var_os("PIXELFX_STUDIO_SCRIPT").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::to_string).collect()).unwrap_or_default(),
             script_until: Instant::now(),
             script_chat_until: None,
+            script_new: None,
             script_describe_until: None,
             sessions,
             bridge_rx,
@@ -264,7 +270,7 @@ impl Studio {
 
     /// The `_lib.rs` whose session key is `key` (`<folder>/_lib`, `_lib` at the top).
     fn lib_of_key(&self, key: &str) -> Option<PathBuf> {
-        let folder = key.strip_suffix("_lib")?.trim_end_matches('/');
+        let folder = crate::helpers::lib_folder_of_key(key)?;
         self.tree.libs().into_iter().find(|(f, _)| *f == folder).map(|(_, p)| p.to_path_buf())
     }
 
@@ -290,7 +296,9 @@ impl Studio {
             .into_iter()
             .map(|h| HelperItem { name: h.name, kind: h.kind.to_string(), line: h.line, doc: h.doc, users: h.users.into_iter().map(|(id, direct)| HelperUser { id, direct }).collect() })
             .collect();
-        HelperView { path: rel, helpers }
+        let error = self.helpers.map().error_of(lib).map(str::to_string);
+        let last_users = if error.is_some() { self.helpers.last_users(lib) } else { Vec::new() };
+        HelperView { path: rel, helpers, error, last_users }
     }
 
     /// An effect of the project, else of the library, as a reference for a new effect.
@@ -407,7 +415,7 @@ impl Studio {
             let now = c.hash.map(|_| std::fs::read(&c.path).is_ok_and(|b| crate::scan::is_draft_bytes(&b)));
             crate::state::tree_changed(before, before.is_none() && known(&c.path), now)
         };
-        if changes.iter().any(|c| is_tree_file(&c.path) && tree_changed(c)) {
+        if changes.iter().any(|c| c.is_folder() || (is_tree_file(&c.path) && tree_changed(c))) {
             self.rescan();
         } else if changes.iter().any(|c| is_tree_file(&c.path)) {
             self.fx_rev += 1;
@@ -470,11 +478,7 @@ impl Studio {
         if self.helpers.sync(self.fx_rev, &self.tree) {
             changed = true;
         }
-        if !self.snapshot_waiters.is_empty() && self.helpers.is_current(self.fx_rev) {
-            for reply in std::mem::take(&mut self.snapshot_waiters) {
-                let _ = reply.send(Reply::Snapshot(Box::new(self.tool_snapshot())));
-            }
-        }
+        self.release_snapshot_waiters();
         // a helper came or went above the open effect: it builds again with the new chain
         if std::mem::take(&mut self.libs_changed) {
             self.rebuild(cx);
@@ -725,9 +729,16 @@ impl Studio {
             }
             (self.script_chat_until, self.script_describe_until) = (None, None);
         }
-        // `new` holds the script until the agent has written the file, or its turn ended without it
+        // `new` holds the script until the agent has written the file, and then until its turn has ended and the
+        // session has booked it (the turn's history entry and the index rerun happen in `sync_sessions`)
         if self.creation.is_some() {
             return false;
+        }
+        if let Some(w) = &mut self.script_new {
+            if !w.over(self.sessions.turn_active(&w.id)) {
+                return false;
+            }
+            self.script_new = None;
         }
         let idle = self.state.ready.is_some() && self.state.banner.is_none() && !self.editor.building();
         let may_open = matches!(self.script.front().map(|l| parse(l)), Some(Err(_) | Ok(Some(Cmd::Open(_) | Cmd::New { .. } | Cmd::Folder(_) | Cmd::Sleep(_) | Cmd::Status | Cmd::Quit | Cmd::ChatWait(_) | Cmd::ChatAbort | Cmd::Fold(_) | Cmd::Unfold(_)))));
@@ -749,9 +760,12 @@ impl Studio {
             Cmd::New { id, looping, refs, description } => {
                 let refs: Result<Vec<Reference>, String> = refs.iter().map(|r| self.reference(r).ok_or_else(|| format!("There is no effect `{r}` to take as a reference."))).collect();
                 let started = refs.and_then(|refs| NewEffect::from_id(&id, looping, &description, refs).map_err(|e| e.to_string())).and_then(|req| self.create_effect(req).map_err(|e| e.to_string()));
-                if let Err(e) = started {
-                    self.last_creation = Some(format!("refused: {e}"));
-                    self.notice = Some(e);
+                match started {
+                    Ok(()) => self.script_new = self.creation.as_ref().map(|c| crate::script::NewWait::new(c.id())),
+                    Err(e) => {
+                        self.last_creation = Some(format!("refused: {e}"));
+                        self.notice = Some(e);
+                    }
                 }
             }
             Cmd::Folder(path) => match create::make_folder(&self.project, &self.tree, &path) {
@@ -1005,6 +1019,28 @@ impl Studio {
         }
     }
 
+    /// Answer the `studio_state` calls that waited for the helpers' map: for the selection that asked, when the map is
+    /// current; with an error when the selection moved on or the map could not be read.
+    fn release_snapshot_waiters(&mut self) {
+        if self.snapshot_waiters.is_empty() {
+            return;
+        }
+        let state = self.helpers.state(self.fx_rev);
+        let shown = self.chat_key();
+        for (asked, reply) in std::mem::take(&mut self.snapshot_waiters) {
+            let answer = match helpers::release(state, asked.as_deref(), shown.as_deref()) {
+                None => {
+                    self.snapshot_waiters.push((asked, reply));
+                    continue;
+                }
+                Some(Release::Answer) => Reply::Snapshot(Box::new(self.tool_snapshot())),
+                Some(Release::SelectionChanged) => Reply::Failed("The author selected something else while the helpers were being read: call studio_state again for what is selected now.".to_string()),
+                Some(Release::MapFailed) => Reply::Failed(HELPERS_UNREADABLE.to_string()),
+            };
+            let _ = reply.send(answer);
+        }
+    }
+
     /// The selected effect was a draft and now has content (the agent wrote it, or the author did): it opens.
     fn open_filled_draft(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(Selection::Effect(id)) = &self.selection else { return false };
@@ -1037,7 +1073,8 @@ impl Studio {
         let answer = match call {
             // a helper's users come from the background map: the answer waits for the map of this revision
             Call::Snapshot if matches!(self.selection, Some(Selection::Helper(_))) && !self.helpers.is_current(self.fx_rev) => {
-                self.snapshot_waiters.push(reply);
+                self.snapshot_waiters.push((shown, reply));
+                self.release_snapshot_waiters();
                 return;
             }
             Call::Snapshot => Reply::Snapshot(Box::new(self.tool_snapshot())),
@@ -1222,7 +1259,7 @@ impl Studio {
         }
         // what the agent is told must match the files: the helpers' map is read in the background
         if matches!(self.selection, Some(Selection::Helper(_))) && !self.helpers.is_current(self.fx_rev) {
-            self.chat_hint = Some("The helpers are being read again: try again in a moment.".to_string());
+            self.chat_hint = Some(if self.helpers.state(self.fx_rev) == MapState::Failed { HELPERS_UNREADABLE } else { "The helpers are being read again: try again in a moment." }.to_string());
             cx.notify();
             return false;
         }

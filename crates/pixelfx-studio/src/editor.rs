@@ -106,8 +106,7 @@ pub struct Editor {
 
 impl Editor {
     pub fn new(project: &crate::project::Project) -> io::Result<Editor> {
-        let cli = crate::create::cli_path(&project.cli_home);
-        Ok(Editor { repo: project.root.clone(), history: History::start(project, cli.is_file().then_some(cli))?, own: OwnWrites::default(), open: None, locked: None })
+        Ok(Editor { repo: project.root.clone(), history: History::start(project)?, own: OwnWrites::default(), open: None, locked: None })
     }
 
     pub fn own_writes(&self) -> OwnWrites {

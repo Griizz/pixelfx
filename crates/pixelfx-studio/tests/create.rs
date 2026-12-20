@@ -5,9 +5,10 @@
 mod common;
 
 use common::repo;
-use pixelfx_studio::create::{cli_path, valid_part};
+use pixelfx_studio::create::{cli_path, valid_part, validate, Invalid, NewEffect};
+use pixelfx_studio::host_tools::index_command;
 use pixelfx_studio::project::{Kind, Project};
-use pixelfx_studio::scan::{scan, FX_DIR};
+use pixelfx_studio::scan::{scan, tree, FX_DIR};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -60,6 +61,77 @@ fn studio_refuses_the_names_the_cli_refuses_and_only_those() {
     }
 }
 
+/// Studio's module and link rules against the CLI's `new` in a game's effects directory, on one table: `setup` files
+/// (`->` makes a symlink to the folder after it), then the id.
+#[test]
+fn studio_refuses_the_module_names_and_links_the_cli_refuses_and_only_those() {
+    let real = cli_path(&repo());
+    if !real.is_file() {
+        eprintln!("SKIPPED: {} is not built (cargo build --release -p pixelfx-effects)", real.display());
+        return;
+    }
+    let table: &[(&[&str], &str)] = &[
+        (&[], "fire/ember"),
+        (&[], "fire/self"),
+        (&[], "fire/super"),
+        (&[], "fire/crate"),
+        (&[], "fire/loop"),
+        (&[], "fire/2-fast"),
+        (&["fire/_lib.rs"], "fire/lib-"),
+        (&[], "fire/lib-"),
+        (&["fire/a_b.rs"], "fire/a-b"),
+        (&["fire/a-b.rs"], "fire/a-b"),
+        (&["fire/guns/x.rs"], "fire/guns"),
+        (&["fire/guns.rs"], "fire/guns/x"),
+        (&["fire/guns/_lib.rs"], "fire/guns"),
+        (&["a_b/y.rs"], "a-b/x"),
+        (&["other/x.rs", "fire->other"], "fire/ember"),
+        (&["other/x.rs", "fire/deep->other"], "fire/deep/ember"),
+    ];
+    for (i, (setup, id)) in table.iter().enumerate() {
+        let dir = std::env::temp_dir().join(format!("pixelfx-studio-create-rules-{}-{i}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let fx = dir.join("fx");
+        std::fs::create_dir_all(&fx).unwrap();
+        for f in *setup {
+            if let Some((link, to)) = f.split_once("->") {
+                std::fs::create_dir_all(fx.join(link).parent().unwrap()).unwrap();
+                std::os::unix::fs::symlink(fx.join(to), fx.join(link)).unwrap();
+            } else {
+                std::fs::create_dir_all(fx.join(f).parent().unwrap()).unwrap();
+                std::fs::write(fx.join(f), "// x\n").unwrap();
+            }
+        }
+        let (folder, name) = id.rsplit_once('/').unwrap();
+        let req = NewEffect { folder: folder.into(), name: name.into(), looping: false, description: "d".into(), references: Vec::new() };
+        let studio = validate(&req, &tree(&fx), Kind::Game);
+        let out = Command::new(&real).args(["new", id]).env("PIXELFX_FX_DIR", &fx).current_dir(&dir).output().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(studio.is_ok(), out.status.success(), "{setup:?} {id}: Studio said {studio:?}, the CLI {:?}: {}", out.status.code(), String::from_utf8_lossy(&out.stderr));
+    }
+}
+
+#[test]
+fn a_symlinked_folder_is_refused_for_an_effect_and_for_a_folder_and_nothing_is_written_through_it() {
+    let dir = std::env::temp_dir().join(format!("pixelfx-studio-create-link-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (fx, outside) = (dir.join("fx"), dir.join("outside"));
+    std::fs::create_dir_all(fx.join("other")).unwrap();
+    std::fs::write(fx.join("other/x.rs"), "// x\n").unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, fx.join("fire")).unwrap();
+    let req = NewEffect { folder: "fire".into(), name: "ember".into(), looping: false, description: "d".into(), references: Vec::new() };
+    assert!(matches!(validate(&req, &tree(&fx), Kind::Game), Err(Invalid::Link(_))));
+    let req = NewEffect { folder: "fire/deep".into(), ..req };
+    assert!(matches!(validate(&req, &tree(&fx), Kind::Game), Err(Invalid::Link(_))));
+    let project = Project::pixelfx(&dir);
+    let project = Project { kind: Kind::Game, fx_dir: fx.clone(), ..project };
+    let err = pixelfx_studio::create::check_folder(&project, &tree(&fx), "fire/deep").unwrap_err();
+    assert!(err.contains("link"), "{err}");
+    assert!(std::fs::read_dir(&outside).unwrap().next().is_none(), "nothing went through the link");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // -- a game
 
 /// A fixture game whose CLI is the real one in this repository; `None` (SKIPPED) when it is not built.
@@ -89,15 +161,13 @@ fn builds(g: &common::Game, name: &str) {
 
 #[test]
 fn the_index_command_of_the_creation_message_lists_an_effect_the_agent_wrote_in_a_nested_folder() {
-    let Some((g, p)) = game_project("create-index") else { return };
+    // a space in the path: the command of the message must survive it
+    let Some((g, p)) = game_project("create index") else { return };
     let nested = p.fx_dir.join("weapons/guns/smg.rs");
     std::fs::create_dir_all(nested.parent().unwrap()).unwrap();
     std::fs::copy(p.fx_dir.join("demo/fx-draw.rs"), &nested).unwrap();
-    // as the agent runs it: the CLI of the pixelfx checkout, pointed at the game's effects
-    let mut cmd = Command::new(cli_path(&p.cli_home));
-    cmd.arg("index");
-    p.cli_env(&mut cmd);
-    let out = cmd.output().unwrap();
+    // exactly the text of the creation message, as the agent's shell runs it from the project root
+    let out = Command::new("sh").arg("-c").arg(index_command(&p)).current_dir(&p.root).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let index = g.read("rust/fx/src/fx/index.rs");
     assert!(index.contains("\"weapons/guns/smg\"") && index.contains("\"demo/fx-draw\"") && !index.contains("pub mod categories;"), "{index}");

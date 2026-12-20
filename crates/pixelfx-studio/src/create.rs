@@ -95,6 +95,10 @@ pub enum Invalid {
     EmptyDescription,
     /// A reference whose file is not there.
     UnknownReference(String),
+    /// The path goes through a symlink, which the scanner and `pixelfx index` do not follow.
+    Link(String),
+    /// The module name the registry would give a segment is unusable or already taken by a sibling.
+    Module(String),
 }
 
 impl std::fmt::Display for Invalid {
@@ -116,6 +120,8 @@ impl std::fmt::Display for Invalid {
             Invalid::Exists(id) => write!(f, "`{id}` already exists: pick another name, or open it from the list."),
             Invalid::EmptyDescription => f.write_str("Describe the effect."),
             Invalid::UnknownReference(id) => write!(f, "The reference `{id}` is not there any more: remove it."),
+            Invalid::Link(p) => write!(f, "{p} is a link: Studio and `pixelfx index` do not follow links, so an effect there would never be listed."),
+            Invalid::Module(m) => f.write_str(m),
         }
     }
 }
@@ -126,6 +132,61 @@ impl std::error::Error for Invalid {}
 /// export): not empty, and only `a-z`, `0-9` and `-`. `tests/create.rs` runs both on the same names.
 pub fn valid_part(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// What `pixelfx index` would refuse for the path `segs` under `fx_dir` (the last segment an effect when `leaf`, else a
+/// folder): a link on the way, a segment no module can be called, or a module name a sibling already has (`a-b` and
+/// `a_b`, `guns.rs` and `guns/`, `lib-` and `_lib.rs`). Mirrors `new_problems` of the CLI's `index.rs`;
+/// `tests/create.rs` runs both on the same names.
+fn path_problem(fx_dir: &Path, segs: &[&str], leaf: bool) -> Option<Invalid> {
+    let mut cur = fx_dir.to_path_buf();
+    for (i, seg) in segs.iter().enumerate() {
+        let is_leaf = leaf && i + 1 == segs.len();
+        let path = if is_leaf { cur.join(format!("{seg}.rs")) } else { cur.join(seg) };
+        if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Some(Invalid::Link(path.display().to_string()));
+        }
+        let m = crate::scan::module_name(seg);
+        if matches!(m.as_str(), "_" | "self" | "super" | "crate" | "Self") {
+            return Some(Invalid::Module(format!("`{seg}` cannot be a Rust module name: pick another.")));
+        }
+        if let Some(other) = sibling_modules(&cur, i == 0).into_iter().find(|(n, p)| *n == m && *p != path) {
+            return Some(Invalid::Module(format!("`{seg}` and {} are both the module `{m}`: pick another name.", other.1.display())));
+        }
+        cur = path;
+    }
+    None
+}
+
+/// The modules the registry declares in `dir` (`top`: the effects directory, whose plain files are not effects).
+fn sibling_modules(dir: &Path, top: bool) -> Vec<(String, PathBuf)> {
+    fn has_rs(dir: &Path) -> bool {
+        std::fs::read_dir(dir).is_ok_and(|rd| {
+            rd.flatten().any(|e| {
+                let p = e.path();
+                let real_dir = std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_dir());
+                if real_dir { has_rs(&p) } else { p.extension().is_some_and(|x| x == "rs") && p.is_file() }
+            })
+        })
+    }
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(dir) else { return out };
+    for e in rd.flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        let p = e.path();
+        if std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_dir()) {
+            if !n.starts_with('_') && has_rs(&p) {
+                out.push((crate::scan::module_name(&n), p));
+            }
+        } else if let Some(stem) = n.strip_suffix(".rs").filter(|_| p.is_file()) {
+            if let Some(h) = stem.strip_prefix('_') {
+                out.push((crate::scan::module_name(&format!("{h}_")), p));
+            } else if !top {
+                out.push((crate::scan::module_name(stem), p));
+            }
+        }
+    }
+    out
 }
 
 /// A game's folder path: `/`-separated segments, each by the rule above.
@@ -187,6 +248,10 @@ pub fn validate(req: &NewEffect, tree: &Tree, kind: Kind) -> Result<(), Invalid>
     }
     if entries.iter().any(|e| e.id == id) || tree.folders().iter().any(|f| f.path == id) {
         return Err(Invalid::Exists(id));
+    }
+    let segs: Vec<&str> = req.folder.split('/').filter(|s| !s.is_empty()).chain(std::iter::once(req.name.as_str())).collect();
+    if let Some(p) = path_problem(&tree.root.dir, &segs, true) {
+        return Err(p);
     }
     if req.description.trim().is_empty() {
         return Err(Invalid::EmptyDescription);
@@ -258,8 +323,9 @@ impl CliStatus {
     }
 }
 
-/// The newest file under `<repo>/crates/pixelfx-effects/src` outside `src/fx` (the effects: editing one does not
-/// change what `pixelfx new` does, and `new` itself rewrites `fx/index.rs`), with its time.
+/// The newest `.rs` file under `<repo>/crates/pixelfx-effects/src` outside `src/fx` (the effects: editing one does not
+/// change what `pixelfx new` does, and `new` itself rewrites `fx/index.rs`; documents never change the build), with
+/// its time.
 pub fn newest_source(repo: &Path) -> Option<(SystemTime, PathBuf)> {
     fn walk(dir: &Path, skip: &Path, best: &mut Option<(SystemTime, PathBuf)>) {
         let Ok(rd) = std::fs::read_dir(dir) else { return };
@@ -270,7 +336,7 @@ pub fn newest_source(repo: &Path) -> Option<(SystemTime, PathBuf)> {
                 if p != skip {
                     walk(&p, skip, best);
                 }
-            } else if let Ok(t) = e.metadata().and_then(|m| m.modified()) {
+            } else if let Some(t) = Some(&p).filter(|p| p.extension().is_some_and(|x| x == "rs")).and_then(|_| e.metadata().ok()).and_then(|m| m.modified().ok()) {
                 if best.as_ref().is_none_or(|(b, _)| t > *b) {
                     *best = Some((t, p));
                 }
@@ -438,6 +504,10 @@ pub fn check_folder(project: &Project, tree: &Tree, path: &str) -> Result<(), St
     }
     if tree.folders().iter().any(|f| f.path == path) {
         return Err(Invalid::Exists(path.to_string()).to_string());
+    }
+    let segs: Vec<&str> = path.split('/').collect();
+    if let Some(p) = path_problem(&tree.root.dir, &segs, false) {
+        return Err(p.to_string());
     }
     Ok(())
 }
@@ -960,6 +1030,9 @@ mod tests {
         }
         tmp.put(&format!("{FX_DIR}/fire/_lib.rs"), "");
         touch(&format!("{FX_DIR}/fire/_lib.rs"));
+        // nor is a document beside the sources: cargo does not rebuild for it
+        tmp.put(&format!("{CLI_SOURCES}/cli/EGM.md"), "doc");
+        touch(&format!("{CLI_SOURCES}/cli/EGM.md"));
         assert_eq!(newest_source(tmp.path()).unwrap().1, tmp.join(format!("{CLI_SOURCES}/cli/new.rs")));
         assert_eq!(cli_status(tmp.path()), CliStatus::Ready(cli.clone()));
         // a source of the CLI (the template lives in cli/new.rs) makes it stale

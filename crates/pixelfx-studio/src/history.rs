@@ -125,7 +125,6 @@ pub struct History {
     dir: PathBuf,
     entries: Vec<Entry>,
     next: u32,
-    index_cmd: Option<PathBuf>,
     /// The owner lock: held while this session lives (the OS drops it if the process dies), so another Studio can
     /// tell a live session from a crashed one.
     _lock: std::fs::File,
@@ -141,9 +140,9 @@ fn owner_alive(dir: &Path) -> bool {
 }
 
 impl History {
-    /// Start a session: remove the session directories whose owner is dead (a crash left them), make this one. `index_cmd` is the
-    /// `pixelfx` binary a revert runs `index` with.
-    pub fn start(project: &Project, index_cmd: Option<PathBuf>) -> io::Result<History> {
+    /// Start a session: remove the session directories whose owner is dead (a crash left them), make this one.
+    /// `index` runs with the project's CLI (`create::cli_path(&project.cli_home)`), looked up when it runs, not now.
+    pub fn start(project: &Project) -> io::Result<History> {
         let root = crate::preview::studio_dir(&project.root).join("history");
         let millis = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis());
         // the counter keeps two sessions of one process apart when they start in the same millisecond
@@ -165,7 +164,7 @@ impl History {
                 std::fs::remove_dir_all(&p)?;
             }
         }
-        Ok(History { project: project.clone(), dir, entries: Vec::new(), next: 1, index_cmd, _lock: lock })
+        Ok(History { project: project.clone(), dir, entries: Vec::new(), next: 1, _lock: lock })
     }
     pub fn dir(&self) -> &Path {
         &self.dir
@@ -355,8 +354,13 @@ impl History {
 
     /// `pixelfx index` in the repository: the registry, catalog and README follow the effect files.
     fn run_index(&self) -> Indexed {
-        let Some(cmd) = &self.index_cmd else { return Indexed::Failed("the pixelfx binary was not found; run `pixelfx index`".into()) };
-        let mut c = std::process::Command::new(cmd);
+        // an old binary ignores `PIXELFX_FX_DIR` and would rewrite the pixelfx checkout instead of the project
+        let cmd = match crate::create::cli_status(&self.project.cli_home) {
+            crate::create::CliStatus::Ready(cmd) => cmd,
+            crate::create::CliStatus::Missing => return Indexed::Failed("the pixelfx binary was not found: build it (\"Build the CLI\" in New effect, or `cargo build --release -p pixelfx-effects`), then run `pixelfx index`".into()),
+            crate::create::CliStatus::Stale { newer } => return Indexed::Failed(format!("the pixelfx binary is older than {}: rebuild it (\"Build the CLI\" in New effect, or `cargo build --release -p pixelfx-effects`), then run `pixelfx index`", newer.display())),
+        };
+        let mut c = std::process::Command::new(&cmd);
         c.arg("index");
         self.project.cli_env(&mut c);
         match c.output() {
@@ -451,7 +455,7 @@ mod tests {
     /// A stand-in for the `pixelfx` CLI: `index` notes that it ran and appends to the index file.
     fn fake_cli(tmp: &Tmp) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
-        let p = tmp.put("bin/pixelfx", &format!("#!/bin/sh\necho \"$1\" >> \"$PIXELFX_ROOT/index-ran\"\necho \"// rebuilt\" >> \"$PIXELFX_ROOT/{}\"\n", fx("index.rs")));
+        let p = tmp.put("target/release/pixelfx", &format!("#!/bin/sh\necho \"$1\" >> \"$PIXELFX_ROOT/index-ran\"\necho \"// rebuilt\" >> \"$PIXELFX_ROOT/{}\"\n", fx("index.rs")));
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         p
     }
@@ -469,7 +473,7 @@ mod tests {
         repo(&tmp);
         tmp.put("target/studio/history/1234-1/1/crates/x.rs", "left by a crash");
         tmp.put("target/studio/history/other/note", "x");
-        let h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
+        let h = History::start(&Project::pixelfx(tmp.path())).unwrap();
         assert_eq!(session_dirs(tmp.path()).len(), 1, "only this session's directory remains");
         assert!(h.dir().is_dir() && h.dir().starts_with(tmp.join("target/studio/history")));
         let dir = h.dir().to_path_buf();
@@ -482,11 +486,11 @@ mod tests {
     fn a_live_sessions_directory_survives_another_session_starting() {
         let tmp = Tmp::new("hist-live");
         repo(&tmp);
-        let mut first = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
+        let mut first = History::start(&Project::pixelfx(tmp.path())).unwrap();
         let p = first.begin("tune", &Scope::file(fx(TORCH))).unwrap();
         std::fs::write(tmp.join(fx(TORCH)), "let a = 9.5;\n").unwrap();
         let n = first.finish(p).unwrap().expect("a change");
-        let second = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
+        let second = History::start(&Project::pixelfx(tmp.path())).unwrap();
         assert_eq!(session_dirs(tmp.path()).len(), 2, "both sessions keep their directory");
         assert!(first.dir().is_dir() && second.dir().is_dir());
         // the first still reverts from its snapshots
@@ -504,7 +508,7 @@ mod tests {
         // what a crashed Studio leaves: snapshots and a lock file nobody holds
         tmp.put("target/studio/history/4242-1/.lock", "");
         tmp.put("target/studio/history/4242-1/1/crates/x.rs", "left by a crash");
-        let h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
+        let h = History::start(&Project::pixelfx(tmp.path())).unwrap();
         assert_eq!(session_dirs(tmp.path()), [h.dir().file_name().unwrap().to_string_lossy().into_owned()]);
     }
 
@@ -513,7 +517,7 @@ mod tests {
         let tmp = Tmp::new("hist-drop");
         repo(&tmp);
         let dir = {
-            let h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
+            let h = History::start(&Project::pixelfx(tmp.path())).unwrap();
             h.dir().to_path_buf()
         };
         assert!(!dir.exists());
@@ -523,7 +527,7 @@ mod tests {
     fn snapshot_change_revert_restores_the_bytes() {
         let tmp = Tmp::new("hist-revert");
         repo(&tmp);
-        let mut h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
+        let mut h = History::start(&Project::pixelfx(tmp.path())).unwrap();
         let p = h.begin("tune", &Scope::file(fx(TORCH))).unwrap();
         std::fs::write(tmp.join(fx(TORCH)), "let a = 9.5;\n").unwrap();
         let n = h.finish(p).unwrap().expect("a change");
@@ -541,7 +545,7 @@ mod tests {
     fn a_revert_is_snapshotted_so_it_can_be_reverted() {
         let tmp = Tmp::new("hist-revert-revert");
         repo(&tmp);
-        let mut h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
+        let mut h = History::start(&Project::pixelfx(tmp.path())).unwrap();
         let p = h.begin("tune", &Scope::file(fx(TORCH))).unwrap();
         std::fs::write(tmp.join(fx(TORCH)), "let a = 9.5;\n").unwrap();
         let n = h.finish(p).unwrap().unwrap();
@@ -555,7 +559,7 @@ mod tests {
     fn only_the_files_that_changed_are_kept() {
         let tmp = Tmp::new("hist-prune");
         repo(&tmp);
-        let mut h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
+        let mut h = History::start(&Project::pixelfx(tmp.path())).unwrap();
         let p = h.begin("agent turn", &Scope::tree()).unwrap();
         let snap = h.dir().join("1");
         assert!(snap.join(fx(TORCH)).is_file() && snap.join(fx("ice/shard.rs")).is_file() && snap.join("README.md").is_file() && snap.join("docs/CATALOG.md").is_file());
@@ -571,7 +575,7 @@ mod tests {
     fn a_snapshot_with_no_change_leaves_no_entry_and_no_directory() {
         let tmp = Tmp::new("hist-noop");
         repo(&tmp);
-        let mut h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
+        let mut h = History::start(&Project::pixelfx(tmp.path())).unwrap();
         let p = h.begin("noop", &Scope::tree()).unwrap();
         assert_eq!(h.finish(p).unwrap(), None);
         assert!(h.entries().is_empty());
@@ -582,7 +586,7 @@ mod tests {
     fn revert_refuses_a_file_edited_later_unless_forced() {
         let tmp = Tmp::new("hist-refuse");
         repo(&tmp);
-        let mut h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
+        let mut h = History::start(&Project::pixelfx(tmp.path())).unwrap();
         let p = h.begin("turn", &Scope::tree()).unwrap();
         std::fs::write(tmp.join(fx(TORCH)), "let a = 9.5;\n").unwrap();
         std::fs::write(tmp.join(fx(FIREBALL)), "let b = 9.5;\n").unwrap();
@@ -603,8 +607,8 @@ mod tests {
     fn a_created_file_is_removed_on_revert_and_the_registry_regenerated() {
         let tmp = Tmp::new("hist-created");
         repo(&tmp);
-        let cli = fake_cli(&tmp);
-        let mut h = History::start(&Project::pixelfx(tmp.path()), Some(cli)).unwrap();
+        fake_cli(&tmp);
+        let mut h = History::start(&Project::pixelfx(tmp.path())).unwrap();
         let p = h.begin("turn", &Scope::tree()).unwrap();
         tmp.put(&fx("fire/new-one.rs"), "let n = 1.0;\n");
         tmp.put(&fx("fire/_scratch.rs"), "helper\n");
@@ -626,8 +630,8 @@ mod tests {
     fn index_runs_for_a_helper_that_came_or_went_but_not_for_one_that_changed() {
         let tmp = Tmp::new("hist-index");
         repo(&tmp);
-        let cli = fake_cli(&tmp);
-        let mut h = History::start(&Project::pixelfx(tmp.path()), Some(cli)).unwrap();
+        fake_cli(&tmp);
+        let mut h = History::start(&Project::pixelfx(tmp.path())).unwrap();
         // a helper that is only edited: the registry does not change
         tmp.put(&fx("fire/_lib.rs"), "helper\n");
         let p = h.begin("tune helper", &Scope::tree()).unwrap();
@@ -661,8 +665,8 @@ mod tests {
     fn index_runs_when_a_change_turns_a_draft_into_an_effect_or_back_and_not_for_a_draft_that_came_or_went() {
         let tmp = Tmp::new("hist-draft");
         repo(&tmp);
-        let cli = fake_cli(&tmp);
-        let mut h = History::start(&Project::pixelfx(tmp.path()), Some(cli)).unwrap();
+        fake_cli(&tmp);
+        let mut h = History::start(&Project::pixelfx(tmp.path())).unwrap();
         let ran = || tmp.join("index-ran").exists();
         // a creation turn that leaves the placeholder empty: the registry does not mount it, so there is nothing to do
         let p = h.begin("New effect", &Scope::tree()).unwrap();
@@ -702,7 +706,7 @@ mod tests {
     fn a_missing_cli_is_reported_not_fatal() {
         let tmp = Tmp::new("hist-nocli");
         repo(&tmp);
-        let mut h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
+        let mut h = History::start(&Project::pixelfx(tmp.path())).unwrap();
         let p = h.begin("turn", &Scope::tree()).unwrap();
         tmp.put(&fx("fire/new-one.rs"), "x\n");
         let n = h.finish(p).unwrap().unwrap();
@@ -711,11 +715,47 @@ mod tests {
         assert!(matches!(r.index, Indexed::Failed(_)), "{:?}", r.index);
     }
 
+    /// A turn that created an effect, finished: the entry number.
+    fn made_an_effect(tmp: &Tmp, h: &mut History) -> u32 {
+        let p = h.begin("turn", &Scope::tree()).unwrap();
+        tmp.put(&fx("fire/new-one.rs"), "x\n");
+        h.finish(p).unwrap().unwrap()
+    }
+
+    #[test]
+    fn a_cli_built_after_the_session_started_is_used() {
+        let tmp = Tmp::new("hist-late-cli");
+        repo(&tmp);
+        let mut h = History::start(&Project::pixelfx(tmp.path())).unwrap();
+        let n = made_an_effect(&tmp, &mut h);
+        assert!(matches!(h.reindex_if_needed(n), Indexed::Failed(_)), "no binary yet");
+        fake_cli(&tmp);
+        assert_eq!(h.reindex_if_needed(n), Indexed::Ran);
+        assert_eq!(tmp.read("index-ran"), "index\n");
+    }
+
+    #[test]
+    fn a_stale_cli_is_not_run_and_the_notice_says_to_rebuild_it() {
+        let tmp = Tmp::new("hist-stale-cli");
+        repo(&tmp);
+        let cli = fake_cli(&tmp);
+        let past = SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(&cli).unwrap().set_modified(past).unwrap();
+        tmp.put("crates/pixelfx-effects/src/cli/new.rs", "// newer than the binary\n");
+        let mut h = History::start(&Project::pixelfx(tmp.path())).unwrap();
+        let n = made_an_effect(&tmp, &mut h);
+        let Indexed::Failed(why) = h.reindex_if_needed(n) else { panic!("a stale CLI must not run") };
+        assert!(why.contains("rebuild") && why.contains("cargo build --release -p pixelfx-effects"), "{why}");
+        assert!(!tmp.join("index-ran").exists(), "the stale binary never ran");
+        assert!(matches!(h.revert(n, false).unwrap().index, Indexed::Failed(_)));
+        assert!(!tmp.join("index-ran").exists());
+    }
+
     #[test]
     fn an_entrys_diff_is_the_snapshot_against_the_file_now() {
         let tmp = Tmp::new("hist-diff");
         repo(&tmp);
-        let mut h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
+        let mut h = History::start(&Project::pixelfx(tmp.path())).unwrap();
         let p = h.begin("turn", &Scope::tree()).unwrap();
         std::fs::write(tmp.join(fx(TORCH)), "let a = 9.5;\n").unwrap();
         tmp.put(&fx("fire/new-one.rs"), "n\n");
@@ -732,7 +772,7 @@ mod tests {
     fn entries_are_numbered_in_order_and_a_file_scope_sees_a_created_file() {
         let tmp = Tmp::new("hist-order");
         repo(&tmp);
-        let mut h = History::start(&Project::pixelfx(tmp.path()), None).unwrap();
+        let mut h = History::start(&Project::pixelfx(tmp.path())).unwrap();
         let p1 = h.begin("one", &Scope::file(tmp.join(fx(TORCH)))).unwrap();
         std::fs::write(tmp.join(fx(TORCH)), "let a = 2.5;\n").unwrap();
         let n1 = h.finish(p1).unwrap().unwrap();
@@ -752,12 +792,12 @@ mod tests {
         tmp.put("fx/src/fx/fire/torch.rs", "let a = 1.5;\n");
         tmp.put("fx/src/fx/index.rs", "// index\n");
         tmp.put("README.md", "readme\n");
-        let cli = tmp.put("bin/pixelfx", "#!/bin/sh\necho \"$PIXELFX_FX_DIR\" > \"$PWD/seen\"\n");
+        let cli = tmp.put("target/release/pixelfx", "#!/bin/sh\necho \"$PIXELFX_FX_DIR\" > \"$PWD/seen\"\n");
         {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let mut h = History::start(&g, Some(cli)).unwrap();
+        let mut h = History::start(&g).unwrap();
         let p = h.begin("turn", &Scope::tree()).unwrap();
         tmp.put("fx/src/fx/fire/new-one.rs", "x\n");
         tmp.put("fx/src/fx/weapons/guns/_lib.rs", "pub fn a() {}\n");

@@ -45,5 +45,5 @@ pub fn repo() -> PathBuf {
 pub fn game_project(root: &Path, linked: bool) -> crate::project::Project {
     use crate::project::{Kind, Lib, Project};
     let fx_lib = linked.then(|| Lib { package: "game-fx".into(), ident: "game_fx".into(), dep: format!("{{ path = {:?} }}", root.join("fx").display().to_string()) });
-    Project { kind: Kind::Game, name: "game".into(), root: root.to_path_buf(), fx_dir: root.join("fx/src/fx"), engine: "{ path = \"/engine\" }".into(), fx_lib, effects_lib: None, cli_home: root.to_path_buf(), library: None }
+    Project { kind: Kind::Game, name: "game".into(), root: root.to_path_buf(), fx_dir: root.join("fx/src/fx"), engine: "{ path = \"/engine\" }".into(), fx_lib, fx_package: "game-fx".into(), effects_lib: None, cli_home: root.to_path_buf(), library: None }
 }

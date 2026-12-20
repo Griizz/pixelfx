@@ -445,19 +445,40 @@ fn a_turn_that_made_a_helper_file_has_the_index_run_when_it_ends_and_one_that_di
     let plan = Arc::new(Plan::default());
     let (mut s, mut ed) = (sessions(&w.data(), &plan), w.editor());
 
-    // the agent only edits an effect: nothing for the registry
-    plan.next(A, turn(&["--session-id"], 200, "Tuned."));
+    // one fake process plays both turns, as the open effect keeps its first process: the first turn only edits the
+    // effect, the second makes a `_lib.rs`, both as the agent would, while the turn runs
+    let effect = repo.join(FX_DIR).join(format!("{A}.rs"));
+    let helper = repo.join(FX_DIR).join("fire/_lib.rs");
+    let write = |path: &Path, text: &str| json!({"op":"write_file","path":path.to_string_lossy(),"text":text});
+    plan.next(
+        A,
+        script([
+            vec![has_args(&["--session-id"])],
+            standard_startup(),
+            turn_start(json!({})),
+            vec![write(&effect, "pub static EFFECT: Effect = Effect::EMPTY; // tuned\n"), json!({"op":"sleep","ms":200})],
+            assistant("a1", "Tuned.", ""),
+            turn_end("completed"),
+            turn_start(json!({})),
+            vec![write(&helper, "pub fn shared() {}\n"), json!({"op":"sleep","ms":200})],
+            assistant("a2", "Extracted.", ""),
+            turn_end("completed"),
+            vec![eof()],
+        ]),
+    );
     s.open(A);
     say(&mut s, &mut ed, A, "tune");
-    std::fs::write(repo.join(FX_DIR).join(format!("{A}.rs")), "pub static EFFECT: Effect = Effect::EMPTY; // tuned\n").unwrap();
     until(&mut s, &mut ed, Some(A), "the first turn to end", |s| !s.turn_active(A));
+    assert_eq!(s.chat(A).unwrap().read(|st| st.last_end()), Some(TurnEnd::Completed));
     assert!(!repo.join("index-ran").exists(), "an edit changes no module of the registry");
 
-    // the agent extracts a `_lib.rs` while its turn runs
-    plan.next(A, turn(&["--session-id"], 200, "Extracted."));
     say(&mut s, &mut ed, A, "extract");
-    std::fs::write(repo.join(FX_DIR).join("fire/_lib.rs"), "pub fn shared() {}\n").unwrap();
     until(&mut s, &mut ed, Some(A), "the second turn to end", |s| !s.turn_active(A));
+    let chat = s.chat(A).unwrap();
+    assert_eq!(chat.read(|st| (st.last_end(), st.turns_ended())), (Some(TurnEnd::Completed), 2));
+    assert_eq!(rows(&chat), ["user: tune", "assistant: Tuned.", "user: extract", "assistant: Extracted."], "the second prompt was processed");
+    assert_eq!(plan.starts_of(A), 1, "both turns ran in the one process");
+    assert!(helper.is_file());
     assert_eq!(std::fs::read_to_string(repo.join("index-ran")).unwrap(), "index\n", "`pixelfx index` ran once, at the end of the turn");
     s.close(T);
 }

@@ -1,5 +1,7 @@
 //! The effects that use a helper, as the rows of a small tree: in each folder the subfolders first, then the effects,
-//! names in byte order (the order of the effects list).
+//! in the order of the effects list (`scan::name_order` of the file names, so `torch-blue.rs` comes before `torch.rs`).
+
+use crate::scan::name_order;
 
 use std::collections::BTreeMap;
 
@@ -32,11 +34,16 @@ pub fn rows(users: &[(String, bool)]) -> Vec<UserRow> {
         }
     }
     fn walk(n: &Node, depth: usize, out: &mut Vec<UserRow>) {
-        for (name, f) in &n.folders {
+        let mut folders: Vec<_> = n.folders.iter().collect();
+        folders.sort_by(|a, b| name_order(a.0, b.0));
+        for (name, f) in folders {
             out.push(UserRow::Folder { name: name.clone(), depth });
             walk(f, depth + 1, out);
         }
-        for (name, (id, direct)) in &n.effects {
+        // effects are files: `torch.rs` sorts after `torch-blue.rs`
+        let mut effects: Vec<_> = n.effects.iter().collect();
+        effects.sort_by(|a, b| name_order(&format!("{}.rs", a.0), &format!("{}.rs", b.0)));
+        for (name, (id, direct)) in effects {
             out.push(UserRow::Effect { id: id.clone(), name: name.clone(), depth, direct: *direct });
         }
     }
@@ -51,6 +58,23 @@ mod tests {
 
     fn u(id: &str, direct: bool) -> (String, bool) {
         (id.to_string(), direct)
+    }
+
+    #[test]
+    fn effects_are_ordered_like_the_effects_list_by_file_name() {
+        let got = rows(&[u("fire/torch", true), u("fire/torch-blue", true), u("fire/torch2", true)]);
+        let names: Vec<&str> = got.iter().filter_map(|r| if let UserRow::Effect { name, .. } = r { Some(name.as_str()) } else { None }).collect();
+        assert_eq!(names, ["torch-blue", "torch", "torch2"]);
+        // the effects list sorts the same files the same way
+        let root = std::env::temp_dir().join(format!("pixelfx-studio-users-order-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("fire")).unwrap();
+        for n in ["torch", "torch-blue", "torch2"] {
+            std::fs::write(root.join(format!("fire/{n}.rs")), "x").unwrap();
+        }
+        let listed: Vec<String> = crate::scan::scan(&root).into_iter().map(|e| e.name().to_string()).collect();
+        assert_eq!(listed, names);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

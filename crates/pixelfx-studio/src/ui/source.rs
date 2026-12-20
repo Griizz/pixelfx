@@ -134,7 +134,7 @@ impl Render for SourcePanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (has, dirty, conflict, locked, notice, rel, pending) = {
             let s = self.studio.read(cx);
-            (s.editor.id().is_some() && !s.selection_is_draft(), s.editor.dirty(), s.editor.conflict(), s.editor.locked().map(str::to_string), s.notice.clone(), s.editor.id().map(str::to_string), s.selection_is_draft())
+            (s.editor.id().is_some() && (!s.selection_is_draft() || (s.selection.as_ref().and_then(|x| x.id()) == s.editor.id() && (s.editor.dirty() || s.editor.conflict()))), s.editor.dirty(), s.editor.conflict(), s.editor.locked().map(str::to_string), s.notice.clone(), s.editor.id().map(str::to_string), s.selection_is_draft())
         };
         let c = cx.theme().colors;
         let studio = self.studio.clone();

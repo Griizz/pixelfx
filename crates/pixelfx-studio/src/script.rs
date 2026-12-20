@@ -57,6 +57,29 @@ pub enum Cmd {
     Quit,
 }
 
+/// A script `new` waiting for its agent turn to end. The tick runs `sync_sessions` (which books a turn that ended: its
+/// history entry and the index rerun) before the script, but a turn can end between the two: the wait is over only
+/// when the turn was seen ended on two script steps in a row, so one `sync_sessions` has run since it ended.
+pub struct NewWait {
+    pub id: String,
+    idle_seen: bool,
+}
+
+impl NewWait {
+    pub fn new(id: &str) -> Self {
+        NewWait { id: id.to_string(), idle_seen: false }
+    }
+
+    /// Whether the wait is over, given whether the turn is running now.
+    pub fn over(&mut self, turn_active: bool) -> bool {
+        if turn_active {
+            self.idle_seen = false;
+            return false;
+        }
+        std::mem::replace(&mut self.idle_seen, true)
+    }
+}
+
 /// One line; `Ok(None)` for a blank or comment line.
 pub fn parse(line: &str) -> Result<Option<Cmd>, String> {
     let line = line.trim();
@@ -138,6 +161,16 @@ pub fn parse(line: &str) -> Result<Option<Cmd>, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_new_waits_until_the_turn_has_ended_for_a_whole_step() {
+        let mut w = NewWait::new("fire/torch");
+        assert!(!w.over(true));
+        assert!(!w.over(false), "the turn may have ended after the session was last synced");
+        assert!(!w.over(true), "a turn that went on again resets the wait");
+        assert!(!w.over(false));
+        assert!(w.over(false));
+    }
+
     use super::*;
     use serde_json::json;
 

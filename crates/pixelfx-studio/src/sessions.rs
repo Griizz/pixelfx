@@ -291,9 +291,16 @@ impl Sessions {
     /// turn records it as created. `Ok` carries a warning to show when the turn cannot be reverted.
     #[allow(clippy::too_many_arguments)]
     pub fn send(&mut self, effect: &str, path: &str, text: &str, context: Option<String>, attachment: Option<Attachment>, history: &mut History, label: &str, placeholder: Option<&Path>) -> Result<Option<String>, String> {
-        let chat = self.ensure_chat(effect);
+        let mut chat = self.ensure_chat(effect);
+        // a creation is of an effect that is not in the tree, so a broken chat left by an earlier effect of this id
+        // cannot be started over by the author: begin a fresh session (the old file stays, as for any new session)
+        if placeholder.is_some() && chat.read(|s| s.broken.is_some()) {
+            self.new_session(effect)?;
+            chat = self.ensure_chat(effect);
+        }
         chat.read(|s| s.can_send(text)).map_err(|e| e.to_string())?;
-        let start = self.start_for(effect, path);
+        // a live process takes the message itself: a launch is prepared only when one has to start
+        let start = (!chat.is_live()).then(|| self.start_for(effect, path));
         let tracker = self.trackers.entry(effect.to_string()).or_default();
         let warning = tracker.begin(history, label).err();
         // `create_new`: a file that is already there is never taken for the placeholder, and only one made here is removed again
@@ -305,7 +312,7 @@ impl Sessions {
                 return Err(if e.kind() == std::io::ErrorKind::AlreadyExists { format!("{} already exists", p.display()) } else { format!("{}: {e}", p.display()) });
             }
         }
-        if let Err(e) = chat.send(text, context, attachment, Some(start)) {
+        if let Err(e) = chat.send(text, context, attachment, start) {
             if let Some(p) = made {
                 let _ = std::fs::remove_file(p);
             }
@@ -640,6 +647,23 @@ mod tests {
         // the index survived all this
         s.save();
         assert!(Store::open(tmp.path(), store::now()).get("a/gone").is_some());
+    }
+
+    #[test]
+    fn a_creation_over_an_effect_whose_old_chat_is_broken_starts_a_fresh_session() {
+        let tmp = Tmp::new("sess-create-broken");
+        let gone = "99999999-9999-4999-8999-999999999999";
+        put_record(tmp.path(), "a/gone", gone, |r| r.last_end = Some(TurnEnd::Completed));
+        let (mut s, seen) = sessions(tmp.path());
+        let mut ed = editor(&tmp);
+        assert!(s.open("a/gone").read(|st| st.broken.is_some()));
+        let placeholder = tmp.join("fx/a/gone.rs");
+        s.send("a/gone", "p", "make it", None, None, ed.history_mut(), "New effect a/gone", Some(&placeholder)).unwrap();
+        assert!(placeholder.is_file());
+        let started = seen.lock().unwrap().clone();
+        assert_eq!(started.len(), 1);
+        assert_ne!(started[0].1, gone, "the broken session is not resumed");
+        assert!(s.chat("a/gone").unwrap().read(|st| st.broken.is_none()));
     }
 
     #[test]

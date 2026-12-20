@@ -107,6 +107,12 @@ pub fn is_draft_bytes(bytes: &[u8]) -> bool {
     std::str::from_utf8(bytes).is_ok_and(|t| t.trim().is_empty())
 }
 
+/// An ASCII byte that `str::trim` strips (Unicode `White_Space`: unlike `u8::is_ascii_whitespace` it has the vertical
+/// tab).
+fn is_trimmed_ascii(b: u8) -> bool {
+    matches!(b, b'\t' | b'\n' | 0x0B | 0x0C | b'\r' | b' ')
+}
+
 /// An effect file with no content but whitespace, of any size. It is read in chunks and the first byte that is not
 /// ASCII whitespace ends the read (a non-ASCII one decides by the whole file, as Unicode whitespace is a draft too).
 fn is_draft(path: &Path) -> bool {
@@ -116,7 +122,7 @@ fn is_draft(path: &Path) -> bool {
     loop {
         match f.read(&mut buf) {
             Ok(0) => return true,
-            Ok(n) => match buf[..n].iter().find(|b| !b.is_ascii_whitespace()) {
+            Ok(n) => match buf[..n].iter().find(|b| !is_trimmed_ascii(**b)) {
                 None => {}
                 Some(b) if b.is_ascii() => return false,
                 Some(_) => return std::fs::read(path).is_ok_and(|b| is_draft_bytes(&b)),
@@ -126,10 +132,16 @@ fn is_draft(path: &Path) -> bool {
     }
 }
 
-/// Directory entry names in byte order of their UTF-16 code units (the CLI's `all_ids_in`).
+/// The order of names in the tree: by their UTF-16 code units (the CLI's `all_ids_in`). It compares file names, so an
+/// effect `torch` is `torch.rs` here.
+pub fn name_order(a: &str, b: &str) -> std::cmp::Ordering {
+    a.encode_utf16().cmp(b.encode_utf16())
+}
+
+/// Directory entry names in `name_order`.
 fn names(dir: &Path) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(dir).map_or_else(|_| Vec::new(), |rd| rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect());
-    v.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+    v.sort_by(|a, b| name_order(a, b));
     v
 }
 
@@ -175,8 +187,9 @@ pub fn tree(fx_dir: &Path) -> Tree {
             // a symlink to a folder is not followed: it could lead back to a parent
             if std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_dir()) {
                 folders.push(Item::Folder(read(&p, &child, &chain)));
-            } else if let Some(stem) = n.strip_suffix(".rs").filter(|_| !path.is_empty()) {
-                // a file directly in the effects directory (the registry, `categories.rs`) is not an effect
+            } else if let Some(stem) = n.strip_suffix(".rs").filter(|_| !path.is_empty() && std::fs::metadata(&p).is_ok_and(|m| m.is_file())) {
+                // a file directly in the effects directory (the registry, `categories.rs`) is not an effect, nor is
+                // anything but a regular file (or a link to one): reading a named pipe would block
                 let draft = is_draft(&p);
                 effects.push(Item::Effect(EffectEntry { id: format!("{path}/{stem}"), path: p, lib_paths: chain.clone(), draft }));
             }
@@ -220,6 +233,36 @@ mod tests {
         std::os::unix::fs::symlink(&root, root.join("fire/loop")).unwrap();
         let ids: Vec<String> = scan(&root).into_iter().map(|e| e.id).collect();
         assert_eq!(ids, ["fire/a"]);
+    }
+
+    #[test]
+    fn a_named_pipe_with_an_rs_name_is_not_an_effect_and_does_not_block_the_scan() {
+        let root = tmp("scan-fifo");
+        touch(&root, &["fire/a.rs"]);
+        let made = std::process::Command::new("mkfifo").arg(root.join("fire/pipe.rs")).status().is_ok_and(|s| s.success());
+        if !made {
+            eprintln!("SKIPPED: mkfifo is unavailable");
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let dir = root.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(scan(&dir).into_iter().map(|e| e.id).collect::<Vec<_>>());
+        });
+        let ids = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the scan blocked on the pipe");
+        assert_eq!(ids, ["fire/a"]);
+    }
+
+    #[test]
+    fn a_file_of_only_a_vertical_tab_is_a_draft_like_str_trim_says() {
+        let root = tmp("scan-vt");
+        std::fs::create_dir_all(root.join("fire")).unwrap();
+        std::fs::write(root.join("fire/vt.rs"), "\u{0B}").unwrap();
+        std::fs::write(root.join("fire/vt-then-code.rs"), "\u{0B}\n x").unwrap();
+        std::fs::write(root.join("fire/nbsp.rs"), "\u{0B}\u{A0}\u{2003}").unwrap();
+        let got: Vec<(String, bool)> = scan(&root).into_iter().map(|e| (e.id, e.draft)).collect();
+        assert_eq!(got, [("fire/nbsp".into(), true), ("fire/vt-then-code".into(), false), ("fire/vt".into(), true)]);
+        assert!(is_draft_bytes(b"\x0b") && !is_draft_bytes(b"\x0bx"));
     }
 
     #[test]

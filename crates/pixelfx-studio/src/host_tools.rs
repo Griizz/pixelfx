@@ -38,11 +38,7 @@ fn sh_quote(s: &str) -> String {
 
 /// The command that builds the crate holding the effects, `index.rs` included.
 pub fn check_command(project: &Project) -> String {
-    match (project.kind, &project.fx_lib) {
-        (Kind::Pixelfx, _) => "cargo check -p pixelfx-effects".to_string(),
-        (Kind::Game, Some(lib)) => format!("cargo check -p {}", lib.package),
-        (Kind::Game, None) => "cargo check".to_string(),
-    }
+    format!("cargo check -p {}", project.fx_package)
 }
 
 /// What `--append-system-prompt` adds: what Studio is, the tools, how to work in it. In the pixelfx repository it is
@@ -114,6 +110,12 @@ pub struct Snapshot {
 pub struct HelperView {
     pub path: String,
     pub helpers: Vec<HelperItem>,
+    /// The file does not parse: `file:line: message`. Its helpers and users are then unknown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The effects that used the file's helpers before it stopped parsing (empty when it parses or none were known).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub last_users: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -693,8 +695,17 @@ fn check_tool(state: &dyn StudioState, limits: &Limits, cancel: &CancelToken) ->
 
 /// `studio_check` with a helper file selected: the preview of every effect that uses it is built, one by one.
 fn check_users(state: &dyn StudioState, helper: &HelperView, cancel: &CancelToken) -> Out {
-    let users = helper.users();
-    if users.is_empty() {
+    let mut users = helper.users();
+    let mut broken = None;
+    if let Some(e) = &helper.error {
+        broken = Some(e);
+        for u in &helper.last_users {
+            if !users.contains(&u.as_str()) {
+                users.push(u);
+            }
+        }
+    }
+    if users.is_empty() && broken.is_none() {
         return Ok(vec![Content::text(format!("No effect uses {}: nothing to build.", helper.path))]);
     }
     let mut lines = Vec::new();
@@ -708,6 +719,12 @@ fn check_users(state: &dyn StudioState, helper: &HelperView, cancel: &CancelToke
             failed += 1;
         }
         lines.push(format!("{id}: {}", build.summary()));
+    }
+    if let Some(e) = broken {
+        failed += 1;
+        lines.insert(0, format!("{} does not parse: {e}", helper.path));
+        let known = if users.is_empty() { "No users were known before it broke.".to_string() } else { format!("Built the {} effect(s) that used it before.", users.len()) };
+        return Ok(vec![Content::text(format!("Check failed: {} does not parse. {known} {failed} failed.\n{}", helper.path, lines.join("\n")))]);
     }
     Ok(vec![Content::text(format!("Built the {} effect(s) that use {}: {failed} failed.\n{}", users.len(), helper.path, lines.join("\n")))])
 }
@@ -1301,7 +1318,30 @@ mod tests {
                 HelperItem { name: "ember".into(), kind: "fn".into(), line: 3, doc: None, users: vec![user("fire/torch", true), user("fire/broken-fan", false)] },
                 HelperItem { name: "SPARKS".into(), kind: "const".into(), line: 9, doc: None, users: vec![user("fire/torch", true)] },
             ],
+            error: None,
+            last_users: vec![],
         }
+    }
+
+    #[test]
+    fn a_helper_file_that_does_not_parse_fails_the_check() {
+        let fake = Fake::new();
+        let mut broken = helper_view();
+        broken.helpers.clear();
+        broken.error = Some("fire/_lib.rs:4: expected `;`".into());
+        fake.snap.lock().unwrap().helper = Some(broken.clone());
+        let r = call(&fake, CHECK, json!({}));
+        assert!(text(&r).contains("does not parse") && text(&r).contains("fire/_lib.rs:4") && !text(&r).contains("nothing to build"), "{}", text(&r));
+        broken.last_users = vec!["fire/torch".into()];
+        fake.snap.lock().unwrap().helper = Some(broken);
+        assert!(text(&call(&fake, CHECK, json!({}))).contains("fire/torch:"));
+    }
+
+    #[test]
+    fn a_game_without_a_library_target_is_checked_by_package() {
+        let mut project = crate::testutil::game_project(Path::new("/g/rust"), false);
+        project.cli_home = "/home/pixelfx".into();
+        assert!(agent_prompt(&project).contains("`cargo check -p game-fx`"));
     }
 
     #[test]
