@@ -42,8 +42,17 @@ const HEADER: &str = "//! Every effect, by id (port of `src/fx/index.js`). Gener
 //! `_lib.rs` mounted as `lib_`); REGISTRY lists every effect under its category's marker comment: `all()` sorts it
 //! like `allIds()` (category dir, then file name with its extension, plain byte order).
 
-use pixelfx::core::fx::Effect;
+";
+
+/// The imports of the registry in the pixelfx repository.
+const USES: &str = "use pixelfx::core::fx::Effect;
 use std::sync::LazyLock;
+";
+
+/// The imports of a game's registry: absolute, since a folder of the game may be called `pixelfx` or `std` and its
+/// module sits next to them. Folder names are lowercase (`unsafe_names`), so none can be `Effect` or `LazyLock`.
+const USES_PROJECT: &str = "use ::pixelfx::core::fx::Effect;
+use ::std::sync::LazyLock;
 ";
 
 /// Declares the category list; only the pixelfx repository has one.
@@ -80,21 +89,22 @@ fn sorted_names(dir: &str) -> Vec<String> {
 /// Write crates/pixelfx-effects/src/fx/index.rs under the root from the `.rs` files of every category directory, keeping what follows
 /// REGISTRY in the existing file (the hand-written `all()` / `get()`).
 /// A tree whose modules clash (see `tree_problems`) is an `Err` with one line per clash, and nothing is written.
-pub fn write_registry() -> Result<(), String> {
+/// Returns the number of effects listed.
+pub fn write_registry() -> Result<usize, String> {
     let dir = fx_dir();
     let file = pjoin(&[&dir, "index.rs"]);
     let project = project_fx_dir().is_some();
     let extra: Vec<&str> = if project { Vec::new() } else { CATEGORIES.iter().map(|c| c.id).collect() };
     let old = std::fs::read_to_string(&file).unwrap_or_default();
-    let src = registry_source(&dir, &extra, !project, project, &old)?;
+    let (src, count) = registry_source(&dir, &extra, !project, project, &old)?;
     std::fs::write(&file, src).unwrap_or_else(|e| panic!("Error: {e}: {file}"));
-    Ok(())
+    Ok(count)
 }
 
 /// The text of `index.rs` for the effect files under `dir`: a module per category directory plus `extra_categories`
 /// (empty ones included), `old` being the existing file whose text after REGISTRY is kept. With `nested` the folders
-/// nest to any depth (see `nested_registry`).
-fn registry_source(dir: &str, extra_categories: &[&str], categories_mod: bool, nested: bool, old: &str) -> Result<String, String> {
+/// nest to any depth (see `nested_registry`). The text comes with the number of effects it lists.
+fn registry_source(dir: &str, extra_categories: &[&str], categories_mod: bool, nested: bool, old: &str) -> Result<(String, usize), String> {
     if nested {
         return nested_registry(dir, categories_mod, old);
     }
@@ -107,6 +117,7 @@ fn registry_source(dir: &str, extra_categories: &[&str], categories_mod: bool, n
     cats.sort();
     let ids = all_ids_in(dir);
     let mut src = String::from(HEADER);
+    src.push_str(USES);
     if categories_mod {
         src.push_str(CATEGORIES_MOD);
     }
@@ -135,7 +146,7 @@ fn registry_source(dir: &str, extra_categories: &[&str], categories_mod: bool, n
     reg.push_str("];\n");
     src.push_str(&reg);
     src.push_str(kept_tail(old));
-    Ok(src)
+    Ok((src, ids.len()))
 }
 
 /// What follows REGISTRY in the existing `index.rs` (the hand-written `all()` / `get()`), else the standard one.
@@ -205,7 +216,25 @@ fn clashes(mods: &[(String, String)]) -> Vec<String> {
     out
 }
 
+/// Names that would not be safe in the generated Rust text (`#[path]` strings, ids, comments): in a game a folder or
+/// file name is lowercase letters, digits, `-` and `_` only.
+fn unsafe_names(dir: &str, f: &Folder) -> Vec<String> {
+    let ok = |s: &str| s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_');
+    let files = f.helpers.iter().chain(&f.effects).filter(|n| !ok(&n[..n.len() - 3]));
+    let dirs = f.dirs.iter().map(|(n, _)| n).filter(|n| !ok(n));
+    files.chain(dirs).map(|n| format!("{} has a name outside a-z, 0-9, - and _", pjoin(&[dir, n]).escape_debug())).collect()
+}
+
+/// Every effect id of the folder `f` (at `prefix`), its own effects first, then the subfolders'.
+fn folder_ids(f: &Folder, prefix: &str, out: &mut Vec<String>) {
+    out.extend(f.effects.iter().map(|e| format!("{prefix}{}", &e[..e.len() - 3])));
+    for (n, sub) in &f.dirs {
+        folder_ids(sub, &format!("{prefix}{n}/"), out);
+    }
+}
+
 fn collect_problems(dir: &str, f: &Folder, out: &mut Vec<String>) {
+    out.extend(unsafe_names(dir, f));
     out.extend(clashes(&modules(dir, f)));
     for (n, sub) in &f.dirs {
         collect_problems(&pjoin(&[dir, n]), sub, out);
@@ -273,8 +302,9 @@ fn write_folder(src: &mut String, f: &Folder, depth: usize) {
 }
 
 /// `index.rs` for a tree of folders of any depth: a `pub mod` per folder, REGISTRY by id with a marker comment per folder.
-fn nested_registry(dir: &str, categories_mod: bool, old: &str) -> Result<String, String> {
+fn nested_registry(dir: &str, categories_mod: bool, old: &str) -> Result<(String, usize), String> {
     let mut src = String::from(HEADER);
+    src.push_str(USES_PROJECT);
     if categories_mod {
         src.push_str(CATEGORIES_MOD);
     }
@@ -290,7 +320,9 @@ fn nested_registry(dir: &str, categories_mod: bool, old: &str) -> Result<String,
     }
     src.push_str("\n/// Every effect, by folder (any order inside a folder).\nstatic REGISTRY: &[(&str, &Effect)] = &[\n");
     let mut last = "";
-    let ids = all_ids_nested(dir);
+    // the ids come from the folders read above: one snapshot of the tree, so a file written meanwhile is in both or neither
+    let mut ids = Vec::new();
+    folder_ids(&top, "", &mut ids);
     for id in &ids {
         let (folder, _) = id.rsplit_once('/').unwrap();
         if folder != last {
@@ -302,7 +334,7 @@ fn nested_registry(dir: &str, categories_mod: bool, old: &str) -> Result<String,
     }
     src.push_str("];\n");
     src.push_str(kept_tail(old));
-    Ok(src)
+    Ok((src, ids.len()))
 }
 
 /// `String.prototype.replace(regex, replacement)` for a match at start..end: the replacement's `$` patterns.
@@ -349,12 +381,16 @@ fn replace_marked(text: &str, tag: &str, rep: &str) -> String {
 pub fn run(_args: &[String]) -> i32 {
     // the catalog and README need effects compiled into this binary: a game has none
     if project_fx_dir().is_some() {
-        if let Err(e) = write_registry() {
-            eprintln!("{e}");
-            return 1;
-        }
-        println!("{} effects -> {}", all_ids().len(), pjoin(&[&fx_dir(), "index.rs"]));
-        return 0;
+        return match write_registry() {
+            Ok(count) => {
+                println!("{count} effects -> {}", pjoin(&[&fx_dir(), "index.rs"]));
+                0
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                1
+            }
+        };
     }
     let root = root();
     // each effect with its meta and the size of its default canvas
@@ -367,7 +403,7 @@ pub fn run(_args: &[String]) -> i32 {
     }
     let rank = |id: &str| CATEGORIES.iter().position(|c| Some(c.id) == id.split('/').next()).unwrap_or(99);
     metas.sort_by(|a, b| rank(&a.0).cmp(&rank(&b.0)).then_with(|| a.0.cmp(&b.0)));
-    write_registry().expect("the registry of the pixelfx repository is flat");
+    write_registry().map(drop).expect("the registry of the pixelfx repository is flat");
 
     let ns = js::num_to_string;
     let in_cat = |cat: &str| -> Vec<&(String, &'static Meta, [f64; 2])> { metas.iter().filter(|(id, ..)| id.starts_with(&format!("{cat}/"))).collect() };
@@ -434,7 +470,7 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, "// effect\n").unwrap();
         }
-        let src = registry_source(dir.to_str().unwrap(), &[], false, false, "").unwrap();
+        let src = registry_source(dir.to_str().unwrap(), &[], false, true, "").unwrap().0;
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(src.contains("pub mod fire {"));
         assert!(src.contains("#[path = \"_lib.rs\"]\n    pub mod lib_;"));
@@ -454,7 +490,7 @@ mod tests {
         assert_eq!(all_ids_in(dir), ["fire/torch"]);
         assert_eq!(all_ids_nested(dir), ["fire/torch"]);
         for nested in [false, true] {
-            let src = registry_source(dir, &[], false, nested, "").unwrap();
+            let src = registry_source(dir, &[], false, nested, "").unwrap().0;
             assert!(src.contains("fire::torch::EFFECT"), "{src}");
             assert!(!src.contains("draft") && !src.contains("placeholder"), "{src}");
         }
@@ -492,7 +528,7 @@ pub static EFFECT: Effect = Effect { meta: Meta { name: \"x\", ..Meta::DEFAULT }
         write(&tmp, "Cargo.toml", &format!("[package]\nname = \"nested-fx\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\npixelfx = {{ path = {:?} }}\n", repo.canonicalize().unwrap().display().to_string()));
         let _ = std::fs::copy(repo.join("Cargo.lock"), tmp.join("Cargo.lock"));
 
-        let src = registry_source(fx.to_str().unwrap(), &[], false, true, "").unwrap();
+        let src = registry_source(fx.to_str().unwrap(), &[], false, true, "").unwrap().0;
         write(&fx, "index.rs", &src);
         assert!(src.contains("#[path = \"heavy-weapons\"]\npub mod heavy_weapons {\n    #[path = \"_lib.rs\"]"));
         assert!(src.contains("(\"heavy-weapons/guns/smg\", &heavy_weapons::guns::smg::EFFECT)"));
@@ -598,8 +634,71 @@ pub static EFFECT: Effect = Effect { meta: Meta { name: \"x\", ..Meta::DEFAULT }
         std::os::unix::fs::symlink(tmp.join("other"), tmp.join("fire/linked")).unwrap();
         let dir = tmp.to_str().unwrap();
         assert_eq!(all_ids_nested(dir), ["fire/torch", "other/x"]);
-        let src = registry_source(dir, &[], false, true, "").unwrap();
+        let src = registry_source(dir, &[], false, true, "").unwrap().0;
         assert!(!src.contains("loop") && !src.contains("linked"), "{src}");
         std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn names_that_would_break_the_generated_text_are_refused_naming_the_path() {
+        let tmp = scratch("unsafe");
+        for bad in ["fire/torch\"blue.rs", "fire/two\nlines.rs", "fire/Upper.rs", "fire/a.b.rs", "Big/x.rs", "fire/_he\"lp.rs"] {
+            write(&tmp, "fire/ok.rs", EFFECT);
+            write(&tmp, bad, EFFECT);
+            let dir = tmp.to_str().unwrap();
+            let err = registry_source(dir, &[], false, true, "").unwrap_err();
+            let path = bad.rsplit_once('/').map_or(bad, |(d, f)| if d == "fire" { f } else { d });
+            assert!(err.contains("outside a-z, 0-9, - and _") && err.contains(&path.replace('"', "\\\"").replace('\n', "\\n").replace(".rs", "")), "{bad}: {err}");
+            assert!(!tree_problems(dir).is_empty());
+            std::fs::remove_dir_all(&tmp).unwrap();
+        }
+        // a draft with such a name is not an effect and is not looked at
+        write(&tmp, "fire/ok.rs", EFFECT);
+        write(&tmp, "fire/Draft.rs", "\n");
+        assert!(registry_source(tmp.to_str().unwrap(), &[], false, true, "").is_ok());
+        std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn the_listed_effects_are_the_mounted_ones_of_one_read() {
+        let tmp = scratch("snapshot");
+        write(&tmp, "fire/torch.rs", EFFECT);
+        write(&tmp, "fire/deep/ember.rs", EFFECT);
+        write(&tmp, "fire/draft.rs", "\n");
+        let (src, count) = registry_source(tmp.to_str().unwrap(), &[], false, true, "").unwrap();
+        assert_eq!(count, 2);
+        assert_eq!(src.matches("::EFFECT)").count(), 2, "{src}");
+        assert!(src.contains("(\"fire/deep/ember\", &fire::deep::ember::EFFECT)") && src.contains("(\"fire/torch\", &fire::torch::EFFECT)"));
+        std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn folders_named_like_the_registrys_imports_still_build() {
+        let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let tmp = scratch("shadow");
+        let fx = tmp.join("src/fx");
+        for f in ["pixelfx/fire", "std/x", "core/y", "str/z", "alloc/w"] {
+            write(&fx, &format!("{f}.rs"), &format!("{EFFECT}use pixelfx::core::*;\n"));
+        }
+        write(&tmp, "src/lib.rs", "#[path = \"fx/index.rs\"]\npub mod fx;\n#[test]\nfn resolves() {\n    assert_eq!(fx::all().len(), 5);\n    assert!(fx::get(\"pixelfx/fire\").is_some());\n}\n");
+        write(&tmp, "Cargo.toml", &format!("[package]\nname = \"shadow-fx\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\npixelfx = {{ path = {:?} }}\n", repo.canonicalize().unwrap().display().to_string()));
+        let _ = std::fs::copy(repo.join("Cargo.lock"), tmp.join("Cargo.lock"));
+        let src = registry_source(fx.to_str().unwrap(), &[], false, true, "").unwrap().0;
+        assert!(src.contains("use ::pixelfx::core::fx::Effect;") && src.contains("use ::std::sync::LazyLock;"));
+        write(&fx, "index.rs", &src);
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        let out = std::process::Command::new(cargo)
+            .args(["test", "--offline", "--quiet"])
+            .current_dir(&tmp)
+            .env("CARGO_TARGET_DIR", repo.join("target/studio/cli-tests"))
+            .env_remove("CARGO_MANIFEST_DIR")
+            .output();
+        let Ok(out) = out else {
+            eprintln!("SKIPPED: no cargo");
+            return;
+        };
+        let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert!(out.status.success(), "{text}");
     }
 }
