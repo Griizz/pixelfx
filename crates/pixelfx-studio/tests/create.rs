@@ -5,12 +5,23 @@
 mod common;
 
 use common::repo;
-use pixelfx_studio::create::{cli_path, valid_part, validate, Invalid, NewEffect};
+use pixelfx_studio::create::{cli_path, cli_status, make_folder, valid_part, validate, Invalid, NewEffect};
 use pixelfx_studio::host_tools::index_command;
 use pixelfx_studio::project::{Kind, Project};
 use pixelfx_studio::scan::{scan, tree, FX_DIR};
 use std::path::PathBuf;
 use std::process::Command;
+
+/// Whether `target/release/pixelfx` is built and current; prints SKIPPED when it is not.
+fn cli_ready() -> bool {
+    match cli_status(&repo()).explain() {
+        None => true,
+        Some(why) => {
+            eprintln!("SKIPPED: the CLI is not usable ({why}); cargo build --release -p pixelfx-effects");
+            false
+        }
+    }
+}
 
 /// A scratch repository with one effect and the real CLI.
 struct Scratch(PathBuf);
@@ -18,8 +29,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str) -> Option<Scratch> {
         let real = cli_path(&repo());
-        if !real.is_file() {
-            eprintln!("SKIPPED: {} is not built (cargo build --release -p pixelfx-effects)", real.display());
+        if !cli_ready() {
             return None;
         }
         let dir = std::env::temp_dir().join(format!("pixelfx-studio-create-{name}-{}", std::process::id()));
@@ -66,8 +76,7 @@ fn studio_refuses_the_names_the_cli_refuses_and_only_those() {
 #[test]
 fn studio_refuses_the_module_names_and_links_the_cli_refuses_and_only_those() {
     let real = cli_path(&repo());
-    if !real.is_file() {
-        eprintln!("SKIPPED: {} is not built (cargo build --release -p pixelfx-effects)", real.display());
+    if !cli_ready() {
         return;
     }
     let table: &[(&[&str], &str)] = &[
@@ -85,6 +94,15 @@ fn studio_refuses_the_module_names_and_links_the_cli_refuses_and_only_those() {
         (&["fire/guns.rs"], "fire/guns/x"),
         (&["fire/guns/_lib.rs"], "fire/guns"),
         (&["a_b/y.rs"], "a-b/x"),
+        // a clash already in the tree: the index refuses whatever is added
+        (&["fire/a-b.rs", "fire/a_b.rs"], "fire/ember"),
+        (&["fire/guns.rs", "fire/guns/x.rs"], "weapons/ember"),
+        (&["fire/_lib.rs", "fire/lib-.rs"], "fire/ember"),
+        (&["deep/er/_lib.rs", "deep/er/lib-.rs"], "fire/ember"),
+        (&["fire/Bad.rs"], "fire/ember"),
+        (&["Bad/x.rs"], "fire/ember"),
+        (&["fire/a b.rs"], "fire/ember"),
+        (&["fire/ok_name.rs", "fire/fine-name.rs"], "fire/ember"),
         (&["other/x.rs", "fire->other"], "fire/ember"),
         (&["other/x.rs", "fire/deep->other"], "fire/deep/ember"),
     ];
@@ -126,8 +144,9 @@ fn a_symlinked_folder_is_refused_for_an_effect_and_for_a_folder_and_nothing_is_w
     assert!(matches!(validate(&req, &tree(&fx), Kind::Game), Err(Invalid::Link(_))));
     let project = Project::pixelfx(&dir);
     let project = Project { kind: Kind::Game, fx_dir: fx.clone(), ..project };
-    let err = pixelfx_studio::create::check_folder(&project, &tree(&fx), "fire/deep").unwrap_err();
+    let err = make_folder(&project, &tree(&fx), "fire/deep").unwrap_err();
     assert!(err.contains("link"), "{err}");
+    assert!(!outside.join("deep").exists());
     assert!(std::fs::read_dir(&outside).unwrap().next().is_none(), "nothing went through the link");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -136,8 +155,7 @@ fn a_symlinked_folder_is_refused_for_an_effect_and_for_a_folder_and_nothing_is_w
 
 /// A fixture game whose CLI is the real one in this repository; `None` (SKIPPED) when it is not built.
 fn game_project(name: &str) -> Option<(common::Game, Project)> {
-    if !cli_path(&repo()).is_file() {
-        eprintln!("SKIPPED: {} is not built (cargo build --release -p pixelfx-effects)", cli_path(&repo()).display());
+    if !cli_ready() {
         return None;
     }
     let g = common::game(name);

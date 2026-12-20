@@ -158,6 +158,74 @@ fn path_problem(fx_dir: &Path, segs: &[&str], leaf: bool) -> Option<Invalid> {
     None
 }
 
+/// What `pixelfx index` would refuse in the tree as it is (the CLI's `tree_problems`, which `pixelfx new` also runs in
+/// a game before it writes): in every folder a module name two entries share (`a-b.rs` and `a_b.rs`, `guns.rs` and
+/// `guns/`, `lib-` and `_lib.rs`), a name no module can have, and a name outside `a-z`, `0-9`, `-` and `_`. Folders
+/// that are links are not followed; drafts are not effects. One line per problem.
+pub fn tree_problems(fx_dir: &Path) -> Vec<String> {
+    struct Dir {
+        helpers: Vec<String>,
+        effects: Vec<String>,
+        dirs: Vec<(String, Dir)>,
+    }
+    fn read(dir: &Path, top: bool) -> Dir {
+        let mut names: Vec<String> = std::fs::read_dir(dir).map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+        names.sort();
+        let mut d = Dir { helpers: Vec::new(), effects: Vec::new(), dirs: Vec::new() };
+        for n in names {
+            let p = dir.join(&n);
+            if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir()) {
+                if !n.starts_with('_') {
+                    let sub = read(&p, false);
+                    if !(sub.helpers.is_empty() && sub.effects.is_empty() && sub.dirs.is_empty()) {
+                        d.dirs.push((n, sub));
+                    }
+                }
+            } else if n.ends_with(".rs") && p.is_file() {
+                if n.starts_with('_') {
+                    d.helpers.push(n);
+                } else if !top && !std::fs::read(&p).is_ok_and(|b| crate::scan::is_draft_bytes(&b)) {
+                    d.effects.push(n);
+                }
+            }
+        }
+        d
+    }
+    fn walk(dir: &Path, d: &Dir, out: &mut Vec<String>) {
+        let ok = |s: &str| s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_');
+        let stem = |n: &String| n[..n.len() - 3].to_string();
+        for n in d.helpers.iter().chain(&d.effects).map(stem).chain(d.dirs.iter().map(|(n, _)| n.clone())) {
+            if !ok(&n) {
+                out.push(format!("{} has a name outside a-z, 0-9, - and _", dir.join(&n).display().to_string().escape_debug()));
+            }
+        }
+        let mut mods: Vec<(String, PathBuf)> = Vec::new();
+        mods.extend(d.helpers.iter().map(|h| (crate::scan::module_name(&format!("{}_", &h[1..h.len() - 3])), dir.join(h))));
+        mods.extend(d.effects.iter().map(|e| (crate::scan::module_name(&e[..e.len() - 3]), dir.join(e))));
+        mods.extend(d.dirs.iter().map(|(n, _)| (crate::scan::module_name(n), dir.join(n))));
+        for (i, (m, p)) in mods.iter().enumerate() {
+            if matches!(m.as_str(), "_" | "self" | "super" | "crate" | "Self") {
+                out.push(format!("{} cannot be a Rust module name", p.display()));
+            }
+            if let Some((_, q)) = mods[..i].iter().find(|(n, _)| n == m) {
+                out.push(format!("{} and {} are both the module `{m}`", q.display(), p.display()));
+            }
+        }
+        for (n, sub) in &d.dirs {
+            walk(&dir.join(n), sub, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(fx_dir, &read(fx_dir, true), &mut out);
+    out
+}
+
+/// `tree_problems` as the refusal of a creation in a game.
+fn tree_refusal(fx_dir: &Path) -> Option<Invalid> {
+    let p = tree_problems(fx_dir);
+    (!p.is_empty()).then(|| Invalid::Module(format!("`pixelfx index` would refuse this project's effects as they are: {}", p.join("; "))))
+}
+
 /// The modules the registry declares in `dir` (`top`: the effects directory, whose plain files are not effects).
 fn sibling_modules(dir: &Path, top: bool) -> Vec<(String, PathBuf)> {
     fn has_rs(dir: &Path) -> bool {
@@ -253,6 +321,11 @@ pub fn validate(req: &NewEffect, tree: &Tree, kind: Kind) -> Result<(), Invalid>
     if let Some(p) = path_problem(&tree.root.dir, &segs, true) {
         return Err(p);
     }
+    if kind == Kind::Game {
+        if let Some(p) = tree_refusal(&tree.root.dir) {
+            return Err(p);
+        }
+    }
     if req.description.trim().is_empty() {
         return Err(Invalid::EmptyDescription);
     }
@@ -282,7 +355,7 @@ pub fn create_prompt(project: &Project, req: &NewEffect) -> String {
         format!("Read these effects first and take from them what fits. Do not copy their helpers: reuse the `_lib.rs` of the folder, or ask the author.\n\n{}", list.join("\n"))
     };
     let start = match project.kind {
-        Kind::Pixelfx | Kind::Game => "Write the effect into that existing file, following the skill. Never run `pixelfx new` for it: it would not touch the placeholder.".to_string(),
+        Kind::Pixelfx | Kind::Game => "Write the effect into that existing file, following the skill. Never run `pixelfx new`.".to_string(),
     };
     include_str!("create_prompt.md")
         .replace("@ID@", &req.id())
@@ -507,6 +580,9 @@ pub fn check_folder(project: &Project, tree: &Tree, path: &str) -> Result<(), St
     }
     let segs: Vec<&str> = path.split('/').collect();
     if let Some(p) = path_problem(&tree.root.dir, &segs, false) {
+        return Err(p.to_string());
+    }
+    if let Some(p) = tree_refusal(&tree.root.dir) {
         return Err(p.to_string());
     }
     Ok(())
@@ -768,6 +844,30 @@ mod tests {
     use crate::testutil::Tmp;
     use std::os::unix::fs::PermissionsExt;
     use std::time::Duration;
+
+    #[test]
+    fn a_game_tree_the_index_refuses_blocks_creations_and_folders_and_a_sound_one_does_not() {
+        let t = Tmp::new("tree-problems");
+        t.put("fx/fire/a-b.rs", "// x\n");
+        t.put("fx/fire/ok.rs", "// x\n");
+        let fx = t.path().join("fx");
+        assert!(tree_problems(&fx).is_empty());
+        let project = Project { kind: Kind::Game, fx_dir: fx.clone(), ..Project::pixelfx(t.path()) };
+        let req = NewEffect { folder: "ice".into(), name: "frost".into(), looping: false, description: "d".into(), references: Vec::new() };
+        assert_eq!(validate(&req, &tree(&fx), Kind::Game), Ok(()));
+        assert!(check_folder(&project, &tree(&fx), "ice").is_ok());
+        for (clash, shown) in [("fire/a_b.rs", "a_b.rs"), ("fire/Odd.rs", "Odd")] {
+            t.put(&format!("fx/{clash}"), "// x\n");
+            assert!(tree_problems(&fx).iter().any(|l| l.contains(shown)), "{clash}: {:?}", tree_problems(&fx));
+            let Err(Invalid::Module(m)) = validate(&req, &tree(&fx), Kind::Game) else { panic!("{clash}") };
+            assert!(m.contains(shown), "{m}");
+            assert!(check_folder(&project, &tree(&fx), "ice").unwrap_err().contains(shown));
+            std::fs::remove_file(fx.join(clash)).unwrap();
+        }
+        // the pixelfx repository's index does not nest: its tree is not judged
+        t.put("fx/fire/a_b.rs", "// x\n");
+        assert_eq!(validate(&req, &tree(&fx), Kind::Pixelfx), Err(Invalid::UnknownCategory("ice".into())));
+    }
 
     const SRC: &str = "use pixelfx::core::*;\npub static EFFECT: Effect = Effect { meta: Meta { name: \"x\", options: r##\"{ \"n\": 12 }\"##, ..Meta::DEFAULT }, ..Effect::EMPTY };\n";
 
