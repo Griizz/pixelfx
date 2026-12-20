@@ -186,6 +186,11 @@ impl History {
         let mut out: Vec<PathBuf> = scope.files.iter().map(|f| self.rel(f)).collect();
         if scope.tree {
             walk(&self.project.root, self.project.fx_rel(), &mut out)?;
+            // a game's registry is generated: a snapshot never holds it, so no revert can put an old one back
+            if self.generated_index() {
+                let index = self.project.fx_rel().join("index.rs");
+                out.retain(|p| *p != index);
+            }
             for f in self.project.tracked() {
                 out.push(PathBuf::from(f));
             }
@@ -193,6 +198,13 @@ impl History {
         out.sort();
         out.dedup();
         Ok(out)
+    }
+
+    /// Whether `index.rs` is left out of snapshots and rebuilt after every turn and revert: in a game it is only the
+    /// registry of the effect files. (The pixelfx repository's index run also rewrites README and catalog, and its
+    /// snapshots keep the registry: its CLI is needed to rebuild it, and a missing one must not leave it stale.)
+    fn generated_index(&self) -> bool {
+        self.project.kind == crate::project::Kind::Game
     }
 
     /// Copy what `scope` covers.
@@ -319,7 +331,7 @@ impl History {
                 }
             }
         }
-        let index = if effect_changed { self.run_index() } else { Indexed::NotNeeded };
+        let index = if effect_changed || self.generated_index() { self.run_index() } else { Indexed::NotNeeded };
         let rev = self.finish(pending)?;
         if let Some(e) = self.entries.iter_mut().find(|e| e.n == n) {
             e.reverted = true;
@@ -335,10 +347,23 @@ impl History {
         is_registry_file(rel, self.project.fx_rel()) && (helper || !crate::scan::is_draft_bytes(bytes))
     }
 
-    /// The turn that became entry `n` ended: run `pixelfx index` when it changed whether the registry mounts a file
+    /// A turn ended (`n`: its entry, `None` when it changed nothing). In a game `index.rs` is regenerated every time,
+    /// whatever the turn did: another turn's snapshot or revert may have touched the effect files meanwhile.
+    pub fn reindex_after_turn(&self, n: Option<u32>) -> Indexed {
+        match n {
+            Some(n) => self.reindex_if_needed(n),
+            None if self.generated_index() => self.run_index(),
+            None => Indexed::NotNeeded,
+        }
+    }
+
+    /// The turn that became entry `n` ended: in the pixelfx repository run `pixelfx index` when it changed whether the registry mounts a file
     /// (an effect that is not a draft, or a `_*.rs` helper), as a revert does. A safety net: the preview mirrors helpers directly, so it
     /// builds either way while the game's `index.rs` would never mount a new `_lib.rs`.
     pub fn reindex_if_needed(&self, n: u32) -> Indexed {
+        if self.generated_index() {
+            return self.run_index();
+        }
         let Some(entry) = self.entry(n) else { return Indexed::NotNeeded };
         let flips = |c: &Change| {
             let before = (c.kind != ChangeKind::Created).then(|| std::fs::read(self.dir.join(n.to_string()).join(&c.path)).ok()).flatten();
@@ -352,20 +377,20 @@ impl History {
         }
     }
 
-    /// `pixelfx index` in the repository: the registry, catalog and README follow the effect files.
+    /// `pixelfx index` for the project: the registry, catalog and README follow the effect files.
     fn run_index(&self) -> Indexed {
         // an old binary ignores `PIXELFX_FX_DIR` and would rewrite the pixelfx checkout instead of the project
         let cmd = match crate::create::cli_status(&self.project.cli_home) {
             crate::create::CliStatus::Ready(cmd) => cmd,
-            crate::create::CliStatus::Missing => return Indexed::Failed("the pixelfx binary was not found: build it (\"Build the CLI\" in New effect, or `cargo build --release -p pixelfx-effects`), then run `pixelfx index`".into()),
-            crate::create::CliStatus::Stale { newer } => return Indexed::Failed(format!("the pixelfx binary is older than {}: rebuild it (\"Build the CLI\" in New effect, or `cargo build --release -p pixelfx-effects`), then run `pixelfx index`", newer.display())),
+            crate::create::CliStatus::Missing => return Indexed::Failed(format!("the pixelfx binary was not found: build it (\"Build the CLI\" in New effect, or `cargo build --release -p pixelfx-effects` in {}), then run `{}`", self.project.cli_home.display(), crate::host_tools::index_command(&self.project))),
+            crate::create::CliStatus::Stale { newer } => return Indexed::Failed(format!("the pixelfx binary is older than {}: rebuild it (\"Build the CLI\" in New effect, or `cargo build --release -p pixelfx-effects` in {}), then run `{}`", newer.display(), self.project.cli_home.display(), crate::host_tools::index_command(&self.project))),
         };
         let mut c = std::process::Command::new(&cmd);
         c.arg("index");
         self.project.cli_env(&mut c);
         match c.output() {
             Ok(o) if o.status.success() => Indexed::Ran,
-            Ok(o) => Indexed::Failed(format!("`pixelfx index` failed: {}", String::from_utf8_lossy(&o.stderr).trim())),
+            Ok(o) => Indexed::Failed(format!("`{}` failed: {}", crate::host_tools::index_command(&self.project), String::from_utf8_lossy(&o.stderr).trim())),
             Err(e) => Indexed::Failed(format!("could not run {}: {e}", cmd.display())),
         }
     }
@@ -808,5 +833,50 @@ mod tests {
         assert_eq!(h.revert(n, false).unwrap().index, Indexed::Ran);
         assert_eq!(tmp.read("seen").trim(), tmp.join("fx/src/fx").display().to_string());
         assert!(!tmp.join("fx/src/fx/fire/new-one.rs").exists() && !tmp.join("fx/src/fx/weapons/guns/_lib.rs").exists());
+    }
+
+    /// A stand-in CLI for a game: `index` writes the helper files it finds into `index.rs`.
+    fn game_cli(tmp: &Tmp) {
+        use std::os::unix::fs::PermissionsExt;
+        let cli = tmp.put("target/release/pixelfx", "#!/bin/sh\ncd \"$PIXELFX_FX_DIR\" && find . -name '_*.rs' | sort > index.rs\necho x >> \"$PWD/../../../ran\"\n");
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn a_games_index_is_generated_after_every_turn_and_revert_and_no_snapshot_restores_it() {
+        let tmp = Tmp::new("hist-game-index");
+        let g = game_project(tmp.path(), false);
+        tmp.put("fx/src/fx/fire/torch.rs", "let a = 1.5;\n");
+        tmp.put("fx/src/fx/index.rs", "// old\n");
+        game_cli(&tmp);
+        let mut h = History::start(&g).unwrap();
+        // turn A makes a helper; turn B starts before A ends (and before A's index run)
+        let a = h.begin("A", &Scope::tree()).unwrap();
+        tmp.put("fx/src/fx/fire/_lib.rs", "pub fn x() {}\n");
+        let b = h.begin("B", &Scope::tree()).unwrap();
+        let na = h.finish(a).unwrap().unwrap();
+        assert_eq!(h.reindex_after_turn(Some(na)), Indexed::Ran);
+        assert!(tmp.read("fx/src/fx/index.rs").contains("fire/_lib.rs"));
+        tmp.put("fx/src/fx/fire/torch.rs", "let a = 2.5;\n");
+        let nb = h.finish(b).unwrap().unwrap();
+        assert!(h.entry(nb).unwrap().changes.iter().all(|c| !c.path.ends_with("index.rs")), "{:?}", h.entry(nb).unwrap().changes);
+        // revert B: the registry still lists A's helper
+        assert_eq!(h.revert(nb, true).unwrap().index, Indexed::Ran);
+        assert_eq!(tmp.read("fx/src/fx/fire/torch.rs"), "let a = 1.5;\n");
+        assert!(tmp.read("fx/src/fx/index.rs").contains("fire/_lib.rs"));
+        // a turn that changed nothing still regenerates, and so does a revert that touches no module
+        std::fs::remove_file(tmp.join("ran")).unwrap();
+        assert_eq!(h.reindex_after_turn(None), Indexed::Ran);
+        assert!(tmp.join("ran").exists());
+    }
+
+    #[test]
+    fn a_games_cli_notices_give_the_exact_index_command() {
+        let tmp = Tmp::new("hist-game-notice");
+        let g = game_project(tmp.path(), false);
+        tmp.put("fx/src/fx/fire/torch.rs", "x\n");
+        let h = History::start(&g).unwrap();
+        let Indexed::Failed(why) = h.reindex_after_turn(None) else { panic!("no CLI") };
+        assert!(why.contains("PIXELFX_FX_DIR=") && why.contains("index") && why.contains(&tmp.path().display().to_string()), "{why}");
     }
 }

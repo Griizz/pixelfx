@@ -5,11 +5,26 @@
 mod common;
 
 use common::repo;
-use pixelfx_studio::create::cli_path;
+use pixelfx_studio::create::{cli_path, cli_status, CliStatus};
 use pixelfx_studio::editor::Editor;
 use pixelfx_studio::history::{Indexed, Scope};
 use pixelfx_studio::project::Project;
 use std::process::Command;
+
+/// Whether the real CLI is built and newer than its sources; says SKIPPED when not (a stale one ignores `PIXELFX_FX_DIR`).
+fn cli_ready() -> bool {
+    match cli_status(&repo()) {
+        CliStatus::Ready(_) => true,
+        CliStatus::Missing => {
+            eprintln!("SKIPPED: {} is not built (cargo build --release -p pixelfx-effects)", cli_path(&repo()).display());
+            false
+        }
+        CliStatus::Stale { newer } => {
+            eprintln!("SKIPPED: {} is older than {} (cargo build --release -p pixelfx-effects)", cli_path(&repo()).display(), newer.display());
+            false
+        }
+    }
+}
 
 fn builds(g: &common::Game, name: &str) {
     let target = repo().join("target/studio/game-tests").join(name);
@@ -19,8 +34,7 @@ fn builds(g: &common::Game, name: &str) {
 
 #[test]
 fn a_turn_that_extracts_a_lib_gets_it_mounted_and_a_revert_takes_it_out_again() {
-    if !cli_path(&repo()).is_file() {
-        eprintln!("SKIPPED: {} is not built (cargo build --release -p pixelfx-effects)", cli_path(&repo()).display());
+    if !cli_ready() {
         return;
     }
     let g = common::game("helper-extraction");
@@ -63,8 +77,7 @@ fn a_turn_that_extracts_a_lib_gets_it_mounted_and_a_revert_takes_it_out_again() 
 
 #[test]
 fn a_draft_filled_by_a_later_turn_gets_mounted_and_a_revert_of_that_turn_unmounts_it() {
-    if !cli_path(&repo()).is_file() {
-        eprintln!("SKIPPED: {} is not built (cargo build --release -p pixelfx-effects)", cli_path(&repo()).display());
+    if !cli_ready() {
         return;
     }
     let g = common::game("draft-fill");

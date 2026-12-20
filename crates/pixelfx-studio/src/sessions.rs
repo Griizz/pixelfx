@@ -403,7 +403,8 @@ impl Sessions {
                 store.edit(&effect, |r| r.running = true);
                 self.rev += 1;
             } else if turn == Turn::Idle && tracker.is_active() {
-                if let Some(Indexed::Failed(why)) = tracker.end(history).map(|n| history.reindex_if_needed(n)) {
+                let ended_entry = tracker.end(history);
+                if let Indexed::Failed(why) = history.reindex_after_turn(ended_entry) {
                     report.index_failures.push(why);
                 }
             }
