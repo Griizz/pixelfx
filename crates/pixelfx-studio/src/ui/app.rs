@@ -1210,6 +1210,15 @@ impl Studio {
 
     /// What `studio_state` and the handlers read: the open effect, or the helper or draft selected instead.
     fn tool_snapshot(&self) -> Snapshot {
+        let mut snap = self.tool_snapshot_of_selection();
+        // a game's `index.rs` the last turn or revert could not regenerate: no check of the agent's may pass
+        if self.project.kind == crate::project::Kind::Game {
+            snap.index_failure = self.editor.history().index_failure();
+        }
+        snap
+    }
+
+    fn tool_snapshot_of_selection(&self) -> Snapshot {
         let view = tool_view(self.selection.as_ref(), self.selection_is_draft(), self.editor.id(), self.state.id.as_deref());
         match (&self.selection, view) {
             (Some(Selection::Helper(lib)), _) => Snapshot { helper: Some(self.helper_view(lib)), ..Snapshot::default() },

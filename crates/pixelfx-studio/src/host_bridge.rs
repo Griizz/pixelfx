@@ -123,6 +123,7 @@ pub fn snapshot(editor: &Editor, state: &PreviewState, repo: &Path) -> Snapshot 
         elsewhere: None,
         helper: None,
         waiting: None,
+        index_failure: None,
     }
 }
 

@@ -123,6 +123,8 @@ pub struct FileDiff {
 pub struct History {
     project: Project,
     dir: PathBuf,
+    /// The text of the last index run's failure, until a run succeeds.
+    index_failure: std::sync::Mutex<Option<String>>,
     entries: Vec<Entry>,
     next: u32,
     /// The owner lock: held while this session lives (the OS drops it if the process dies), so another Studio can
@@ -164,7 +166,7 @@ impl History {
                 std::fs::remove_dir_all(&p)?;
             }
         }
-        Ok(History { project: project.clone(), dir, entries: Vec::new(), next: 1, _lock: lock })
+        Ok(History { project: project.clone(), dir, index_failure: std::sync::Mutex::new(None), entries: Vec::new(), next: 1, _lock: lock })
     }
     pub fn dir(&self) -> &Path {
         &self.dir
@@ -379,6 +381,20 @@ impl History {
 
     /// `pixelfx index` for the project: the registry, catalog and README follow the effect files.
     fn run_index(&self) -> Indexed {
+        let r = self.run_index_once();
+        *self.index_failure.lock().unwrap_or_else(|e| e.into_inner()) = match &r {
+            Indexed::Failed(why) => Some(why.clone()),
+            _ => None,
+        };
+        r
+    }
+
+    /// The failure of the last index run (turn end, revert), with the exact command; `None` once a run succeeded.
+    pub fn index_failure(&self) -> Option<String> {
+        self.index_failure.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn run_index_once(&self) -> Indexed {
         // an old binary ignores `PIXELFX_FX_DIR` and would rewrite the pixelfx checkout instead of the project
         let cmd = match crate::create::cli_status(&self.project.cli_home) {
             crate::create::CliStatus::Ready(cmd) => cmd,
@@ -878,5 +894,19 @@ mod tests {
         let h = History::start(&g).unwrap();
         let Indexed::Failed(why) = h.reindex_after_turn(None) else { panic!("no CLI") };
         assert!(why.contains("PIXELFX_FX_DIR=") && why.contains("index") && why.contains(&tmp.path().display().to_string()), "{why}");
+    }
+
+    #[test]
+    fn a_failed_index_run_stays_visible_until_a_run_succeeds() {
+        let tmp = Tmp::new("hist-index-failure");
+        let g = game_project(tmp.path(), false);
+        tmp.put("fx/src/fx/fire/torch.rs", "x\n");
+        let h = History::start(&g).unwrap();
+        assert_eq!(h.index_failure(), None);
+        assert!(matches!(h.reindex_after_turn(None), Indexed::Failed(_)));
+        assert!(h.index_failure().is_some_and(|t| t.contains("PIXELFX_FX_DIR=")));
+        game_cli(&tmp);
+        assert_eq!(h.reindex_after_turn(None), Indexed::Ran);
+        assert_eq!(h.index_failure(), None);
     }
 }
