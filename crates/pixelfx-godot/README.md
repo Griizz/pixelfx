@@ -145,7 +145,7 @@ Studio finds the effects as the one workspace member whose `src/fx/` is a direct
 - Effects sit in folders of any depth: `rust/fx/src/fx/weapons/guns/smg.rs` is the effect `weapons/guns/smg` (`my_game_fx::fx::weapons::guns::smg`). A file directly in `fx/` is not an effect.
 - Helpers shared by several effects go in their folder's `_lib.rs`, defined there and nowhere else. A child folder inherits its parent's helpers by starting its own `_lib.rs` with `pub use super::super::lib_::*;` (its own items take precedence). Code used by one effect stays in that effect; never copy a helper.
 - `index.rs` is generated: Studio runs `pixelfx index` when an agent turn ends and when a history entry is reverted, if that changed the set of effect or `_lib.rs` files. Files added or removed with an external editor are not listed until you run `PIXELFX_FX_DIR=<my-game>/rust/fx/src/fx pixelfx index` by hand.
-- New effects are written by Studio's agent: right-click a folder, New effect here…, describe it and pick reference effects (the game's or the pixelfx library's).
+- New effects are written by Studio's agent: use New effect at the top of the effects list (an empty game has no folder to right-click; the category you type is created), or right-click an existing folder, New effect here…, describe it and pick reference effects (the game's or the pixelfx library's).
 - Create `rust/fx/src/fx/` empty and add the first effect in Studio before the first `cargo build`.
 - Run `cargo fetch --manifest-path rust/Cargo.toml` once before opening a fresh game in Studio: Studio runs cargo offline.
 - Open the game with `pixelfx-studio <my-game>` (from the pixelfx checkout: `cargo run --release -p pixelfx-studio --features gui -- <my-game>`), or with Open project… in Studio.
@@ -159,7 +159,9 @@ let torch = my_game_fx::fx::get("fire/torch").expect("fire/torch is registered")
 let h = fx.attach(torch, &opts, None, ground)?;
 ```
 
-The effects crate is an `rlib` linked statically into the game's extension library, so a shipped game holds the same code as with effects in the gdext crate. In development an effect edit recompiles only the small crate, `opt-level = 3` keeps bakes fast in a debug game, and Studio can preview an effect that chains another (`crate::fx::<category>::<name>`) because the crate builds without Godot.
+The effects crate is an `rlib` linked statically into the game's extension library, so a shipped game holds the same code as with effects in the gdext crate. In development `opt-level = 3` keeps bakes fast in a debug game, and Studio can preview an effect that chains another (`crate::fx::<category>::<name>`) because the crate builds without Godot.
+
+An effect edit still relinks the game's extension. Measured on an effects crate of 980 effects, `cargo check` after an edit took about 20 s without incremental compilation and 6.4 s with it (`CARGO_INCREMENTAL=1`). On some setups cargo does not enable incremental compilation by default; `CARGO_INCREMENTAL=1` turns it on. Studio sets it for its own builds.
 
 ## Renderer routes
 

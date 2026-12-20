@@ -501,6 +501,13 @@ impl Editor {
                     reparse(o);
                     fx.rebuild = true;
                 }
+            } else if o.entry.lib_paths.contains(&c.path) {
+                // a helper of the chain that could not be read before: retry it
+                if Document::load(&c.path).is_ok() {
+                    o.libs = o.entry.lib_paths.iter().filter_map(|p| Document::load(p).ok()).collect();
+                    reparse(o);
+                    fx.rebuild = true;
+                }
             }
         }
         fx
@@ -761,6 +768,23 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
         let h = Some(crate::edit::hash(b"pub fn helper() { }\n"));
         assert!(fx.ed.on_disk_changes(&[Change { path: lib, hash: h }]).rebuild);
         assert_eq!(fx.ed.changed_options(), ["f"]);
+    }
+
+    #[test]
+    fn a_helper_that_could_not_be_read_is_followed_once_it_can() {
+        let mut fx = setup("ed-libs-bad");
+        let lib = fx.tmp.join(format!("{FX_DIR}/fire/_lib.rs"));
+        fx.ed.sync_libs(&[]);
+        std::fs::write(&lib, [0xff, 0xfe]).unwrap();
+        assert!(fx.ed.sync_libs(std::slice::from_ref(&lib)));
+        let bad = Some(crate::edit::hash(&[0xff, 0xfe]));
+        assert!(!fx.ed.on_disk_changes(&[Change { path: lib.clone(), hash: bad }]).rebuild, "still unreadable");
+        std::fs::write(&lib, "pub fn helper() {}\n").unwrap();
+        let h = Some(crate::edit::hash(b"pub fn helper() {}\n"));
+        assert!(fx.ed.on_disk_changes(&[Change { path: lib.clone(), hash: h }]).rebuild);
+        std::fs::write(&lib, "pub fn helper() { }\n").unwrap();
+        let h = Some(crate::edit::hash(b"pub fn helper() { }\n"));
+        assert!(fx.ed.on_disk_changes(&[Change { path: lib, hash: h }]).rebuild, "now loaded, edits rebuild");
     }
 
     #[test]

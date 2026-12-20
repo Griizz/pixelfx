@@ -275,7 +275,6 @@ fn from_metadata(meta: &Value) -> Result<Project, Problem> {
     let name = packages
         .iter()
         .find(|q| Path::new(q["manifest_path"].as_str().unwrap_or_default()) == root_manifest)
-        .or_else(|| meta["resolve"]["root"].as_str().and_then(by_id))
         .map(name_of)
         .or_else(|| root.file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_else(|| "project".into());
@@ -342,6 +341,19 @@ mod tests {
         assert_eq!((lib.package.as_str(), lib.ident.as_str()), ("game-fx", "game_fx"));
         assert_eq!(lib.dep, format!("{{ path = {:?} }}", tmp.join("fx").display().to_string()));
         assert!(p.effects_lib.is_none());
+    }
+
+    #[test]
+    fn a_virtual_workspace_is_named_by_its_folder_from_any_entry_point() {
+        let tmp = Tmp::new("project-virtual");
+        game(&tmp, &["fx"]);
+        let mut m = meta(tmp.path(), &[("a", "a", &["cdylib"]), ("game-fx", "fx", &["lib"])], true);
+        let first = from_metadata(&m).unwrap().name;
+        m["resolve"]["root"] = json!("path+file:///game-fx#0.1.0");
+        assert_eq!(from_metadata(&m).unwrap().name, first);
+        m["resolve"]["root"] = json!(null);
+        assert_eq!(from_metadata(&m).unwrap().name, first);
+        assert_eq!(first, tmp.path().file_name().unwrap().to_string_lossy());
     }
 
     #[test]

@@ -91,7 +91,18 @@ pub fn root() -> String {
 }
 /// A game's effects directory: `$PIXELFX_FX_DIR` when set and non-empty.
 pub fn project_fx_dir() -> Option<String> {
-    std::env::var("PIXELFX_FX_DIR").ok().filter(|s| !s.is_empty()).map(|s| resolve(&s))
+    match fx_dir_value(std::env::var_os("PIXELFX_FX_DIR")) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    }
+}
+/// The value of `$PIXELFX_FX_DIR`: a value that is not UTF-8 is an error, never "unset".
+fn fx_dir_value(v: Option<std::ffi::OsString>) -> Result<Option<String>, &'static str> {
+    let Some(v) = v.filter(|s| !s.is_empty()) else { return Ok(None) };
+    v.into_string().map(|s| Some(resolve(&s))).map_err(|_| "PIXELFX_FX_DIR is not valid UTF-8")
 }
 pub fn fx_dir() -> String {
     project_fx_dir().unwrap_or_else(|| pjoin(&[&root(), "crates", "pixelfx-effects", "src", "fx"]))
@@ -904,5 +915,20 @@ mod tests {
         let left: Vec<bool> = names.iter().map(|n| dir.join(n).exists()).collect();
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(left, [true, true, true, false, false]);
+    }
+}
+
+#[cfg(test)]
+mod fx_dir_tests {
+    use super::*;
+    use std::ffi::OsString;
+
+    #[test]
+    fn a_non_utf8_fx_dir_is_an_error_not_unset() {
+        use std::os::unix::ffi::OsStringExt;
+        assert_eq!(fx_dir_value(None), Ok(None));
+        assert_eq!(fx_dir_value(Some(OsString::new())), Ok(None));
+        assert_eq!(fx_dir_value(Some("/g/fx".into())), Ok(Some("/g/fx".into())));
+        assert!(fx_dir_value(Some(OsString::from_vec(vec![b'/', 0xff]))).is_err());
     }
 }
