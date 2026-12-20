@@ -18,7 +18,7 @@ use crate::store::{self, Store};
 use crate::create::{self, Creation, Dialog, FolderDialog, NewEffect, Reference, Step};
 use crate::describe::Describe;
 use crate::host_bridge::{self, Bridge, Call, CaptureQueue, Envelope, Reply};
-use crate::host_tools::{agent_prompt, HelperItem, HelperUser, HelperView, Limits, Snapshot, Waiting};
+use crate::host_tools::{agent_prompt, Elsewhere, HelperItem, HelperUser, HelperView, Limits, Snapshot, Waiting};
 use crate::rpc::SpawnConfig;
 use crate::turn;
 use crate::editor::{Commit, Editor};
@@ -30,7 +30,7 @@ use crate::project::{Kind, Project};
 use crate::projects::{self, Recent};
 use crate::scan::{tree, EffectEntry, Tree};
 use crate::session::{Request, Session, Update};
-use crate::state::{seed_from, PreviewState, Selection};
+use crate::state::{commit_touched_sources, seed_from, selection_after_rescan, sources_touched, tool_view, PreviewState, Selection, ToolView};
 use crate::view::{device_zoom, fit_zoom, logical_size, png_from_pnm, upscale_pnm, MAX_ZOOM};
 use crate::watch::{Watcher, DEBOUNCE};
 use serde_json::Value;
@@ -415,10 +415,12 @@ impl Studio {
             let now = c.hash.map(|_| std::fs::read(&c.path).is_ok_and(|b| crate::scan::is_draft_bytes(&b)));
             crate::state::tree_changed(before, before.is_none() && known(&c.path), now)
         };
+        // whatever the batch holds, the helpers' map is read again (a rescan that finds the tree equal does not)
+        if sources_touched(&self.project.fx_dir, changes) {
+            self.fx_rev += 1;
+        }
         if changes.iter().any(|c| c.is_folder() || (is_tree_file(&c.path) && tree_changed(c))) {
             self.rescan();
-        } else if changes.iter().any(|c| is_tree_file(&c.path)) {
-            self.fx_rev += 1;
         }
         if fx.buffer_replaced {
             self.source_gen += 1;
@@ -526,6 +528,10 @@ impl Studio {
 
     /// What a write did to the preview and the views.
     fn after_commit(&mut self, c: Commit, cx: &mut Context<Self>) {
+        // Studio's own writes are not reported by the watcher
+        if commit_touched_sources(&c) {
+            self.sources_changed();
+        }
         match c {
             Commit::Nothing => {}
             Commit::Written { rebuild, .. } => {
@@ -694,10 +700,11 @@ impl Studio {
     pub fn revert(&mut self, n: u32, force: bool, cx: &mut Context<Self>) {
         match self.editor.revert(n, force) {
             Ok(r) => {
+                self.sources_changed();
                 self.notice = Some(format!("Reverted entry {n}: {} restored, {} removed{}.", r.restored.len(), r.removed.len(), match r.index {
-                    crate::history::Indexed::Ran => ", index rewritten",
-                    crate::history::Indexed::Failed(_) => ", index NOT rewritten (run `pixelfx index`)",
-                    crate::history::Indexed::NotNeeded => "",
+                    crate::history::Indexed::Ran => ", index rewritten".to_string(),
+                    crate::history::Indexed::Failed(_) => format!(", index NOT rewritten (run `{}`)", crate::host_tools::index_command(&self.project)),
+                    crate::history::Indexed::NotNeeded => String::new(),
                 }));
                 if !r.removed.is_empty() || r.restored.iter().any(|p| !self.entries.iter().any(|e| e.path.ends_with(p))) {
                     self.rescan();
@@ -770,6 +777,7 @@ impl Studio {
             }
             Cmd::Folder(path) => match create::make_folder(&self.project, &self.tree, &path) {
                 Ok(()) => {
+                    self.sources_changed();
                     self.rescan();
                     self.last_creation = Some(format!("made folder {path}"));
                     cx.notify();
@@ -884,6 +892,7 @@ impl Studio {
         match create::make_folder(&self.project, &self.tree, &path) {
             Ok(()) => {
                 self.folder_dialog = None;
+                self.sources_changed();
                 self.rescan();
                 if self.folds.reveal(&format!("{path}/_")) {
                     self.save_folds();
@@ -974,6 +983,7 @@ impl Studio {
     fn create_effect(&mut self, req: NewEffect) -> Result<(), create::StartError> {
         let c = Creation::start(&mut self.editor, &self.project, &mut self.sessions, req)?;
         self.chat_hint = c.warning().map(str::to_string);
+        self.sources_changed();
         self.rescan();
         self.selection = Some(Selection::Effect(c.id().to_string()));
         self.sessions.open(c.id());
@@ -1005,6 +1015,7 @@ impl Studio {
         match creation.step(&self.entries, self.sessions.turn_active(&id)) {
             Step::Waiting => false,
             Step::Written => {
+                self.sources_changed();
                 self.creation = None;
                 self.last_creation = Some(format!("created {id}"));
                 true
@@ -1070,7 +1081,21 @@ impl Studio {
             let _ = reply.send(r);
             return;
         }
+        // the open effect's state answers only for the selection that is that effect
+        let view = tool_view(self.selection.as_ref(), self.selection_is_draft(), self.editor.id(), self.state.id.as_deref());
+        if view != ToolView::Open && matches!(call, Call::Set(_) | Call::Capture { .. } | Call::Seek(_) | Call::Play(_)) {
+            let _ = reply.send(Reply::Failed("The selected effect is not the one open in the preview, so Studio's tools cannot act on it. Your file edits still work; the author opens the effect from the effects list.".to_string()));
+            return;
+        }
         let answer = match call {
+            Call::CheckCrate { cancel } => {
+                let project = self.project.clone();
+                std::thread::spawn(move || {
+                    let r = if cancel.is_cancelled() { Reply::Failed("Cancelled.".into()) } else { Reply::Built(Box::new(host_bridge::check_crate_build(&project, &cancel))) };
+                    let _ = reply.send(r);
+                });
+                return;
+            }
             // a helper's users come from the background map: the answer waits for the map of this revision
             Call::Snapshot if matches!(self.selection, Some(Selection::Helper(_))) && !self.helpers.is_current(self.fx_rev) => {
                 self.snapshot_waiters.push((shown, reply));
@@ -1185,9 +1210,15 @@ impl Studio {
 
     /// What `studio_state` and the handlers read: the open effect, or the helper or draft selected instead.
     fn tool_snapshot(&self) -> Snapshot {
-        match &self.selection {
-            Some(Selection::Helper(lib)) => Snapshot { helper: Some(self.helper_view(lib)), ..Snapshot::default() },
-            Some(Selection::Effect(id)) if self.is_draft(id) => Snapshot { waiting: Some(Waiting { id: id.clone(), path: self.draft_rel(id) }), ..Snapshot::default() },
+        let view = tool_view(self.selection.as_ref(), self.selection_is_draft(), self.editor.id(), self.state.id.as_deref());
+        match (&self.selection, view) {
+            (Some(Selection::Helper(lib)), _) => Snapshot { helper: Some(self.helper_view(lib)), ..Snapshot::default() },
+            (Some(Selection::Effect(id)), ToolView::Draft) => Snapshot { waiting: Some(Waiting { id: id.clone(), path: self.draft_rel(id) }), ..Snapshot::default() },
+            (Some(Selection::Effect(id)), ToolView::Unavailable) => {
+                let path = self.rel_path(id);
+                Snapshot { effect: Some(crate::host_tools::EffectInfo { id: id.clone(), path: path.clone() }), elsewhere: Some(Elsewhere::new(id, &path, self.state.id.as_deref())), ..Snapshot::default() }
+            }
+            (None, _) => Snapshot::default(),
             _ => host_bridge::snapshot(&self.editor, &self.state, &self.project.root),
         }
     }
@@ -1203,14 +1234,29 @@ impl Studio {
     pub fn rescan(&mut self) {
         let now = tree(&self.project.fx_dir);
         if now != self.tree {
-            self.fx_rev += 1;
+            self.sources_changed();
             self.entries = now.effects().into_iter().cloned().collect();
             self.tree = now;
             let chain = self.editor.id().and_then(|id| self.entries.iter().find(|e| e.id == id)).map(|e| e.lib_paths.clone());
             if let Some(chain) = chain {
                 self.libs_changed |= self.editor.sync_libs(&chain);
             }
+            // a selected effect or `_lib.rs` that is gone does not stay selected
+            let kept = selection_after_rescan(self.selection.clone(), |id| self.entries.iter().any(|e| e.id == id), |p| self.tree.libs().iter().any(|(_, l)| *l == p), self.editor.id());
+            if kept != self.selection {
+                if let Some(sel) = &kept {
+                    let key = sel.key(&self.project.fx_dir);
+                    self.sessions.open(&key);
+                }
+                self.reveal_gen += 1;
+            }
+            self.selection = kept;
         }
+    }
+
+    /// The effect sources changed (Studio wrote them, or the watcher saw it): the helpers' map is read again.
+    fn sources_changed(&mut self) {
+        self.fx_rev += 1;
     }
 
     fn sync_sessions(&mut self) {

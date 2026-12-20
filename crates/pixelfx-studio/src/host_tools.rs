@@ -402,6 +402,10 @@ impl Snapshot {
     /// The line that starts each of the author's messages.
     pub fn context_header(&self) -> String {
         if let Some(h) = &self.helper {
+            if let Some(e) = &h.error {
+                let before = if h.last_users.is_empty() { "no users were known before it broke".to_string() } else { format!("before it broke it was used by {}", h.last_users.join(", ")) };
+                return format!("Studio context: helper file {} is selected; it does not parse ({e}), so its helpers and current users are unknown ({before}).", h.path);
+            }
             let users = h.users();
             let users = if users.is_empty() { "no effect uses it".to_string() } else { format!("used by {}", users.join(", ")) };
             let names: Vec<&str> = h.helpers.iter().map(|i| i.name.as_str()).collect();
@@ -529,6 +533,10 @@ pub trait StudioState: Send + Sync {
     fn play(&self, req: &PlayRequest) -> Result<(), String>;
     /// Builds the preview of `id` (not the open effect) and reports how it went. Does not change what the author sees.
     fn check_effect(&self, id: &str, cancel: &CancelToken) -> Result<Build, String>;
+    /// `cargo check` of the whole effects crate (`check_command`): what `studio_check` on a `_lib.rs` decides by.
+    fn check_crate(&self, _cancel: &CancelToken) -> Result<Build, String> {
+        Err("Studio cannot check the effects crate here.".into())
+    }
 }
 
 /// How long and how often the handlers wait.
@@ -644,7 +652,12 @@ fn state_tool(state: &dyn StudioState) -> Out {
         return Ok(vec![Content::text(json_text(&json!({"effect": snap.effect, "elsewhere": e})))]);
     }
     if let Some(h) = &snap.helper {
-        return Ok(vec![Content::text(json_text(&json!({"helper": h, "note": "A helper file is selected, not an effect: there is no preview. `studio_check` builds the effects that use it."})))]);
+        let note = if h.error.is_some() {
+            "A helper file is selected, not an effect: there is no preview. The file does not parse: its helpers and current users are unknown (`last_users` are the effects that used it before). `studio_check` compiles the whole effects crate."
+        } else {
+            "A helper file is selected, not an effect: there is no preview. `studio_check` compiles the whole effects crate."
+        };
+        return Ok(vec![Content::text(json_text(&json!({"helper": h, "note": note})))]);
     }
     if let Some(w) = &snap.waiting {
         return Ok(vec![Content::text(json_text(&json!({"waiting": w, "note": "The effect is a draft: its file is empty. Write it, then run `studio_check`."})))]);
@@ -680,7 +693,7 @@ fn check_tool(state: &dyn StudioState, limits: &Limits, cancel: &CancelToken) ->
         return Err(format!("The effect is empty: the agent has not written it yet (`{}`, {}).", w.id, w.path));
     }
     if let Some(h) = &first.helper {
-        return check_users(state, h, cancel);
+        return check_helper(state, h, cancel);
     }
     let snap = settle(state, limits, cancel)?;
     let mut s = snap.build.summary();
@@ -693,40 +706,75 @@ fn check_tool(state: &dyn StudioState, limits: &Limits, cancel: &CancelToken) ->
     Ok(vec![Content::text(s)])
 }
 
-/// `studio_check` with a helper file selected: the preview of every effect that uses it is built, one by one.
-fn check_users(state: &dyn StudioState, helper: &HelperView, cancel: &CancelToken) -> Out {
-    let mut users = helper.users();
-    let mut broken = None;
+/// Previews of a helper's users `studio_check` builds besides the crate check (each is a cargo build of its own).
+const USER_PREVIEWS: usize = 5;
+
+/// `studio_check` with a helper file selected: `cargo check` of the whole effects crate decides (the helper map is
+/// syntactic and does not know every effect that breaks). Then the previews of the first few users are built, one
+/// by one; a user that is gone is reported by itself and the others go on.
+fn check_helper(state: &dyn StudioState, helper: &HelperView, cancel: &CancelToken) -> Out {
+    let crate_build = state.check_crate(cancel)?;
+    let mut failed = usize::from(crate_build.status != BuildStatus::Ok);
+    let mut lines = Vec::new();
     if let Some(e) = &helper.error {
-        broken = Some(e);
+        failed = failed.max(1);
+        lines.push(format!("{} does not parse: {e}", helper.path));
+    }
+    let mut users = helper.users();
+    if helper.error.is_some() {
         for u in &helper.last_users {
             if !users.contains(&u.as_str()) {
                 users.push(u);
             }
         }
     }
-    if users.is_empty() && broken.is_none() {
-        return Ok(vec![Content::text(format!("No effect uses {}: nothing to build.", helper.path))]);
-    }
-    let mut lines = Vec::new();
-    let mut failed = 0;
-    for id in &users {
+    let mut user_lines = Vec::new();
+    let mut user_failed = 0;
+    for id in users.iter().take(USER_PREVIEWS) {
         if cancel.is_cancelled() {
             return Err("Cancelled while building the effects that use the helper.".into());
         }
-        let build = state.check_effect(id, cancel)?;
-        if build.status != BuildStatus::Ok {
-            failed += 1;
+        match state.check_effect(id, cancel) {
+            Ok(b) => {
+                user_failed += usize::from(b.status != BuildStatus::Ok);
+                user_lines.push(format!("{id}: {}", b.summary()));
+            }
+            Err(_) if cancel.is_cancelled() => return Err("Cancelled while building the effects that use the helper.".into()),
+            Err(why) => {
+                user_failed += 1;
+                user_lines.push(format!("{id}: could not be built: {why}"));
+            }
         }
-        lines.push(format!("{id}: {}", build.summary()));
     }
-    if let Some(e) = broken {
-        failed += 1;
-        lines.insert(0, format!("{} does not parse: {e}", helper.path));
-        let known = if users.is_empty() { "No users were known before it broke.".to_string() } else { format!("Built the {} effect(s) that used it before.", users.len()) };
-        return Ok(vec![Content::text(format!("Check failed: {} does not parse. {known} {failed} failed.\n{}", helper.path, lines.join("\n")))]);
+    let cmd = "`cargo check` of the whole effects crate";
+    let head = match crate_build.status {
+        BuildStatus::Ok => format!("{cmd} passed{}.", crate_build.build_ms.map(|ms| format!(" in {:.1} s", ms / 1000.0)).unwrap_or_default()),
+        _ => {
+            let mut s = format!("{cmd} failed.");
+            for l in crate_build.summary().lines().skip(1) {
+                s += &format!("\n{l}");
+            }
+            if let Some(m) = &crate_build.message {
+                s += &format!("\n  {m}");
+            }
+            s
+        }
+    };
+    let verdict = if failed == 0 { "Check ok" } else { "Check failed" };
+    let mut out = format!("{verdict}: {head}");
+    for l in &lines {
+        out += &format!("\n{l}");
     }
-    Ok(vec![Content::text(format!("Built the {} effect(s) that use {}: {failed} failed.\n{}", users.len(), helper.path, lines.join("\n")))])
+    if !users.is_empty() {
+        let note = if helper.error.is_some() { "that used the helper before it broke" } else { "that use the helper" };
+        out += &format!("\nPreviews of the effects {note} ({} of {} built, {user_failed} failed):", user_lines.len(), users.len());
+        for l in &user_lines {
+            out += &format!("\n{l}");
+        }
+    } else if helper.error.is_none() {
+        out += "\nNo effect uses the helper file, as far as Studio can tell.";
+    }
+    Ok(vec![Content::text(out)])
 }
 
 fn open_tool(state: &dyn StudioState, limits: &Limits, args: &Value, cancel: &CancelToken) -> Out {
@@ -1100,6 +1148,8 @@ mod tests {
         shot_size: (usize, usize),
         set_outcome: Mutex<SetOutcome>,
         refuse_open: Option<&'static str>,
+        /// What the crate check reports: empty is a pass.
+        crate_errors: Mutex<Vec<Diag>>,
     }
 
     fn option(key: &str, kind: OptionKind, value: Value) -> OptionInfo {
@@ -1132,7 +1182,7 @@ mod tests {
 
     impl Fake {
         fn new() -> Fake {
-            Fake { snap: Mutex::new(snap()), building_for: AtomicUsize::new(0), calls: Mutex::new(Vec::new()), shot_size: (16, 20), set_outcome: Mutex::new(SetOutcome::default()), refuse_open: None }
+            Fake { snap: Mutex::new(snap()), building_for: AtomicUsize::new(0), calls: Mutex::new(Vec::new()), shot_size: (16, 20), set_outcome: Mutex::new(SetOutcome::default()), refuse_open: None, crate_errors: Mutex::new(Vec::new()) }
         }
         fn calls(&self) -> Vec<String> {
             self.calls.lock().unwrap().clone()
@@ -1187,7 +1237,15 @@ mod tests {
         }
         fn check_effect(&self, id: &str, _cancel: &CancelToken) -> Result<Build, String> {
             self.log(format!("check {id}"));
+            if id.contains("gone") {
+                return Err(format!("There is no effect `{id}`."));
+            }
             Ok(if id.contains("broken") { Build { status: BuildStatus::Failed, errors: vec![Diag { file: Some("x.rs".into()), line: 3, column: 1, message: "bad".into() }], ..Build::default() } } else { Build { status: BuildStatus::Ok, ..Build::default() } })
+        }
+        fn check_crate(&self, _cancel: &CancelToken) -> Result<Build, String> {
+            self.log("crate".into());
+            let errors = self.crate_errors.lock().unwrap().clone();
+            Ok(Build { status: if errors.is_empty() { BuildStatus::Ok } else { BuildStatus::Failed }, errors, ..Build::default() })
         }
     }
 
@@ -1323,18 +1381,74 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_helper_file_that_does_not_parse_fails_the_check() {
-        let fake = Fake::new();
+    fn broken_helper() -> HelperView {
         let mut broken = helper_view();
         broken.helpers.clear();
         broken.error = Some("fire/_lib.rs:4: expected `;`".into());
+        broken
+    }
+
+    #[test]
+    fn a_helper_file_that_does_not_parse_is_never_called_unused() {
+        let fake = Fake::new();
+        let mut broken = broken_view_with_users(&["fire/torch"]);
         fake.snap.lock().unwrap().helper = Some(broken.clone());
-        let r = call(&fake, CHECK, json!({}));
-        assert!(text(&r).contains("does not parse") && text(&r).contains("fire/_lib.rs:4") && !text(&r).contains("nothing to build"), "{}", text(&r));
-        broken.last_users = vec!["fire/torch".into()];
+        let h = fake.snap.lock().unwrap().context_header();
+        assert!(h.contains("does not parse") && h.contains("fire/_lib.rs:4") && h.contains("used by fire/torch") && !h.contains("none") && !h.contains("no effect uses it"), "{h}");
+        broken.last_users.clear();
         fake.snap.lock().unwrap().helper = Some(broken);
-        assert!(text(&call(&fake, CHECK, json!({}))).contains("fire/torch:"));
+        let h = fake.snap.lock().unwrap().context_header();
+        assert!(h.contains("does not parse") && h.contains("unknown") && !h.contains("no effect uses it"), "{h}");
+        let t = text(&call(&fake, STATE, json!({})));
+        assert!(t.contains("does not parse") && t.contains("expected"), "{t}");
+    }
+
+    fn broken_view_with_users(users: &[&str]) -> HelperView {
+        let mut v = broken_helper();
+        v.last_users = users.iter().map(|s| s.to_string()).collect();
+        v
+    }
+
+    #[test]
+    fn a_helper_file_that_does_not_parse_fails_the_check_and_still_checks_the_known_users() {
+        let fake = Fake::new();
+        fake.snap.lock().unwrap().helper = Some(broken_helper());
+        let r = call(&fake, CHECK, json!({}));
+        assert!(text(&r).starts_with("Check failed") && text(&r).contains("does not parse") && text(&r).contains("fire/_lib.rs:4"), "{}", text(&r));
+        // a user that was renamed or deleted since is reported by itself, the others are still checked
+        fake.snap.lock().unwrap().helper = Some(broken_view_with_users(&["fire/gone", "fire/torch"]));
+        let t = text(&call(&fake, CHECK, json!({})));
+        assert!(t.starts_with("Check failed") && t.contains("fire/gone: could not be built") && t.contains("fire/torch: Build ok") && t.contains("fire/_lib.rs:4"), "{t}");
+    }
+
+    #[test]
+    fn a_cancelled_helper_check_stops_instead_of_reporting_a_user_as_gone() {
+        let fake = Fake::new();
+        fake.snap.lock().unwrap().helper = Some(broken_view_with_users(&["fire/gone"]));
+        let cancel = CancelToken::default();
+        cancel.cancel();
+        let r = handle(&fake, &quick(), CHECK, &json!({}), &cancel);
+        assert!(r.is_error && text(&r).contains("Cancelled"), "{}", text(&r));
+    }
+
+    #[test]
+    fn a_helper_check_is_decided_by_the_crate_check_even_when_no_user_is_known() {
+        let fake = Fake::new();
+        {
+            let mut s = fake.snap.lock().unwrap();
+            s.effect = None;
+            let mut h = helper_view();
+            h.helpers.clear();
+            s.helper = Some(h);
+        }
+        // an effect the map does not know about breaks: the crate check says so
+        *fake.crate_errors.lock().unwrap() = vec![Diag { file: Some("fx/ice/frost.rs".into()), line: 7, column: 2, message: "cannot find function `ember`".into() }];
+        let t = text(&call(&fake, CHECK, json!({})));
+        assert!(t.starts_with("Check failed") && t.contains("fx/ice/frost.rs:7:2: cannot find function `ember`"), "{t}");
+        fake.crate_errors.lock().unwrap().clear();
+        let t = text(&call(&fake, CHECK, json!({})));
+        assert!(t.starts_with("Check ok") && t.contains("No effect uses"), "{t}");
+        assert_eq!(fake.calls(), ["crate", "crate"]);
     }
 
     #[test]
@@ -1395,8 +1509,8 @@ mod tests {
         let r = call(&fake, CHECK, json!({}));
         let t = text(&r);
         assert!(!r.is_error, "{t}");
-        assert_eq!(fake.calls(), ["check fire/torch", "check fire/broken-fan"]);
-        assert!(t.contains("2 effect(s)") && t.contains("1 failed") && t.contains("fire/broken-fan:") && t.contains("x.rs:3:1: bad"), "{t}");
+        assert_eq!(fake.calls(), ["crate", "check fire/torch", "check fire/broken-fan"]);
+        assert!(t.starts_with("Check ok") && t.contains("2 of 2 built, 1 failed") && t.contains("fire/broken-fan:") && t.contains("x.rs:3:1: bad"), "{t}");
         fake.snap.lock().unwrap().helper.as_mut().unwrap().helpers.clear();
         assert!(text(&call(&fake, CHECK, json!({}))).contains("No effect uses"));
     }

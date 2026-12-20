@@ -155,6 +155,7 @@ the toolkit, the painter API and the quality bar. Then:
    that teleport; it warns about drawing outside the canvas (`--extremes` also tries every control at min and max): widen the `extent` fn (or the `fit` of `reach!`) until it passes clean. Give a non-screen effect `canvas: reach!(extent)`, with an `extent(&Opts) -> Extent` built from `pixelfx::core::bounds` helpers; `fixed!` is for screen effects. Delete the draft files you didn't keep, then `pixelfx index` and rebuild.
    After changing shared code (the engine or a `_lib.rs` helper), `pixelfx review [category]` lists every effect (default look and seed 7, flat, plus layered default and act sheets; not option extremes) whose
    pixels moved against `main` and writes old | new | diff sheets to `records/review/index.html`.
+   In pixelfx Studio, the helper view and the preview read imports: `use super::lib_::name;` (and `super::super::lib_::*` chains), `crate::fx::<folder path>::<effect>::…` for a chained effect, one path per `use`. Avoid nested `{}` groups mixing helper and effect paths, a leading `::`, `use … as` aliases inside functions, and a fully written `crate::fx::…::lib_::x()` where a bare `x()` would do. `studio_check` on a `_lib.rs` compiles the whole effects crate.
 
 What to look for, and the usual fix:
 

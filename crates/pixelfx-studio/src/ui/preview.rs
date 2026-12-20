@@ -138,12 +138,18 @@ fn helper_list(studio: &Entity<Studio>, lib: &std::path::Path, cx: &App) -> AnyE
             .gap_2()
             .child(Icon::new(IconName::BookOpen).small().text_color(c.primary))
             .child(div().text_sm().font_family("monospace").child(view.path.clone()))
-            .child(div().text_xs().text_color(c.muted_foreground).child(format!("{} helper{}", view.helpers.len(), if view.helpers.len() == 1 { "" } else { "s" }))),
+            .child(div().text_xs().text_color(c.muted_foreground).child(if view.error.is_some() { "helpers unknown".to_string() } else { format!("{} helper{}", view.helpers.len(), if view.helpers.len() == 1 { "" } else { "s" }) })),
     );
+    if let Some(e) = &view.error {
+        // a file that does not parse has no known helpers or users: never "none", whatever the last map said
+        col = col.child(div().text_sm().text_color(c.danger).child(format!("This file does not parse: {e}")));
+        let note = if view.last_users.is_empty() { "Its helpers and users are unknown until it parses again.".to_string() } else { format!("Its helpers and current users are unknown until it parses again. Before it broke it was used by {}.", view.last_users.join(", ")) };
+        col = col.child(div().text_xs().text_color(c.muted_foreground).child(note));
+    }
     if !current {
         col = col.child(div().text_xs().text_color(c.muted_foreground).child("Reading who uses what..."));
     }
-    if view.helpers.is_empty() && current {
+    if view.helpers.is_empty() && current && view.error.is_none() {
         col = col.child(div().text_sm().text_color(c.muted_foreground).child("This file defines no helpers."));
     }
     let mut n = 0usize;

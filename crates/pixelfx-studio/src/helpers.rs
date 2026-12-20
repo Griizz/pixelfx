@@ -737,11 +737,18 @@ impl HelperCache {
 
     /// Take in a map that is done, and start reading one for `rev` when the map is not for it and none is being read.
     /// True when a new map was swapped in.
+    /// The tree is copied only when a worker starts, not on the ticks where the map is current or being read.
     pub fn sync(&mut self, rev: u64, tree: &Tree) -> bool {
-        let tree = tree.clone();
-        self.sync_with(rev, move |tx| std::thread::Builder::new().name("helper-map".into()).spawn(move || {
-            let _ = tx.send(HelperMap::build(&tree));
-        }).map(drop))
+        self.sync_tree(rev, || tree.clone())
+    }
+
+    fn sync_tree(&mut self, rev: u64, copy: impl FnOnce() -> Tree) -> bool {
+        self.sync_with(rev, move |tx| {
+            let tree = copy();
+            std::thread::Builder::new().name("helper-map".into()).spawn(move || {
+                let _ = tx.send(HelperMap::build(&tree));
+            }).map(drop)
+        })
     }
 
     fn sync_with(&mut self, rev: u64, start: impl FnOnce(mpsc::Sender<HelperMap>) -> std::io::Result<()>) -> bool {
@@ -1100,6 +1107,32 @@ mod tests {
         tmp.put("fx/w/_lib.rs", "pub fn leaf() {}\n");
         sync(&mut cache, 4);
         assert_eq!((cache.map().error_of(&lib), cache.last_users(&lib)), (None, Vec::<String>::new()));
+    }
+
+    #[test]
+    fn the_tree_is_copied_only_when_a_map_is_started() {
+        let tmp = Tmp::new("hm-copy");
+        tmp.put("fx/w/_lib.rs", "pub fn leaf() {}\n");
+        let t = tree(&tmp.join("fx"));
+        let copies = std::cell::Cell::new(0);
+        let mut cache = HelperCache::default();
+        cache.sync_tree(1, || {
+            copies.set(copies.get() + 1);
+            t.clone()
+        });
+        assert_eq!(copies.get(), 1, "a revision nobody has read starts a worker");
+        // while it is read, a tick copies nothing
+        for _ in 0..3 {
+            cache.sync_tree(1, || panic!("copied while the map is being read"));
+        }
+        // a current map copies nothing either
+        let mut cache = HelperCache::default();
+        cache.sync_with(1, |tx| {
+            tx.send(HelperMap::default()).unwrap();
+            Ok(())
+        });
+        assert!(cache.sync_tree(1, || panic!("copied for a current map")));
+        assert!(!cache.sync_tree(1, || panic!("copied for a current map")));
     }
 
     #[test]

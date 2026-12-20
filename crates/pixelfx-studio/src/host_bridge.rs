@@ -69,6 +69,31 @@ pub fn check_build(project: &crate::project::Project, entry: &crate::scan::Effec
     }
 }
 
+/// `studio_check` of a helper file: `cargo check` of the whole effects crate. Its errors are the crate's (files of
+/// any effect or `_lib.rs`, `index.rs`); a check that could not run or died without a diagnostic says why in `message`.
+pub fn check_crate_build(project: &crate::project::Project, cancel: &CancelToken) -> Build {
+    let failed = |errors: Vec<BuildError>, message: Option<String>, build_ms: Option<f64>| Build { status: BuildStatus::Failed, errors: errors.iter().map(|e| diag(&project.root, e)).collect(), message, build_ms, ..Build::default() };
+    match crate::preview::check_crate(project, || cancel.is_cancelled()) {
+        Err(e) => failed(Vec::new(), Some(format!("could not start cargo: {e}")), None),
+        Ok(r) => {
+            let ms = r.elapsed.as_secs_f64() * 1000.0;
+            if r.success {
+                return Build { status: BuildStatus::Ok, build_ms: Some(ms), ..Build::default() };
+            }
+            let errors: Vec<BuildError> = r.errors().map(|d| BuildError { file: d.file.clone(), line: d.line, column: d.column, message: d.message.clone() }).collect();
+            let message = if r.cancelled {
+                Some("cancelled".to_string())
+            } else if errors.is_empty() {
+                let tail: Vec<&str> = r.stderr.lines().rev().take(12).collect();
+                Some(tail.into_iter().rev().collect::<Vec<_>>().join("\n"))
+            } else {
+                None
+            };
+            failed(errors, message, Some(ms))
+        }
+    }
+}
+
 /// What `studio_state` says: the open effect, the playhead, the view, the options and controls, the build and what is
 /// unsaved. `repo` shortens the paths.
 pub fn snapshot(editor: &Editor, state: &PreviewState, repo: &Path) -> Snapshot {
@@ -382,6 +407,8 @@ pub enum Call {
     Play(PlayRequest),
     /// Build the preview of another effect (a user of the selected helper).
     CheckEffect { id: String, cancel: CancelToken },
+    /// `cargo check` of the whole effects crate (`check_crate_build`), on a thread of its own.
+    CheckCrate { cancel: CancelToken },
 }
 
 #[derive(Debug)]
@@ -518,6 +545,13 @@ impl StudioState for Bridge {
 
     fn check_effect(&self, id: &str, cancel: &CancelToken) -> Result<Build, String> {
         match self.ask(Call::CheckEffect { id: id.to_string(), cancel: cancel.clone() }, Instant::now() + CHECK_BUILD, cancel)? {
+            Reply::Built(b) => Ok(*b),
+            other => Err(format!("Unexpected answer from Studio: {other:?}")),
+        }
+    }
+
+    fn check_crate(&self, cancel: &CancelToken) -> Result<Build, String> {
+        match self.ask(Call::CheckCrate { cancel: cancel.clone() }, Instant::now() + CHECK_BUILD, cancel)? {
             Reply::Built(b) => Ok(*b),
             other => Err(format!("Unexpected answer from Studio: {other:?}")),
         }
@@ -865,7 +899,7 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
                     Call::Capture { .. } => Reply::Shots(vec![Shot { frame, plane: Plane::Composite, w: 1, h: 1, rgba: vec![0; 4] }]),
                     Call::Set(_) => Reply::Set(SetOutcome::default()),
                     Call::EffectIds => Reply::Ids(vec!["a/b".into()]),
-                    Call::CheckEffect { .. } => Reply::Built(Box::new(Build { status: BuildStatus::Ok, ..Build::default() })),
+                    Call::CheckEffect { .. } | Call::CheckCrate { .. } => Reply::Built(Box::new(Build { status: BuildStatus::Ok, ..Build::default() })),
                     Call::Open(id) if id == "no/such" => Reply::Failed("no such effect".into()),
                     Call::Open(_) | Call::Seek(_) | Call::Play(_) => Reply::Done,
                 });
@@ -888,8 +922,9 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
         bridge.seek(2).unwrap();
         bridge.play(&PlayRequest { playing: Some(true), ..PlayRequest::default() }).unwrap();
         assert_eq!(bridge.check_effect("a/b", &CancelToken::default()).unwrap().status, BuildStatus::Ok);
+        assert_eq!(bridge.check_crate(&CancelToken::default()).unwrap().status, BuildStatus::Ok);
         drop(bridge);
-        assert_eq!(ui.join().unwrap(), ["Snapshot", "Capture", "Set", "EffectIds", "Open", "Open", "Seek", "Play", "CheckEffect"]);
+        assert_eq!(ui.join().unwrap(), ["Snapshot", "Capture", "Set", "EffectIds", "Open", "Open", "Seek", "Play", "CheckEffect", "CheckCrate"]);
     }
 
     #[test]

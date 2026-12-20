@@ -47,6 +47,63 @@ impl Selection {
     }
 }
 
+/// What the agent's tools may say about the selection, from what the preview and the editor have open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolView {
+    /// The selected effect is the open one: its state is the answer.
+    Open,
+    /// A `_lib.rs` is selected.
+    Helper,
+    /// The selected effect is a placeholder the agent has not written yet.
+    Draft,
+    /// The selection is an effect that is not the open one, or nothing is selected: nothing of the open effect is its.
+    Unavailable,
+}
+
+/// Which view the tools answer with: the open effect's state belongs to the selection only when it is that effect.
+pub fn tool_view(selection: Option<&Selection>, draft: bool, editor_id: Option<&str>, preview_id: Option<&str>) -> ToolView {
+    match selection {
+        None => ToolView::Unavailable,
+        Some(Selection::Helper(_)) => ToolView::Helper,
+        Some(Selection::Effect(_)) if draft => ToolView::Draft,
+        Some(Selection::Effect(id)) => {
+            if preview_id == Some(id.as_str()) && editor_id.is_none_or(|e| e == id) {
+                ToolView::Open
+            } else {
+                ToolView::Unavailable
+            }
+        }
+    }
+}
+
+/// The selection once the list was read again: one whose effect or `_lib.rs` is gone moves to the open effect when
+/// that is still listed, else it is cleared (the chat, the tools and the turn lock must not stay with a file that is
+/// not there).
+pub fn selection_after_rescan(selection: Option<Selection>, effect_listed: impl Fn(&str) -> bool, lib_listed: impl Fn(&Path) -> bool, open: Option<&str>) -> Option<Selection> {
+    let gone = match &selection {
+        Some(Selection::Effect(id)) => !effect_listed(id),
+        Some(Selection::Helper(p)) => !lib_listed(p),
+        None => false,
+    };
+    if gone {
+        open.filter(|id| effect_listed(id)).map(|id| Selection::Effect(id.to_string()))
+    } else {
+        selection
+    }
+}
+
+/// Whether `changes` touch the effects tree: any file or folder under `fx_dir` may change what a helper defines or
+/// who uses it, so the helpers' map is stale.
+pub fn sources_touched(fx_dir: &Path, changes: &[crate::watch::Change]) -> bool {
+    changes.iter().any(|c| c.path.starts_with(fx_dir))
+}
+
+/// Whether a write left effect sources different (or possibly different) from what the helpers' map was read from.
+pub fn commit_touched_sources(c: &crate::editor::Commit) -> bool {
+    use crate::editor::Commit;
+    matches!(c, Commit::Written { .. } | Commit::Stale | Commit::Failed(_))
+}
+
 /// Whether a changed file of the effects tree changes the tree: `before` is the draft state the list has of an effect
 /// file (`None`: not listed), `is_helper` that it is a known `_lib.rs`, `now` its draft state on disk (`None`: gone).
 /// A file that came, went or turned into (or out of) a draft does; a changed helper only changes who uses what.
@@ -502,6 +559,47 @@ pub fn seed_from(entropy: u64) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_tools_speak_for_the_selection_only_when_it_is_the_open_effect() {
+        let fx = Selection::Effect("a/b".into());
+        assert_eq!(tool_view(Some(&fx), false, Some("a/b"), Some("a/b")), ToolView::Open);
+        assert_eq!(tool_view(Some(&fx), false, None, Some("a/b")), ToolView::Open, "its file could not be read");
+        assert_eq!(tool_view(Some(&fx), false, Some("a/c"), Some("a/c")), ToolView::Unavailable, "another effect is open");
+        assert_eq!(tool_view(Some(&fx), false, Some("a/b"), Some("a/c")), ToolView::Unavailable, "the preview is on another");
+        assert_eq!(tool_view(Some(&Selection::Effect("a/d".into())), true, Some("a/b"), Some("a/b")), ToolView::Draft);
+        assert_eq!(tool_view(Some(&Selection::Helper("x/_lib.rs".into())), false, Some("a/b"), Some("a/b")), ToolView::Helper);
+        assert_eq!(tool_view(None, false, Some("a/b"), Some("a/b")), ToolView::Unavailable, "nothing selected");
+    }
+
+    #[test]
+    fn a_selection_whose_file_vanished_moves_to_the_open_effect_or_is_cleared() {
+        let listed = |id: &str| id == "a/b";
+        let lib = |p: &Path| p == Path::new("/fx/x/_lib.rs");
+        let draft = Some(Selection::Effect("a/draft".into()));
+        assert_eq!(selection_after_rescan(draft.clone(), listed, lib, Some("a/b")), Some(Selection::Effect("a/b".into())));
+        assert_eq!(selection_after_rescan(draft, listed, lib, Some("a/gone")), None, "the open effect is gone too");
+        assert_eq!(selection_after_rescan(Some(Selection::Effect("a/b".into())), listed, lib, None), Some(Selection::Effect("a/b".into())));
+        assert_eq!(selection_after_rescan(Some(Selection::Helper("/fx/y/_lib.rs".into())), listed, lib, None), None);
+        assert_eq!(selection_after_rescan(Some(Selection::Helper("/fx/x/_lib.rs".into())), listed, lib, None), Some(Selection::Helper("/fx/x/_lib.rs".into())));
+        assert_eq!(selection_after_rescan(None, listed, lib, Some("a/b")), None);
+    }
+
+    #[test]
+    fn what_studio_writes_or_the_watcher_sees_under_the_effects_tree_makes_the_helper_map_stale() {
+        use crate::editor::{Blocked, Commit};
+        use crate::watch::Change;
+        assert!(commit_touched_sources(&Commit::Written { entry: Some(1), rebuild: false }));
+        assert!(commit_touched_sources(&Commit::Stale) && commit_touched_sources(&Commit::Failed("disk full".into())));
+        assert!(!commit_touched_sources(&Commit::Nothing) && !commit_touched_sources(&Commit::Blocked(Blocked::Unsaved)));
+        let fx = Path::new("/g/fx");
+        let change = |p: &str| Change { path: PathBuf::from(p), hash: Some(1) };
+        // a folder together with a helper edit is still a batch that touched the tree
+        let folder = Change { path: PathBuf::from("/g/fx/melee"), hash: None };
+        assert!(sources_touched(fx, &[folder, change("/g/fx/melee/_lib.rs")]));
+        assert!(sources_touched(fx, &[change("/g/fx/fire/_lib.rs")]));
+        assert!(!sources_touched(fx, &[change("/g/other/x.rs")]));
+    }
+
     #[test]
     fn a_file_turning_into_or_out_of_a_draft_changes_the_tree_but_an_edit_does_not() {
         assert!(tree_changed(Some(true), false, Some(false)), "the draft got content");

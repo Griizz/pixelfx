@@ -453,31 +453,70 @@ impl Preview {
     /// Start `cargo build` of the crate. The child can be killed with `Build::cancel`; Cargo releases its lock when
     /// the process dies.
     pub fn spawn_build(&self) -> std::io::Result<Build> {
-        let mut cmd = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
-        cmd.args(["build", "--message-format=json", "--offline"])
-            .current_dir(&self.dir)
-            .env("CARGO_TARGET_DIR", &self.target_dir)
-            .env("CARGO_TERM_PROGRESS_WHEN", "never")
-            .env_remove("CARGO_MANIFEST_DIR")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut child = cmd.spawn()?;
-        let out = child.stdout.take().expect("piped");
-        let err = child.stderr.take().expect("piped");
-        let mapping = self.mapping.clone();
-        Ok(Build {
-            child,
-            started: Instant::now(),
-            cancelled: false,
-            stdout: std::thread::spawn(move || parse_cargo_output(BufReader::new(out), &mapping)),
-            stderr: std::thread::spawn(move || {
-                let mut s = String::new();
-                let _ = BufReader::new(err).read_to_string(&mut s);
-                s
-            }),
-        })
+        spawn_cargo("build", &self.dir, &self.target_dir, self.mapping.clone(), &[])
     }
+}
+
+/// Start a cargo subcommand with JSON messages. Every cargo child of Studio runs with `CARGO_INCREMENTAL=1`: cargo
+/// does not turn incremental compilation on for a profile by itself here, and a one-line edit would recompile the
+/// whole crate.
+fn spawn_cargo(sub: &str, dir: &Path, target_dir: &Path, mapping: Arc<Mapping>, extra: &[&str]) -> std::io::Result<Build> {
+    let mut cmd = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    cmd.arg(sub)
+        .args(["--message-format=json", "--offline"])
+        .args(extra)
+        .current_dir(dir)
+        .env("CARGO_TARGET_DIR", target_dir)
+        .env("CARGO_INCREMENTAL", "1")
+        .env("CARGO_TERM_PROGRESS_WHEN", "never")
+        .env_remove("CARGO_MANIFEST_DIR")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn()?;
+    let out = child.stdout.take().expect("piped");
+    let err = child.stderr.take().expect("piped");
+    Ok(Build {
+        child,
+        started: Instant::now(),
+        cancelled: false,
+        stdout: std::thread::spawn(move || parse_cargo_output(BufReader::new(out), &mapping)),
+        stderr: std::thread::spawn(move || {
+            let mut s = String::new();
+            let _ = BufReader::new(err).read_to_string(&mut s);
+            s
+        }),
+    })
+}
+
+/// `cargo check -p <the effects crate>` in the project's workspace: every effect file and `_lib.rs` of the crate,
+/// `index.rs` included, whatever a helper map says about who uses what. Diagnostics carry the real files (absolute).
+/// `cancelled` is polled while it runs; true kills the check.
+pub fn check_crate(project: &Project, cancelled: impl Fn() -> bool) -> std::io::Result<BuildResult> {
+    let mut b = spawn_cargo("check", &project.root, &shared_target_dir(&project.root), Arc::new(Mapping { files: Vec::new() }), &["-p", &project.fx_package])?;
+    while b.child.try_wait()?.is_none() {
+        if cancelled() {
+            b.cancel();
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let mut r = b.finish();
+    for d in &mut r.diagnostics {
+        if let Some(f) = d.file.as_mut().filter(|f| f.is_relative()) {
+            *f = project.root.join(&*f);
+        }
+        if let Some(f) = &d.file {
+            d.source = if !f.starts_with(&project.fx_dir) {
+                Source::Other
+            } else if f.file_name().is_some_and(|n| n == "_lib.rs") {
+                Source::Lib
+            } else {
+                Source::Effect
+            };
+        }
+    }
+    Ok(r)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
