@@ -167,9 +167,7 @@ fn helper_list(studio: &Entity<Studio>, lib: &std::path::Path, cx: &App) -> AnyE
             for r in users_tree::rows(&users) {
                 n += 1;
                 t = t.child(match r {
-                    UserRow::Folder { name, depth } => tree::row(("helper-user-folder", n), depth, cx)
-                        .cursor_default()
-                        .hover(|s| s)
+                    UserRow::Folder { name, depth } => tree::inert_row(("helper-user-folder", n), depth, cx)
                         .text_color(c.foreground)
                         .child(tree::chevron(false, cx))
                         .child(tree::folder_icon(false, cx))

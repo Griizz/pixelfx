@@ -12,8 +12,14 @@ const SLOT: f32 = 16.;
 
 /// A row at `depth` with its guide lines and left padding; the caller adds the content and the click.
 pub fn row(id: impl Into<ElementId>, depth: usize, cx: &App) -> Stateful<gpui_kit::Div> {
+    let hover = cx.theme().colors.list_hover;
+    inert_row(id, depth, cx).cursor_pointer().hover(move |s| s.bg(hover))
+}
+
+/// A row like `row` that does not react to the pointer (no hover, default cursor). gpui allows one hover style per element.
+pub fn inert_row(id: impl Into<ElementId>, depth: usize, cx: &App) -> Stateful<gpui_kit::Div> {
     let c = cx.theme().colors;
-    let mut r = div().id(id).relative().flex().flex_row().items_center().gap_1().h(px(ROW_HEIGHT)).w_full().flex_none().pl(px(BASE + INDENT * depth as f32)).pr_2().text_sm().cursor_pointer().hover(|s| s.bg(c.list_hover));
+    let mut r = div().id(id).relative().flex().flex_row().items_center().gap_1().h(px(ROW_HEIGHT)).w_full().flex_none().pl(px(BASE + INDENT * depth as f32)).pr_2().text_sm();
     for level in 0..depth {
         r = r.child(div().absolute().top_0().bottom_0().left(px(BASE + INDENT * level as f32 + SLOT / 2.)).w(px(1.)).bg(c.border));
     }
