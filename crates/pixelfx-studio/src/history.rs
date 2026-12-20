@@ -124,7 +124,7 @@ pub struct History {
     project: Project,
     dir: PathBuf,
     /// The text of the last index run's failure, until a run succeeds.
-    index_failure: std::sync::Mutex<Option<String>>,
+    index_failure: std::sync::Arc<std::sync::Mutex<Option<String>>>,
     entries: Vec<Entry>,
     next: u32,
     /// The owner lock: held while this session lives (the OS drops it if the process dies), so another Studio can
@@ -166,7 +166,7 @@ impl History {
                 std::fs::remove_dir_all(&p)?;
             }
         }
-        Ok(History { project: project.clone(), dir, index_failure: std::sync::Mutex::new(None), entries: Vec::new(), next: 1, _lock: lock })
+        Ok(History { project: project.clone(), dir, index_failure: Default::default(), entries: Vec::new(), next: 1, _lock: lock })
     }
     pub fn dir(&self) -> &Path {
         &self.dir
@@ -381,34 +381,17 @@ impl History {
 
     /// `pixelfx index` for the project: the registry, catalog and README follow the effect files.
     fn run_index(&self) -> Indexed {
-        let r = self.run_index_once();
-        *self.index_failure.lock().unwrap_or_else(|e| e.into_inner()) = match &r {
-            Indexed::Failed(why) => Some(why.clone()),
-            _ => None,
-        };
-        r
+        self.index_job().run()
+    }
+
+    /// The index run as a value that can leave this thread (it shares the stored failure): what a tool's retry runs.
+    pub fn index_job(&self) -> IndexJob {
+        IndexJob { project: self.project.clone(), failure: self.index_failure.clone() }
     }
 
     /// The failure of the last index run (turn end, revert), with the exact command; `None` once a run succeeded.
     pub fn index_failure(&self) -> Option<String> {
         self.index_failure.lock().unwrap_or_else(|e| e.into_inner()).clone()
-    }
-
-    fn run_index_once(&self) -> Indexed {
-        // an old binary ignores `PIXELFX_FX_DIR` and would rewrite the pixelfx checkout instead of the project
-        let cmd = match crate::create::cli_status(&self.project.cli_home) {
-            crate::create::CliStatus::Ready(cmd) => cmd,
-            crate::create::CliStatus::Missing => return Indexed::Failed(format!("the pixelfx binary was not found: build it (\"Build the CLI\" in New effect, or `cargo build --release -p pixelfx-effects` in {}), then run `{}`", self.project.cli_home.display(), crate::host_tools::index_command(&self.project))),
-            crate::create::CliStatus::Stale { newer } => return Indexed::Failed(format!("the pixelfx binary is older than {}: rebuild it (\"Build the CLI\" in New effect, or `cargo build --release -p pixelfx-effects` in {}), then run `{}`", newer.display(), self.project.cli_home.display(), crate::host_tools::index_command(&self.project))),
-        };
-        let mut c = std::process::Command::new(&cmd);
-        c.arg("index");
-        self.project.cli_env(&mut c);
-        match c.output() {
-            Ok(o) if o.status.success() => Indexed::Ran,
-            Ok(o) => Indexed::Failed(format!("`{}` failed: {}", crate::host_tools::index_command(&self.project), String::from_utf8_lossy(&o.stderr).trim())),
-            Err(e) => Indexed::Failed(format!("could not run {}: {e}", cmd.display())),
-        }
     }
 
     /// End the session: delete its directory (a process that exits without dropping the history calls this).
@@ -419,6 +402,42 @@ impl History {
 
     pub fn close(mut self) {
         self.end();
+    }
+}
+
+/// One way to run the project's index command; a run stores its failure (or clears it) in the history it came from.
+#[derive(Clone)]
+pub struct IndexJob {
+    project: Project,
+    failure: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+}
+
+impl IndexJob {
+    pub fn run(&self) -> Indexed {
+        let r = self.run_once();
+        *self.failure.lock().unwrap_or_else(|e| e.into_inner()) = match &r {
+            Indexed::Failed(why) => Some(why.clone()),
+            _ => None,
+        };
+        r
+    }
+
+    fn run_once(&self) -> Indexed {
+        // an old binary ignores `PIXELFX_FX_DIR` and would rewrite the pixelfx checkout instead of the project
+        let project = &self.project;
+        let cmd = match crate::create::cli_status(&project.cli_home) {
+            crate::create::CliStatus::Ready(cmd) => cmd,
+            crate::create::CliStatus::Missing => return Indexed::Failed(format!("the pixelfx binary was not found: build it (\"Build the CLI\" in New effect, or `cargo build --release -p pixelfx-effects` in {}), then run `{}`", project.cli_home.display(), crate::host_tools::index_command(project))),
+            crate::create::CliStatus::Stale { newer } => return Indexed::Failed(format!("the pixelfx binary is older than {}: rebuild it (\"Build the CLI\" in New effect, or `cargo build --release -p pixelfx-effects` in {}), then run `{}`", newer.display(), project.cli_home.display(), crate::host_tools::index_command(project))),
+        };
+        let mut c = std::process::Command::new(&cmd);
+        c.arg("index");
+        project.cli_env(&mut c);
+        match c.output() {
+            Ok(o) if o.status.success() => Indexed::Ran,
+            Ok(o) => Indexed::Failed(format!("`{}` failed: {}", crate::host_tools::index_command(project), String::from_utf8_lossy(&o.stderr).trim())),
+            Err(e) => Indexed::Failed(format!("could not run {}: {e}", cmd.display())),
+        }
     }
 }
 

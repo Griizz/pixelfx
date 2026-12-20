@@ -549,6 +549,11 @@ pub trait StudioState: Send + Sync {
     fn check_crate(&self, _cancel: &CancelToken) -> Result<Build, String> {
         Err("Studio cannot check the effects crate here.".into())
     }
+    /// Runs the project's index command again, as a game's `studio_check` does while a failure is stored. `Err` carries
+    /// the fresh failure. A state with no stored failure never needs it.
+    fn retry_index(&self, _cancel: &CancelToken) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// How long and how often the handlers wait.
@@ -706,9 +711,13 @@ fn settle(state: &dyn StudioState, limits: &Limits, cancel: &CancelToken) -> Res
 }
 
 fn check_tool(state: &dyn StudioState, limits: &Limits, cancel: &CancelToken) -> Out {
-    let first = state.snapshot()?;
-    if let Some(f) = &first.index_failure {
-        return Err(format!("Check failed: `index.rs` could not be regenerated, so the effects crate does not match the effect files and nothing was checked: {f}"));
+    let mut first = state.snapshot()?;
+    if first.index_failure.is_some() {
+        // the agent may have repaired the cause during this turn: run the index again, refuse only if it fails again
+        if let Err(f) = state.retry_index(cancel) {
+            return Err(format!("Check failed: `index.rs` could not be regenerated, so the effects crate does not match the effect files and nothing was checked: {f}"));
+        }
+        first = state.snapshot()?;
     }
     if let Some(w) = &first.waiting {
         return Err(format!("The effect is empty: the agent has not written it yet (`{}`, {}).", w.id, w.path));
@@ -1183,6 +1192,8 @@ mod tests {
         refuse_open: Option<&'static str>,
         /// What the crate check reports: empty is a pass.
         crate_errors: Mutex<Vec<Diag>>,
+        /// Why the index command still fails (`None`: it succeeds); what `retry_index` runs against.
+        index_cause: Mutex<Option<String>>,
     }
 
     fn option(key: &str, kind: OptionKind, value: Value) -> OptionInfo {
@@ -1215,7 +1226,7 @@ mod tests {
 
     impl Fake {
         fn new() -> Fake {
-            Fake { snap: Mutex::new(snap()), building_for: AtomicUsize::new(0), calls: Mutex::new(Vec::new()), shot_size: (16, 20), set_outcome: Mutex::new(SetOutcome::default()), refuse_open: None, crate_errors: Mutex::new(Vec::new()) }
+            Fake { snap: Mutex::new(snap()), building_for: AtomicUsize::new(0), calls: Mutex::new(Vec::new()), shot_size: (16, 20), set_outcome: Mutex::new(SetOutcome::default()), refuse_open: None, crate_errors: Mutex::new(Vec::new()), index_cause: Mutex::new(None) }
         }
         fn calls(&self) -> Vec<String> {
             self.calls.lock().unwrap().clone()
@@ -1274,6 +1285,12 @@ mod tests {
                 return Err(format!("There is no effect `{id}`."));
             }
             Ok(if id.contains("broken") { Build { status: BuildStatus::Failed, errors: vec![Diag { file: Some("x.rs".into()), line: 3, column: 1, message: "bad".into() }], ..Build::default() } } else { Build { status: BuildStatus::Ok, ..Build::default() } })
+        }
+        fn retry_index(&self, _cancel: &CancelToken) -> Result<(), String> {
+            self.log("index".into());
+            let cause = self.index_cause.lock().unwrap().clone();
+            self.snap.lock().unwrap().index_failure = cause.clone();
+            cause.map_or(Ok(()), Err)
         }
         fn check_crate(&self, _cancel: &CancelToken) -> Result<Build, String> {
             self.log("crate".into());
@@ -1728,6 +1745,7 @@ mod tests {
         let ok = text(&call(&fake, CHECK, json!({})));
         assert!(ok.starts_with("Build ok"), "{ok}");
         fake.snap.lock().unwrap().index_failure = Some(why.into());
+        *fake.index_cause.lock().unwrap() = Some(why.into());
         let r = call(&fake, CHECK, json!({}));
         assert!(r.is_error && text(&r).contains(why), "{}", text(&r));
         // a helper check too: the crate check never even runs
@@ -1738,12 +1756,22 @@ mod tests {
         }
         let r = call(&fake, CHECK, json!({}));
         assert!(r.is_error && text(&r).contains(why), "{}", text(&r));
-        assert!(fake.calls().is_empty());
+        assert_eq!(fake.calls(), ["index", "index"], "only the index command ran, nothing was checked");
         let h = fake.snap.lock().unwrap().context_header();
         assert!(h.contains(why), "{h}");
         assert!(text(&call(&fake, STATE, json!({}))).contains("PIXELFX_FX_DIR="));
-        // an index run succeeded: the check can pass again
-        fake.snap.lock().unwrap().index_failure = None;
+        // the agent removes the cause in the same turn: the check reruns the index and passes
+        *fake.index_cause.lock().unwrap() = None;
+        fake.snap.lock().unwrap().index_failure = Some(why.into());
+        let r = call(&fake, CHECK, json!({}));
+        assert!(!r.is_error, "{}", text(&r));
+        assert!(fake.snap.lock().unwrap().index_failure.is_none());
+        // a fresh failure replaces the stored text
+        fake.snap.lock().unwrap().index_failure = Some(why.into());
+        *fake.index_cause.lock().unwrap() = Some("another clash".into());
+        let r = call(&fake, CHECK, json!({}));
+        assert!(r.is_error && text(&r).contains("another clash") && !text(&r).contains(why), "{}", text(&r));
+        *fake.index_cause.lock().unwrap() = None;
         assert!(!call(&fake, CHECK, json!({})).is_error);
         assert!(!fake.snap.lock().unwrap().context_header().contains("Index not regenerated"));
     }

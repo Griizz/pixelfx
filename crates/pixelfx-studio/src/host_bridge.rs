@@ -410,6 +410,8 @@ pub enum Call {
     CheckEffect { id: String, cancel: CancelToken },
     /// `cargo check` of the whole effects crate (`check_crate_build`), on a thread of its own.
     CheckCrate { cancel: CancelToken },
+    /// Run the project's index command again (`History::index_job`), on a thread of its own: `Done`, or `Failed` with its message.
+    RetryIndex { cancel: CancelToken },
 }
 
 #[derive(Debug)]
@@ -554,6 +556,13 @@ impl StudioState for Bridge {
     fn check_crate(&self, cancel: &CancelToken) -> Result<Build, String> {
         match self.ask(Call::CheckCrate { cancel: cancel.clone() }, Instant::now() + CHECK_BUILD, cancel)? {
             Reply::Built(b) => Ok(*b),
+            other => Err(format!("Unexpected answer from Studio: {other:?}")),
+        }
+    }
+
+    fn retry_index(&self, cancel: &CancelToken) -> Result<(), String> {
+        match self.ask(Call::RetryIndex { cancel: cancel.clone() }, Instant::now() + CHECK_BUILD, cancel)? {
+            Reply::Done => Ok(()),
             other => Err(format!("Unexpected answer from Studio: {other:?}")),
         }
     }
@@ -902,7 +911,7 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
                     Call::EffectIds => Reply::Ids(vec!["a/b".into()]),
                     Call::CheckEffect { .. } | Call::CheckCrate { .. } => Reply::Built(Box::new(Build { status: BuildStatus::Ok, ..Build::default() })),
                     Call::Open(id) if id == "no/such" => Reply::Failed("no such effect".into()),
-                    Call::Open(_) | Call::Seek(_) | Call::Play(_) => Reply::Done,
+                    Call::Open(_) | Call::Seek(_) | Call::Play(_) | Call::RetryIndex { .. } => Reply::Done,
                 });
             }
             seen
@@ -924,8 +933,9 @@ fn draw(p: &mut Painter, t: f64, o: &Opts) {
         bridge.play(&PlayRequest { playing: Some(true), ..PlayRequest::default() }).unwrap();
         assert_eq!(bridge.check_effect("a/b", &CancelToken::default()).unwrap().status, BuildStatus::Ok);
         assert_eq!(bridge.check_crate(&CancelToken::default()).unwrap().status, BuildStatus::Ok);
+        bridge.retry_index(&CancelToken::default()).unwrap();
         drop(bridge);
-        assert_eq!(ui.join().unwrap(), ["Snapshot", "Capture", "Set", "EffectIds", "Open", "Open", "Seek", "Play", "CheckEffect", "CheckCrate"]);
+        assert_eq!(ui.join().unwrap(), ["Snapshot", "Capture", "Set", "EffectIds", "Open", "Open", "Seek", "Play", "CheckEffect", "CheckCrate", "RetryIndex"]);
     }
 
     #[test]

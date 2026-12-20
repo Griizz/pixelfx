@@ -1088,6 +1088,22 @@ impl Studio {
             return;
         }
         let answer = match call {
+            Call::RetryIndex { cancel } => {
+                // the CLI takes a moment: not on the UI thread
+                let job = self.editor.history().index_job();
+                std::thread::spawn(move || {
+                    let r = if cancel.is_cancelled() {
+                        Reply::Failed("Cancelled.".into())
+                    } else {
+                        match job.run() {
+                            crate::history::Indexed::Failed(why) => Reply::Failed(why),
+                            _ => Reply::Done,
+                        }
+                    };
+                    let _ = reply.send(r);
+                });
+                return;
+            }
             Call::CheckCrate { cancel } => {
                 let project = self.project.clone();
                 std::thread::spawn(move || {
